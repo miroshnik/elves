@@ -120,12 +120,6 @@ Stops and removes the proxy and its network.
 
 Examples:
   task-env proxy down`,
-  "proxy status": `task-env proxy status
-
-Running — code 0, not running — 1 with the start command, Docker unavailable — 2.
-
-Examples:
-  task-env proxy status`,
 };
 
 /** `task-env --help`: what the script is and the synopsis of each command. */
@@ -176,9 +170,6 @@ export const composeEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.Process
 
 /** A service's address through the machine's proxy: its port is in the address when it isn't 80. */
 export const addressUrl = (host: string, port = proxyPort()) => `http://${host}${port === "80" ? "" : `:${port}`}`;
-
-/** The command that starts the proxy — as the output names it. */
-const START = `bun --no-env-file ${fileURLToPath(import.meta.url)} proxy up`;
 
 // ----------------------------------------------------------------------------
 // Addresses
@@ -264,22 +255,18 @@ export function proxyRunning(env: NodeJS.ProcessEnv = process.env): boolean | st
   return typeof states === "string" ? states : states.includes("running");
 }
 
-function status(env: NodeJS.ProcessEnv): Result {
-  const name = proxyName(env);
-  const running = proxyRunning(env);
-  if (typeof running === "string") return { code: 2, out: `proxy ${name}: Docker unavailable — ${running}${hint(running, env)}` };
-  if (!running) return { code: 1, out: `proxy ${name}: not running — start: ${START}` };
-  return { code: 0, out: `proxy ${name}: running — ${addressUrl("<service>.<N>.<project>.localhost", proxyPort(env))} on 127.0.0.1, routes by container labels (network ${name})` };
-}
-
-/** `proxy up`: the proxy brought to the compose file and healthy, in its own network only. */
+/**
+ * `proxy up`: the proxy brought to the compose file and healthy (`--wait`), in its own network only. Whether it runs, the
+ * installer's `check -g` says — a `proxy status` command of its own nothing called (#934).
+ */
 function up(env: NodeJS.ProcessEnv): Result {
+  const name = proxyName(env);
   const r = compose(["up", "--detach", "--wait", "--quiet-pull"], env);
   if (r.error || r.status !== 0) {
     const reason = why(r);
-    return { code: 2, out: `proxy ${proxyName(env)}: not started — ${reason}${hint(reason, env)}` };
+    return { code: 2, out: `proxy ${name}: not started — ${reason}${hint(reason, env)}` };
   }
-  return status(env);
+  return { code: 0, out: `proxy ${name}: running — ${addressUrl("<service>.<N>.<project>.localhost", proxyPort(env))} on 127.0.0.1, routes by container labels (network ${name})` };
 }
 
 function down(env: NodeJS.ProcessEnv): Result {
@@ -1173,7 +1160,7 @@ function stackCommand(group: string, args: string[], env: NodeJS.ProcessEnv): nu
   return group === "up" ? stackUp(project, opts.profiles, env) : stackE2e(project, opts.profiles, opts.rest, env);
 }
 
-const COMMANDS: Record<string, (env: NodeJS.ProcessEnv) => Result> = { up, down, status };
+const COMMANDS: Record<string, (env: NodeJS.ProcessEnv) => Result> = { up, down };
 
 export function main(argv: string[]): number {
   const help = helpOf(argv);

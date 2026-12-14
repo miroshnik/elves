@@ -134,8 +134,7 @@ cause.
 
 `up` — 0 up, 1 not up, 2 not tried (no compose file, broken settings, Docker unavailable, `docker compose config`
 fails, the Docker VM can't fit the stack); `e2e` — the command's, otherwise as `up`; `down` and `prune` — 0 (an image a container uses, left, too), 2
-if a stack or an image isn't removed, Docker is unavailable or (`prune`) a task's state isn't checked; `proxy status` — 0 running, 1 not running (the start command),
-2 no Docker; `check` — 0 the rules hold or no compose file (`!` lines too), 1 violations, 2 not checked.
+if a stack or an image isn't removed, Docker is unavailable or (`prune`) a task's state isn't checked; `proxy up` — 0 running, 2 not started; `check` — 0 the rules hold or no compose file (`!` lines too), 1 violations, 2 not checked.
 
 ## The proxy — container and routes
 
@@ -245,7 +244,7 @@ its order: `compose.yaml`, `compose.yml`, `docker-compose.yaml`,
   every command in it — `docker ps | head`, `…; echo` or a redirection to a
   file keep the call sandboxed (the Claude Code docs say the same).
   `docker compose *`, `docker ps *` and `gh *` work. No entry takes out a
-  script run by `bun`: `bun …/task-env.ts proxy status` stayed sandboxed
+  script run by `bun`: `bun …/task-env.ts proxy up` stayed sandboxed
   with the entry written with `~` and with the absolute path, `bun …/github.ts project check` — with the absolute
   path through the `~/.agents/skills` symlink, the call's text matching the
   entry exactly. The cause is Claude Code's matcher, not the path (2.1.295;
