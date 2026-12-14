@@ -77,8 +77,7 @@ what each checks, sets and prints — `reference.md`, "Task and PR commands".
 What starts outside a task's path, so `task next` doesn't name it:
 
 - **A new task, an epic's subtask, an epic** — first whether one already
-  exists (`gh issue list --search`), then `task new --title "…" [--epic N]
-  [--body-file F] …`; in a session with a task — the question to the owner
+  exists (`gh issue list --search`), then `task new` (the form below); in a session with a task — the question to the owner
   «queue #N?», "yes" — its executor at once (`task new` prints its prompt).
 - **"Do all tasks of epic #M", "fix all High bugs", a new epic — the owner's
   "yes"** — the session is a dispatcher: `task queue --epic M` (below,
@@ -91,6 +90,15 @@ What starts outside a task's path, so `task next` doesn't name it:
 - **An answer from chat or a comment** — `task answer N k "<answer>"` (auto —
   `--auto`) before the code it changes; a description edit — `task edit N`,
   not `--body-file`.
+
+Their forms whole — the first call goes without `--help`:
+
+```bash
+bun --no-env-file <skill dir>/scripts/github.ts task new --title "…" [--body "…" | --body-file F] [--type Task|Bug|Epic] [--epic N]
+  [--milestone "…"] [--blocked-by N,N] [--priority Urgent|High|Medium|Low]
+  [--labels <decision>,<kind>:<new decision>,<label>] [--repo owner/repo]
+bun --no-env-file <skill dir>/scripts/github.ts task edit <N> [--replace <old> <new>] [--add <section> <item>] [--check <item text>] … [--repo owner/repo]
+```
 
 What the agent gets wrong without the details (all of them — `reference.md`,
 "Task and PR commands"):
