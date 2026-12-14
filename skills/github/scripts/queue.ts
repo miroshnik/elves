@@ -51,6 +51,7 @@ export const TRANSITIONS: readonly Transition[] = [
   { from: "ready", event: "handOut", to: "handedOut", by: "dispatcher", step: "handOut" },
   { from: "ready", event: "blocked", to: "notReady", by: "owner" },
   { from: "ready", event: "releaseOpened", to: "notReady", by: "dispatcher" },
+  { from: "ready", event: "batchFull", to: "notReady", by: "dispatcher" },
   { from: "handedOut", event: "prOpened", to: "prOpen", by: "executor", step: "wait" },
   { from: "handedOut", event: "closedWithoutPr", to: "closed", by: "executor" },
   { from: "prOpen", event: "mergedIntoBatch", to: "inBatch", by: "executor", step: "wait" },
@@ -158,7 +159,25 @@ export interface BatchFacts {
    * spec-red of a test marked existing behavior against the batch — red on the default branch's code); none open — null.
    */
   release: { number: number; red: boolean; premerge: boolean } | null;
+  /**
+   * The batch branch is near GitHub's rebase-merge limit (#928, `nearRebaseLimit`): a new hand-out would push its
+   * release past it — the release first; not counted — false.
+   */
+  full: boolean;
 }
+
+/**
+ * GitHub's limit of a rebase merge (#928): a PR of more commits is `rebaseable: false`, and `gh pr merge --rebase`
+ * answers «This branch can't be rebased». The docs name no number — measured on PR #936 (2026-12-14): 100 commits —
+ * `rebaseable: true`, 101 — `false`.
+ */
+export const REBASE_LIMIT = 100;
+
+/** Fewer commits than this left to the limit — the batch's release before the next hand-out: an executor's PR is a few commits, several go at once. */
+export const REBASE_MARGIN = 20;
+
+/** The batch of `commits` past the default branch is near the rebase-merge limit — fewer than `REBASE_MARGIN` left (#928). */
+export const nearRebaseLimit = (commits: number) => REBASE_LIMIT - commits < REBASE_MARGIN;
 
 /** The release is red (#650, #884): by its checks or by `pr premerge` on its head — either refuses the merge, its fix is the batch's. */
 export const releaseIsRed = (r: { red: boolean; premerge: boolean }) => r.red || r.premerge;
@@ -204,6 +223,8 @@ export function entryOf(f: TaskFacts, b: BatchFacts): Entry {
   if (f.done !== null) return entry("notReady", "○", `${f.done}, but the task is open`);
   if (blockers.length) return entry("notReady", "○", `blocked by ${blockers.join(", ")}`);
   if (f.external !== null) return entry("notReady", "○", f.external());
+  // the batch near the rebase-merge limit (#928): another task's PR would push its release past it — held till the release
+  if (b.release === null && b.full) return entry("notReady", "○", `ready, held: ${b.batch} is near GitHub's rebase-merge limit of ${REBASE_LIMIT} commits — its release first, no new executors till its merge`);
   if (b.release === null) return entry("ready", "+");
   // a bug on red main (#886): the release's premerge waits for its close, and held — or merged into the batch — it would
   // wait for the release: a circle; past the batch it goes into the default branch with the full CI

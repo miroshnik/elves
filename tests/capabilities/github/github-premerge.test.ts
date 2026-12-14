@@ -158,6 +158,7 @@ function fakeGh(
     onHead = {},
     headStatuses = [],
     workflows = [],
+    rebase = {},
   }: {
     suites?: string[];
     moved?: string | null;
@@ -186,6 +187,8 @@ function fakeGh(
     headStatuses?: { context: string; state: string }[];
     /** Воркфлоу прогонов последнего коммита main: check suite прогона, путь файла и его текст на этом коммите. */
     workflows?: { suite: number; path: string; text: string }[];
+    /** Что REST отдаёт о rebase-мерже PR (#928): `rebaseable`, `mergeable` и число коммитов; по умолчанию — не посчитано. */
+    rebase?: { rebaseable?: boolean | null; mergeable?: boolean | null; commits?: number };
   } = {},
 ) {
   const calls: string[] = [];
@@ -208,7 +211,9 @@ function fakeGh(
       if (String(query).startsWith("query RepoLabels")) return JSON.stringify({ data: { repository: { labels: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
       return JSON.stringify(full === SLUG ? { data: { repository: { nameWithOwner: SLUG } } } : { data: { repository: null }, errors: [{ type: "NOT_FOUND", message: `Could not resolve to a Repository with the name '${full}'.` }] });
     }
-    if (url === `repos/${SLUG}/pulls/${PR}`) return JSON.stringify({ id: 1, number: PR, state, merged: state !== "open", body, head: { sha: head, ref }, base: { ref: base, repo: { default_branch: "main", owner: { type: owner } } } });
+    if (url === `repos/${SLUG}/pulls/${PR}`) {
+      return JSON.stringify({ id: 1, number: PR, state, merged: state !== "open", body, head: { sha: head, ref }, base: { ref: base, repo: { default_branch: "main", owner: { type: owner } } }, rebaseable: null, mergeable: null, ...rebase });
+    }
     if (url.startsWith(`repos/${SLUG}/pulls?`)) {
       const query = new URLSearchParams(url.split("?")[1]);
       const want = query.get("head");
@@ -960,6 +965,37 @@ describe("pr premerge: красный main чинит сам PR", () => {
     expect(bare.out).toContain(`○ deps doesn't run on PR #${PR}, and its workflow ${WF} has no paths for push or pull_request — whether the PR fixes it isn't decided: counted as red main`);
     expect(bare.code).toBe(1);
     expect(bare.last).toBe(MAIN_RED);
+  });
+});
+
+/**
+ * GitHub не вливает rebase-мержем PR больше 100 коммитов (#928): выпуск из 108 коммитов, зелёный и без конфликтов,
+ * premerge пропустил, а `gh pr merge --rebase` ответил «This branch can't be rebased». REST отдаёт `rebaseable: false`
+ * — premerge читает его до остальных проверок.
+ */
+describe("pr premerge: PR, который GitHub не вливает rebase-мержем", () => {
+  const BATCH = "batch/2026-12-14-1";
+  it("`pr premerge` не возвращает 0 у PR, который GitHub не считает rebaseable, и называет причину", () => {
+    const p = project({ pr: { "uses.txt": "b\n" } });
+    const over = premerge(fakeGh(p.head, { rebase: { rebaseable: false, mergeable: true, commits: 101 } }).gh, p.work);
+    expect(over.code).toBe(1);
+    expect(over.out.split("\n")).toEqual([`❌ don't merge: GitHub can't rebase-merge PR #${PR} (rebaseable: false) — its 101 commits are more than GitHub's rebase-merge limit of 100; gh pr merge --rebase would answer «This branch can't be rebased»`]);
+    expect(over.next).toBe(`Next: squash the PR's commits to at most 100 keeping its tree (the old and the new head's trees equal), push --force-with-lease, ci-wait, pr premerge ${PR} again`);
+    // в пределе — причину GitHub не называет: шаг — ребейз на базу
+    const within = premerge(fakeGh(p.head, { rebase: { rebaseable: false, mergeable: true, commits: 3 } }).gh, p.work);
+    expect(within.code).toBe(1);
+    expect(within.out).toBe(`❌ don't merge: GitHub can't rebase-merge PR #${PR} (rebaseable: false) — GitHub doesn't name the reason (3 commits — within the limit of 100); gh pr merge --rebase would answer «This branch can't be rebased»`);
+    expect(within.next).toStartWith("Next: git rebase origin/main in the checkout");
+    // выпуск пачки за пределом — шаг диспетчера: свернуть коммиты задач в пачке, не пуш в main
+    const release = premerge(fakeGh(p.head, { ref: BATCH, rebase: { rebaseable: false, mergeable: true, commits: 108 } }).gh, p.work);
+    expect(release.code).toBe(1);
+    expect(release.next).toBe(
+      `Next: squash adjacent commits of one task in ${BATCH} keeping its tree (reference.md, "batch release", «A batch past the rebase-merge limit»: the old and the new head's trees equal), push --force-with-lease, then batch release again; no direct push into main`,
+    );
+    // rebaseable или ещё не посчитан — проверки как прежде; конфликт (mergeable: false) — дело проверки слияния
+    expect(premerge(fakeGh(p.head, { rebase: { rebaseable: true, mergeable: true, commits: 3 } }).gh, p.work).code).toBe(0);
+    expect(premerge(fakeGh(p.head).gh, p.work).code).toBe(0);
+    expect(premerge(fakeGh(p.head, { rebase: { rebaseable: false, mergeable: false, commits: 3 } }).gh, p.work).out).not.toContain("rebaseable: false");
   });
 });
 
