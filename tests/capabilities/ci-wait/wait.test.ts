@@ -253,6 +253,7 @@ describe("Check-run с заполненным conclusion завершён, ка�
     expect([r.code, r.result]).toEqual([0, "PASS (2 checks)"]);
   });
 
+  // spec-existing #931: идущий check-run и раньше был pending — сторож от перекоррекции, чтобы правило по conclusion не сделало его завершённым
   it("check-run со status in_progress без conclusion — pending", () => {
     const r = waitCommit([{ runs: [ok("lint"), run("tests", "in_progress")] }], ["--timeout", "0"]);
     expect([r.code, r.result]).toEqual([2, "TIMEOUT after 0s (1/2 done; waiting: tests)"]);
