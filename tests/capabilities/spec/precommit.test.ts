@@ -101,6 +101,49 @@ describe("Проверки перед коммитом — одним вызов
     expect(r.stdout).toContain("❌ test:spec — no runner summary — the run didn't finish (code 0)");
   });
 
+  // граф импортов `--changed` не видит теста, который читает файл с диска (#929): его ведёт имя файла в тексте теста
+  it("Правка файла, который тест читает во время выполнения, запускает этот тест в `elves precommit`", () => {
+    const repo = gitRepo(dir, { init: false });
+    repo.commit({
+      "package.json": JSON.stringify({ name: "app", packageManager: "bun@1.4.4", scripts: { test: `${BUN_SUMMARY(1, 0)}; echo >>args.txt` } }),
+      ".gitignore": "args.txt\n",
+      "infra/x.tf": 'resource "a" "b" {}\n',
+      "src/a.ts": "export const a = 1;\n",
+      "tests/infra.test.ts": 'const tf = () => readFileSync("infra/x.tf", "utf8");\n',
+      "tests/a.test.ts": 'import { a } from "../src/a.ts";\n',
+      "tests/standards/x.test.ts": "// x.tf — and the test script ignores this level\n",
+    });
+    // правка модуля — только граф импортов: второго прогона нет
+    writeTree(dir, { "src/a.ts": "export const a = 2;\n" });
+    let r = runScript("precommit", ["--base", "main"], dir);
+    expect(r.code).toBe(0);
+    expect(readFileSync(`${dir}/args.txt`, "utf8").trim().split("\n")).toEqual(["--changed=main"]);
+    // правка .tf — тесты, что называют файл, идут по пути вдобавок к --changed
+    repo.git("checkout", "--", "src/a.ts");
+    writeTree(dir, { "infra/x.tf": 'resource "a" "c" {}\n', "args.txt": "" });
+    r = runScript("precommit", ["--base", "main"], dir);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("✅ test <2 test files naming a changed non-module file> — 1 passed");
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("precommit: all 2 green");
+    expect(readFileSync(`${dir}/args.txt`, "utf8").trim().split("\n").sort()).toEqual(["--changed=main", "./tests/infra.test.ts ./tests/standards/x.test.ts"]);
+  });
+
+  it("тест, читающий правку, скрыт от скрипта test (уровень test:spec) — не провал: прогонять нечего", () => {
+    const repo = gitRepo(dir, { init: false });
+    const unmatched = "printf 'The following filters did not match any test files in --cwd=x:\\n ./tests/standards/x.test.ts\\n'; exit 1";
+    repo.commit({
+      // bun run дописывает аргументы в конец команды: ветвление по ним — в файле скрипта
+      "package.json": JSON.stringify({ name: "app", packageManager: "bun@1.4.4", scripts: { test: "sh test.sh" } }),
+      "test.sh": `case "$1" in --changed*) ${BUN_SUMMARY(0, 0)};; *) ${unmatched};; esac\n`,
+      "docs/a.md": "a\n",
+      "tests/standards/x.test.ts": 'readFileSync("docs/a.md")\n',
+    });
+    writeTree(dir, { "docs/a.md": "b\n" });
+    const r = runScript("precommit", ["--base", "main"], dir);
+    expect(r.stdout).toContain("✅ test <1 test file naming a changed non-module file> — none of them the test script runs");
+    expect(r.code).toBe(0);
+  });
+
   it("без package.json — ошибка вызова, код 2", () => {
     const r = runScript("precommit", [], dir);
     expect(r.code).toBe(2);
