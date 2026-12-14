@@ -83,6 +83,7 @@ describe.skipIf(!dockerUp && !process.env.CI)("Прокси на машине р
     await until("web.44.demo.localhost", 404);
   });
 
+  // spec-existing #934: proxy up и proxy down — прежнее поведение; тест держал его через удалённую proxy status
   it("proxy up на запущенном — код 0 и «running»; proxy down убирает контейнер прокси и его сеть", () => {
     const again = proxy("up");
     expect(exitOf(again), again.stderr).toBe(0);
