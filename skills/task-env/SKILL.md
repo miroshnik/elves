@@ -20,8 +20,7 @@ bun --no-env-file <skill dir>/scripts/task-env.ts up [<N>] [--profile <p>]...   
 bun --no-env-file <skill dir>/scripts/task-env.ts e2e [--profile <p>]... [-- <command>]  # the e2e stack anew, the command with its addresses
 bun --no-env-file <skill dir>/scripts/task-env.ts down [<N>]                             # the task's stacks with their volumes and built images
 bun --no-env-file <skill dir>/scripts/task-env.ts prune                                  # stacks of the project's closed tasks
-bun --no-env-file <skill dir>/scripts/task-env.ts proxy up       # start it (or bring it to the compose file), wait until healthy
-bun --no-env-file <skill dir>/scripts/task-env.ts proxy status   # 0 — running, 1 — not running (the start command), 2 — no Docker
+bun --no-env-file <skill dir>/scripts/task-env.ts proxy up       # start it (or bring it to the compose file), wait until healthy; running or not — elves check -g
 bun --no-env-file <skill dir>/scripts/task-env.ts proxy down     # stop and remove it with its network
 bun --no-env-file <skill dir>/scripts/task-env.ts check [<dir>]  # the compose file against the isolation rules: 0 — hold, 1 — ❌ lines, 2 — not checked
 ```
