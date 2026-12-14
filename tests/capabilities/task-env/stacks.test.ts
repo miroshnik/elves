@@ -87,6 +87,13 @@ describe("check -g называет прокси на машине: работа
     // строки машины — с отступом под её заголовком: прокси среди них, другие строки машины (команда elves) — рядом
     expect(r.stdout).toMatch(/Elves on the machine: up to date[^\n]*\n(?: {2}[^\n]*\n)* {2}proxy \*\.localhost: not running/);
   });
+
+  it("состояние прокси называет только check -g: `task-env proxy status` — неизвестная команда, код 2 и обзор (#934)", () => {
+    const r = run("bun", [SCRIPT, "proxy", "status"]);
+    expect(exitOf(r)).toBe(2);
+    expect(r.stderr).toContain("task-env — a task's environment");
+    expect(r.stderr).not.toContain("proxy status");
+  });
 });
 
 // ----------------------------------------------------------------------------

@@ -71,7 +71,6 @@ bun --no-env-file node_modules/.bin/elves task-env prune
 bun --no-env-file node_modules/.bin/elves task-env check …
 bun --no-env-file node_modules/.bin/elves task-env proxy up
 bun --no-env-file node_modules/.bin/elves task-env proxy down
-bun --no-env-file node_modules/.bin/elves task-env proxy status
 ```
 
 The project's own scripts and tests (the stack before the dev server, the e2e wrapper) bring the task's stack up with `elves task-env up` — the `task-env` skill at the project's version. The machine queue — `elves slot --for <PID>` of the shim `.agents/slot.sh`: it only prints the queue variables, the command runs in the script's own shell. A GitHub Actions step doesn't see `node_modules/.bin`, and `bunx elves` without the package in `node_modules` would fetch someone else's `elves` from npm; a job that doesn't install the project's dependencies — `bunx @miroshnik/elves@<version> <script>` (the `spec` skill's `ci.md`).

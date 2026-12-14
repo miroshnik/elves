@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 
-import { composeEnv, proxyLabels } from "../../../skills/task-env/scripts/task-env.ts";
+import { composeEnv, proxyLabels, proxyRunning } from "../../../skills/task-env/scripts/task-env.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir, writeTree } from "../../lib/spec.ts";
 import { calls, COMPOSE, FAKE_GH, proxyGet, run, SCRIPT, untilAnswer } from "../../lib/task-env.ts";
@@ -83,15 +83,16 @@ describe.skipIf(!dockerUp && !process.env.CI)("Прокси на машине р
     await until("web.44.demo.localhost", 404);
   });
 
-  it("proxy status: работает — код 0; после proxy down — не запущен, код 1, с командой запуска; сети прокси нет", () => {
-    const running = proxy("status");
-    expect(exitOf(running), running.stderr).toBe(0);
-    expect(running.stdout).toContain(`proxy ${NAME}: running`);
+  it("proxy up на запущенном — код 0 и «running»; proxy down убирает контейнер прокси и его сеть", () => {
+    const again = proxy("up");
+    expect(exitOf(again), again.stderr).toBe(0);
+    expect(again.stdout).toContain(`proxy ${NAME}: running`);
+    expect(proxyRunning(proxyEnv)).toBe(true);
     if (containers.length) run("docker", ["rm", "-f", ...containers.splice(0)]);
-    expect(exitOf(proxy("down"))).toBe(0);
-    const stopped = proxy("status");
-    expect(exitOf(stopped)).toBe(1);
-    expect(stopped.stdout).toContain(`proxy ${NAME}: not running — start: bun --no-env-file ${SCRIPT} proxy up`);
+    const down = proxy("down");
+    expect(exitOf(down), down.stderr).toBe(0);
+    expect(down.stdout).toContain(`proxy ${NAME}: removed`);
+    expect(proxyRunning(proxyEnv)).toBe(false);
     expect(docker("network", "ls", "--quiet", "--filter", `name=^${NAME}$`)).toBe("");
   });
 });
