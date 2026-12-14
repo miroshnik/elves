@@ -53,6 +53,7 @@ import locale from "./locale.ts";
 import type { Names } from "./locale.ts";
 import { entryOf, executorAlive, executorOf, fixGoesIn, holdingBlockers, queueStep, redFix, releaseIsRed, releaseRun, SILENT_MINUTES, silentWhy, worktreeRemovable } from "./queue.ts";
 import type { BatchFacts, BlockerFacts, Entry, Fix, Step as QueueNext, ReleaseState, ReleaseStep, TaskFacts, TranscriptFacts } from "./queue.ts";
+import { sleepLine } from "./sleep.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -7063,7 +7064,8 @@ function redOnBase(io: Io, base: string, head: string, recheck: string, release:
  * branch none either: what was checked is the head itself — the executor's checks before a commit; so by git, not by
  * time: the head on a fresh origin/<batch> — merge, the batch moved on past it — the fast checks on the merge, as for a
  * moved main. Before all of it — red on base (#844) for a PR with files in `tests/`: its added tests fail on the base
- * code (`redOnBase`).
+ * code (`redOnBase`). A check red across the machine's sleep (#930, sleep.ts) — couldn't check: its timeouts are the
+ * sleep, the same run again.
  * The command's exit (#842) — done, a step or an error: 0 — merge, 1 — don't merge (the PR's fix or the red base's bug —
  * the `Next:` line says which), 2 — couldn't check; `MAIN_RED` is the verdict's, `task finish` tells it apart.
  */
@@ -7320,7 +7322,8 @@ function premergeVerdict(io: Io, slug: string, number: number, pr: Any): number 
   }
 
   const ON_MERGE = "on the merge";
-  type Red = TreeRed & { failed: string[] };
+  /** A red check: its failed lines, and the machine's sleep while it ran (#930) — or null. */
+  type Red = TreeRed & { failed: string[]; slept: string | null };
   // the database of the PR's task stack (#759): the temporary worktree is on a detached HEAD, task-env takes the task
   // from ELVES_TASK — the number of the PR's branch — and appends a stack that didn't come up to ELVES_TASK_ENV_FAILED
   const task = taskBranch(String(pr.head?.ref ?? ""))?.issue;
@@ -7341,14 +7344,23 @@ function premergeVerdict(io: Io, slug: string, number: number, pr: Any): number 
     const defined = scriptsOf(dir);
     const present = scripts.filter((s) => defined[s]);
     if (!present.length) return null;
+    const start = Date.now();
     const { install, ran, red } = checkTree(io, dir, present.map((script) => ({ script })), stackEnv);
+    const end = Date.now();
     if (install) {
       if (install.result.status !== 0) throw new GhError(`installing dependencies ${where} failed (${install.cmd}): ${tail(install.result, 5).join(" / ")}`);
       io.out(`+ dependencies${where === ON_MERGE ? "" : ` ${where}`}: ${install.cmd}`);
     }
     if (!red) return { ran, red: null };
     const failed = [...new Set(asTsc(`${red.result.stdout}\n${red.result.stderr}`).split("\n").filter((l) => FAILED_LINE.test(l)).map((l) => l.trim()))];
-    return { ran, red: { ...red, failed } };
+    const run = io.run ?? realRun;
+    return { ran, red: { ...red, failed, slept: sleepLine(start, end, (cmd, args) => run(cmd, args)) } };
+  };
+  /** A red check across the machine's sleep (#930) — its timeouts are the sleep: not counted, the same run again. */
+  const asleep = (where: string, script: string, slept: string) => {
+    io.out(`❌ couldn't check: ${script} ${where} — ${slept}`);
+    io.out(`the red ${script} isn't counted against ${base} or the PR: pr premerge ${number} again`);
+    return 2;
   };
   const breaks = (script: string) => `❌ don't merge: ${script} is red on the merge with origin/${base} — fix the root cause in the PR: rebase onto origin/${base}, edit, push --force-with-lease, ${recheck}`;
   try {
@@ -7382,12 +7394,14 @@ function premergeVerdict(io: Io, slug: string, number: number, pr: Any): number 
       for (const l of (red.failed.length ? red.failed.slice(0, 20) : tail(red.result))) io.out(`  ${l.trim()}`);
       const down = stackFailed();
       if (down) return unchecked(ON_MERGE, red.script, down);
+      if (red.slept) return asleep(ON_MERGE, red.script, red.slept);
 
       // a red merge — is bare main red by the same thing: then it's not this PR that breaks it
       io.out(`checking bare origin/${base}: is it red by itself`);
       const bare = inTempWorktree(io, "premerge", `origin/${base}`, (bareDir) => checks(bareDir, `on origin/${base}`, [red.script])?.red);
       const bareDown = stackFailed();
       if (bareDown) return unchecked(`on origin/${base}`, red.script, bareDown);
+      if (bare?.slept) return asleep(`on origin/${base}`, red.script, bare.slept);
       if (!bare) {
         io.out(breaks(red.script));
         return 1;

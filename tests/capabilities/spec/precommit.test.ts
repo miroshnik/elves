@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
+import { sleepsOf } from "../../../skills/github/scripts/sleep.ts";
 import { detailsOf, summaryOf, verdict } from "../../../skills/spec/scripts/precommit.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { gitRepo, runScript, tmpDir, writeTree } from "../../lib/spec.ts";
@@ -199,5 +200,65 @@ describe("Сводка раннера — по его строкам итога"
     expect(details[0]).toBe("… 20 lines above — in the file");
     expect(details.at(-1)).toBe("line 99");
     expect(details.some((l) => l.startsWith("(pass)"))).toBe(false);
+  });
+});
+
+/** Время, как его пишет `pmset -g log`: «2026-12-11 21:34:13 +0100». */
+const STAMP = "date '+%Y-%m-%d %H:%M:%S %z'";
+
+/**
+ * Машина macOS — внешний край, подменённый в PATH: `sysctl -n kern.waketime` — последнее пробуждение сейчас,
+ * `pmset -g log` — сон из файлов sleep.at и wake.at, которые пишет проверка; вызовы pmset — в pmset.calls.
+ */
+function machine(woke: "now" | "long ago") {
+  const bin = `${dir}/bin`;
+  writeTree(dir, {
+    "bin/sysctl": `#!/usr/bin/env bash\necho "{ sec = ${woke === "now" ? "$(date +%s)" : "1000000000"}, usec = 0 } Mon Dec 14 09:11:06 2026"\n`,
+    "bin/pmset": [
+      "#!/usr/bin/env bash",
+      `echo "$*" >> ${dir}/pmset.calls`,
+      `printf '%s Sleep               \\tEntering Sleep state due to \\047Low Power Sleep\\047:TCPKeepAlive=inactive Using Batt (Charge:1%%) 93 secs\\n' "$(cat ${dir}/sleep.at)"`,
+      `printf '%s Wake Requests       \\t[process=powerd request=UserWake]\\n' "$(cat ${dir}/sleep.at)"`,
+      `printf '%s Wake                \\tWake from Deep Idle [CDNVA] : due to AC attach Using AC (Charge:1%%)\\n' "$(cat ${dir}/wake.at)"`,
+      "",
+    ].join("\n"),
+  });
+  for (const f of ["sysctl", "pmset"]) chmodSync(`${bin}/${f}`, 0o755);
+  return { PATH: `${bin}:${process.env.PATH}` };
+}
+
+describe("Сон машины во время проверки", () => {
+  it("Проверка, упавшая во время сна машины, называет сон", () => {
+    // тест упал по таймауту, пока машина спала: сон — между sleep.at и wake.at, внутри прогона проверки
+    project({ test: `${STAMP} >sleep.at; sleep 1.2; ${STAMP} >wake.at; echo '(fail) a slow test [91451.24ms]'; ${BUN_SUMMARY(3, 1)}; exit 1` });
+    const r = runScript("precommit", [], dir, machine("now"));
+    expect(r.code).toBe(1);
+    const last = r.stdout.trim().split("\n").at(-1)!;
+    expect(last).toMatch(/^precommit: 1 of 1 failed — test; the machine slept \d+ s during the run \(pmset -g log: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d–\d\d:\d\d:\d\d Low Power Sleep\)/);
+    expect(last).toContain("the tests failed by timeout are the sleep, not a defect of the code: run the same check again");
+  });
+
+  it("машина не просыпалась с начала проверки — итог без сна, pmset -g log не читается", () => {
+    project({ test: `${STAMP} >sleep.at; ${STAMP} >wake.at; ${BUN_SUMMARY(3, 1)}` });
+    const r = runScript("precommit", [], dir, machine("long ago"));
+    expect(r.code).toBe(1);
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("precommit: 1 of 1 failed — test");
+    expect(existsSync(`${dir}/pmset.calls`)).toBe(false);
+  });
+
+  it("сон в pmset -g log — от Sleep до ближайшего Wake или DarkWake, Wake Requests и WakeDetails — не пробуждение", () => {
+    const log = [
+      "2026-12-11 21:34:13 +0100 Sleep               \tEntering Sleep state due to 'Low Power Sleep':TCPKeepAlive=inactive Using Batt (Charge:1%) 93 secs",
+      "2026-12-11 21:34:20 +0100 Wake Requests       \t[process=powerd request=UserWake]",
+      "2026-12-11 21:35:46 +0100 Wake                \tWake from Deep Idle [CDNVA] : due to AC attach",
+      "2026-12-11 21:35:46 +0100 WakeDetails         \tDriverReason:acattach",
+      "2026-12-12 08:00:00 +0100 Sleep               \tEntering Sleep state due to 'Idle Sleep'",
+      "2026-12-12 08:10:00 +0100 DarkWake            \tDarkWake from Deep Idle [CDNP]",
+      "2026-12-12 08:10:00 +0100 PreventUserIdleSystemSleep\tnot a sleep",
+    ].join("\n");
+    expect(sleepsOf(log).map(({ since, until, reason, from, to }) => ({ since, until, reason, s: (to - from) / 1000 }))).toEqual([
+      { since: "2026-12-11 21:34:13", until: "21:35:46", reason: "Low Power Sleep", s: 93 },
+      { since: "2026-12-12 08:00:00", until: "08:10:00", reason: "Idle Sleep", s: 600 },
+    ]);
   });
 });
