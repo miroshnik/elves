@@ -135,14 +135,15 @@ api() {
 # the documentation, not a check: it is neither awaited nor a FAIL, only by --context (#443). A copy — in the github
 # skill's premerge (SPEC_PUBLISH): its red isn't a red main; both answer by one table, tests/standards/scripts/spec-publish-job.
 SPEC_PUBLISH='^(.+ / )?spec-publish$'
-# The state of each check-run name (jq check_states over REST check-runs): not completed — pending; success — pass;
+# The state of each check-run name (jq check_states over REST check-runs): no conclusion — pending, whatever the status
+# (GitHub may leave a finished job in_progress with its conclusion set, #931); success — pass;
 # neutral, skipped — skipping; cancelled — cancel; any other conclusion — fail. Reruns of one name — the last check-run
 # of each app (the id grows with creation), not the best one and not the order of the response; several apps — the
 # worst of their states. A copy — in the github skill (checkStates: task show, project check): both answer by one table,
 # tests/standards/scripts/check-run-state.
 CHECK_STATES='def check_states:
   group_by([.name, .app.id]) | map(max_by(.id))
-  | map({ name, bucket: (if .status != "completed" then "pending"
+  | map({ name, bucket: (if .conclusion == null then "pending"
                          elif .conclusion == "success" then "pass"
                          elif .conclusion == "neutral" or .conclusion == "skipped" then "skipping"
                          elif .conclusion == "cancelled" then "cancel"
