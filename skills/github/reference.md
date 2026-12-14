@@ -932,7 +932,11 @@ don't merge: red `typecheck` (compiler errors), `test:spec`
 (lines of failed tests) or a conflict (files) — fix the root cause in the PR:
 rebase onto `origin/<base>`, edit, `push --force-with-lease`, `ci-wait` again;
 or **`main` is red, not this PR** — `Next:` names its bug's wait (below, "Red
-main"); `2` — couldn't check (not a checkout, PR not open, the PR head not on
+main"); or GitHub can't rebase-merge the PR — REST's `rebaseable: false` while
+`mergeable` isn't `false` (#928): the reason — its commits past the limit of
+100 or «GitHub doesn't name the reason», `Next:` — squash the commits keeping
+the tree (a release — "A batch past the rebase-merge limit" below) or a rebase
+onto `origin/<base>`, read before every other check; `2` — couldn't check (not a checkout, PR not open, the PR head not on
 origin, dependency install failed) — don't merge either, investigate.
 
 A PR into a batch branch (#649) — first the batch's release PR (REST,
@@ -1143,7 +1147,7 @@ hand-out, code 1: the answer «waits for the previous executor».
 
 | State | The queue reads it by | Line |
 |---|---|---|
-| `notReady` | an epic; Status Done while open; a blocker that holds — open and not merged into this batch (another repository's — `owner/repo#N`), or closed by its PR's merge before its `task close`; the `external blocker` label (the reason — the latest `External blocker: …` comment); ready while the batch's release is open — held, but a bug on red main | `○` with the reason |
+| `notReady` | an epic; Status Done while open; a blocker that holds — open and not merged into this batch (another repository's — `owner/repo#N`), or closed by its PR's merge before its `task close`; the `external blocker` label (the reason — the latest `External blocker: …` comment); ready while the batch's release is open — held, but a bug on red main; ready while the batch is near GitHub's rebase-merge limit (below) — held | `○` with the reason |
 | `ready` | open, not an epic, not in work, nothing holds it; a bug on red main (the title «`<base>` is red…» in a dictionary language) while the release is open — past the batch: the release's `pr premerge` waits for its close | `+` with the prompt; by `Priority`, then the number; past the batch — the reason after the title, the prompt with `--main` |
 | `handedOut` | handed out to an executor of this session (a subagent, an app session), or In progress (the board, or by the facts: the task branch on origin, a session pin) without a PR | `=` |
 | `prOpen` | an open PR — linked, or by the task branch or `Closes #N` among the recent PRs | `=` with the PR's link |
@@ -1167,6 +1171,7 @@ subagents answers again, failed isn't restarted. A hand-out past the batch
 | `ready` | `handOut` | `handedOut` | dispatcher |
 | `ready` | `blocked` | `notReady` | owner |
 | `ready` | `releaseOpened` | `notReady` | dispatcher |
+| `ready` | `batchFull` | `notReady` | dispatcher |
 | `handedOut` | `prOpened` | `prOpen` | executor |
 | `handedOut` | `closedWithoutPr` | `closed` | executor |
 | `prOpen` | `mergedIntoBatch` | `inBatch` | executor |
@@ -1328,7 +1333,11 @@ and a task PR into the batch runs no CI (`skills/spec/ci.md`, "Batches").
   `origin/<base>` — `k`, the first free number of the day on origin, in the
   marker and among the recent PRs' branches — and pushes it without a local
   branch, a `+` line; nothing ready — no branch, an `○` line. The next queues
-  take the same (the marker). Released (its release PR merged) or gone from
+  take the same (the marker) and print its size — `git rev-list --count
+  origin/<base>..origin/<batch>` against GitHub's rebase-merge limit
+  (`REBASE_LIMIT` of `queue.ts`, 100 commits, #928); fewer than
+  `REBASE_MARGIN` (20) left — a `!` line, the ready tasks held (`batchFull`):
+  its release before the next hand-out. Released (its release PR merged) or gone from
   origin — the next one starts with a ready task; a released batch branch
   still on origin is deleted without an open PR into it (`+`), kept with one
   (`○`) till its executor moves the PR (`pr premerge`). No session id, not a
@@ -1378,7 +1387,7 @@ transition.
 
 | State | `batch release` reads it by | It does |
 |---|---|---|
-| `none` | no release PR of the batch | nothing merged into the batch — refuses; otherwise the decision labels of each task's PR into the batch by `pr labels`' rule — a label its task or epic lacks is set (`+`), a PR not read — `!` with `pr labels <PR>`; the batch rebased onto a fresh `origin/<base>` in a temporary worktree (always removed) and pushed `--force-with-lease` against the SHA read — on it already, `=`; a conflict — `!` with the files, the branch unchanged, no PR, code 1: rebase it by hand in the checkout, then again; the PR into the default branch (`opened`); open PRs into the batch — `○`: not in the release, their executors go on, their `pr premerge` holds the merge till the release, then moves the PR |
+| `none` | no release PR of the batch | nothing merged into the batch — refuses; more commits past `origin/<base>` than GitHub's rebase-merge limit (below) — `!` with the step, no PR, code 1; otherwise the decision labels of each task's PR into the batch by `pr labels`' rule — a label its task or epic lacks is set (`+`), a PR not read — `!` with `pr labels <PR>`; the batch rebased onto a fresh `origin/<base>` in a temporary worktree (always removed) and pushed `--force-with-lease` against the SHA read — on it already, `=`; a conflict — `!` with the files, the branch unchanged, no PR, code 1: rebase it by hand in the checkout, then again; the PR into the default branch (`opened`); open PRs into the batch — `○`: not in the release, their executors go on, their `pr premerge` holds the merge till the release, then moves the PR |
 | `open` | the release PR open, its checks running, none yet or green | `=`; its title and body rebuilt from the PRs merged into the batch now and its head (a red release's fix merged after it opened, its `Closes #M`) — the same, `=`, otherwise a PATCH and a `+` line naming the tasks added |
 | `red` | the release PR open, a check `fail` or `cancel`, or `pr premerge` red on its head | `!` with the checks; its body rebuilt as `open`'s; the guilty task (below) |
 | `merged` | the release PR merged | the batch executors' worktrees and branches removed (the queue's rule) |
@@ -1427,6 +1436,27 @@ batch's tasks, one refresh per epic — after both `task close N` of each task:
 GitHub closed them by `Closes`, close writes the actual and Done and removes the
 branches. The release's waits and refresh are the dispatcher's, not the
 tasks'.
+
+#### A batch past the rebase-merge limit
+
+GitHub rebase-merges a PR of at most 100 commits (#928; the docs name no
+number — measured: 100 — `rebaseable: true`, 101 — `false`), and the canon's
+repository has no other merge method: a bigger release goes green and `gh pr
+merge --rebase` answers «This branch can't be rebased». The queue holds new
+hand-outs near the limit; `batch release` refuses a batch past it before the
+PR, `pr premerge` — a PR GitHub reads `rebaseable: false` (code 1, the reason —
+its commits against the limit or «GitHub doesn't name the reason»). The
+dispatcher squashes adjacent commits of one task (the same `Refs #N`) in the
+batch branch from its checkout: `git switch --detach origin/<batch>`, a
+rebase onto its merge-base with `origin/<base>` with those commits marked
+`squash` (`GIT_SEQUENCE_EDITOR` a script, `GIT_EDITOR=true` — the joined
+message keeps each `Refs #N`: the bisect's blocks), till the commits are at
+most 100; the check — `git rev-parse <old>^{tree}` and `HEAD^{tree}` are equal,
+then `git push --force-with-lease=refs/heads/<batch>:<old> origin
+HEAD:refs/heads/<batch>` and `batch release` again: an open release's head
+moves — its full run goes again. Not enough (one task's own commits past the
+limit) — the owner's decision on a release in parts. Never a direct push or a
+fast-forward of the default branch: into `main` only through a PR.
 
 A red release is fixed in the batch, not reverted: the full set runs first on
 the release, the release PR stays open, the other tasks wait — no new

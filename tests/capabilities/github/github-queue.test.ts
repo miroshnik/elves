@@ -53,8 +53,8 @@ const task = (more: Partial<TaskFacts> = {}): TaskFacts => ({
   ...more,
 });
 /** Пачка диспетчера без открытого выпуска; без пачек — `NONE`. */
-const batch = (more: Partial<BatchFacts> = {}): BatchFacts => ({ batch: BATCH, base: "main", release: null, ...more });
-const NONE: BatchFacts = { batch: null, base: "main", release: null };
+const batch = (more: Partial<BatchFacts> = {}): BatchFacts => ({ batch: BATCH, base: "main", release: null, full: false, ...more });
+const NONE: BatchFacts = { batch: null, base: "main", release: null, full: false };
 const RELEASE = { number: 80, red: false, premerge: false };
 const RED = { number: 80, red: true, premerge: false };
 /** Чеки выпуска зелёные, а `pr premerge` на его голове — ❌ (#884). */
@@ -93,6 +93,11 @@ const CASES: Record<string, { name: string; before: Facts; after: Facts }> = {
     name: "открыт выпуск пачки — готовая задача придержана: влитое в пачку сейчас поменяло бы то, что проверил его CI (#649)",
     before: [task(), batch()],
     after: [task(), batch({ release: RELEASE })],
+  },
+  "ready batchFull": {
+    name: "пачка у предела rebase-мержа GitHub — готовая задача придержана: её PR увёл бы выпуск за предел, и он не влился бы (#928)",
+    before: [task(), batch()],
+    after: [task(), batch({ full: true })],
   },
   "handedOut prOpened": {
     name: "исполнитель открыл PR — задача в работе строкой со ссылкой на PR, пока он ждёт проверки, а не пропадает из обоих списков (#513)",

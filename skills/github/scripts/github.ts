@@ -51,7 +51,7 @@ import type { Bypass } from "./bypasses.ts";
 import { readyCommand, SandboxRefusal, sandboxLine, sandboxRefusal, shellArg } from "./command.ts";
 import locale from "./locale.ts";
 import type { Names } from "./locale.ts";
-import { entryOf, executorAlive, executorOf, fixGoesIn, holdingBlockers, queueStep, redFix, releaseIsRed, releaseRun, SILENT_MINUTES, silentWhy, worktreeRemovable } from "./queue.ts";
+import { entryOf, executorAlive, executorOf, fixGoesIn, holdingBlockers, nearRebaseLimit, queueStep, REBASE_LIMIT, REBASE_MARGIN, redFix, releaseIsRed, releaseRun, SILENT_MINUTES, silentWhy, worktreeRemovable } from "./queue.ts";
 import type { BatchFacts, BlockerFacts, Entry, Fix, Step as QueueNext, ReleaseState, ReleaseStep, TaskFacts, TranscriptFacts } from "./queue.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2035,8 +2035,8 @@ function localDay(): string {
  * Origin not read — the kept one stays (a `!` line): a new batch next to it would split the dispatcher's tasks; a new
  * one not created — null.
  */
-function dispatcherBatch(io: Io, slug: string, recent: Recent, file: string | null): { batch: string | null; start: (() => string | null) | null } {
-  const none = { batch: null, start: null };
+function dispatcherBatch(io: Io, slug: string, recent: Recent, file: string | null): { batch: string | null; start: (() => string | null) | null; commits: number | null } {
+  const none = { batch: null, start: null, commits: null };
   if (!locale.batchProject(io.cwd ?? process.cwd())) return none;
   const base = recent.base;
   const off = `executors go into ${base}, as without batches`;
@@ -2048,13 +2048,20 @@ function dispatcherBatch(io: Io, slug: string, recent: Recent, file: string | nu
   const kept = batchOf(io, slug);
   const listed = git(io, io.cwd, "ls-remote", "--heads", "origin");
   if (listed.status !== 0) {
-    if (kept) return io.out(`! git ls-remote --heads origin: ${why(listed)} — the batch branch stays ${kept}`), { batch: kept, start: null };
+    if (kept) return io.out(`! git ls-remote --heads origin: ${why(listed)} — the batch branch stays ${kept}`), { batch: kept, start: null, commits: null };
     return failed("git ls-remote --heads origin", listed), none;
   }
   const heads = listed.stdout.split("\n").map((l) => (l.split("\t")[1] ?? "").trim().replace(/^refs\/heads\//, ""));
   dropReleased(io, recent, heads.filter(isBatchBranch));
   const keptRelease = kept ? releasePrOf(recent, kept) : undefined;
-  if (kept && heads.includes(kept) && !keptRelease?.merged) return io.out(`○ batch branch ${kept} — the dispatcher's batch: the executors branch from it and merge into it`), { batch: kept, start: null };
+  if (kept && heads.includes(kept) && !keptRelease?.merged) {
+    // its size against GitHub's rebase-merge limit (#928): the release of a bigger one doesn't merge
+    const fetched = git(io, io.cwd, "fetch", "-q", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`, `+refs/heads/${kept}:refs/remotes/origin/${kept}`);
+    const commits = fetched.status === 0 ? commitsPast(io, base, kept) : null;
+    const size = commits === null ? `its commits not counted (${fetched.status === 0 ? "git rev-list failed" : why(fetched)})` : `${commits} ${commits === 1 ? "commit" : "commits"} past origin/${base} of GitHub's rebase-merge limit of ${REBASE_LIMIT}`;
+    io.out(`○ batch branch ${kept} — the dispatcher's batch, ${size}: the executors branch from it and merge into it`);
+    return { batch: kept, start: null, commits };
+  }
   const start = () => {
     const fetched = git(io, io.cwd, "fetch", "-q", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`);
     if (fetched.status !== 0) return failed(`git fetch origin ${base}`, fetched);
@@ -2072,9 +2079,26 @@ function dispatcherBatch(io: Io, slug: string, recent: Recent, file: string | nu
     io.out(`+ batch branch ${name} from origin/${base} (${sha.slice(0, 7)}) pushed${previous}: the executors branch from it and merge into it`);
     return name;
   };
-  return { batch: null, start };
+  return { batch: null, start, commits: null };
 }
 
+/**
+ * The commits of `origin/<batch>` past `origin/<base>` (#928) — what GitHub counts in the release PR against its
+ * rebase-merge limit (`REBASE_LIMIT`); the refs fetched by the caller. Not counted — null.
+ */
+function commitsPast(io: Io, base: string, batch: string): number | null {
+  const r = git(io, io.cwd, "rev-list", "--count", `refs/remotes/origin/${base}..refs/remotes/origin/${batch}`);
+  const n = Number(r.stdout.trim());
+  return r.status === 0 && r.stdout.trim() !== "" && Number.isInteger(n) ? n : null;
+}
+
+/**
+ * The step of a batch past GitHub's rebase-merge limit (#928) — one text for `batch release`, `pr premerge` of the
+ * release and the queue: what the dispatcher does by reference.md and what it doesn't.
+ */
+const OVERSIZE_STEP = (batch: string, base: string) =>
+  `squash adjacent commits of one task in ${batch} keeping its tree (reference.md, "batch release", «A batch past the rebase-merge limit»: the old and the new head's trees equal), ` +
+  `push --force-with-lease, then batch release again; no direct push into ${base}`;
 /**
  * A PR in one shape (#650): a GraphQL node (`headRefName`, `headRefOid`), a REST row (`head.ref`, `merged_at`) or a
  * task's PR (`head` and `base` — strings) — the batch rules below read every source by one function each.
@@ -3254,7 +3278,15 @@ export function cmdTaskQueue(io: Io, slug: string, o: QueueFilter): number {
   const releasing = release?.state === "OPEN" ? (release.number as number) : null;
   const checks = release && releasing !== null ? releaseChecks(io, slug, release) : null;
   /** The batch as the model reads it (queue.ts): the branch, the default one, the open release, its checks' red and pr premerge's (#884). */
-  const batchFacts = (): BatchFacts => ({ batch, base: recent.base, release: releasing === null ? null : { number: releasing, red: checks?.state === "red", premerge: Boolean(checks?.premerge) } });
+  // the kept batch near GitHub's rebase-merge limit (#928): its release before the next hand-out; a new one has nothing in it
+  const full = batch !== null && dispatched.commits !== null && nearRebaseLimit(dispatched.commits);
+  const batchFacts = (): BatchFacts => ({ batch, base: recent.base, release: releasing === null ? null : { number: releasing, red: checks?.state === "red", premerge: Boolean(checks?.premerge) }, full: full && batch === dispatched.batch });
+  if (full && releasing === null) {
+    io.out(
+      `! ${batch} has ${dispatched.commits} commits past ${recent.base} — fewer than ${REBASE_MARGIN} left to GitHub's rebase-merge limit of ${REBASE_LIMIT}: ` +
+        `no new hand-outs into it, its release first — batch release once the batch's executors answered; a release past the limit doesn't merge`,
+    );
+  }
   /** Issue states the queue has read; a hand-out's task outside the queue is read when its worktree is up for removal. */
   const states = new Map<number, string>();
   const read = openOf(io, slug);
@@ -3922,6 +3954,12 @@ function openRelease(io: Io, slug: string, batch: string, base: string, prs: Rec
   const sha = (cwd: string | undefined, ref: string) => git(io, cwd, "rev-parse", "--verify", `${ref}^{commit}`).stdout.trim();
   const old = sha(io.cwd, `refs/remotes/origin/${batch}`);
   const onto = sha(io.cwd, `refs/remotes/origin/${base}`);
+  // GitHub's rebase merge takes at most REBASE_LIMIT commits (#928): a bigger release PR would go green and not merge
+  const commits = commitsPast(io, base, batch);
+  if (commits !== null && commits > REBASE_LIMIT) {
+    io.out(`! ${batch} has ${commits} commits past origin/${base} — more than GitHub's rebase-merge limit of ${REBASE_LIMIT}: its release PR wouldn't merge, no release PR. ${OVERSIZE_STEP(batch, base)}`);
+    return null;
+  }
   let head = old;
   if (git(io, io.cwd, "merge-base", "--is-ancestor", onto, old).status === 0) io.out(`= ${batch} is on origin/${base} (${onto.slice(0, 7)}) — no rebase`);
   else {
@@ -5496,7 +5534,10 @@ export function cmdTaskFinish(io: Io, slug: string, number: number, o: { timeout
     }
     io.out(`✅ the CI of PR #${pr} is green`);
   }
-  const premerge = premergeOf(io, slug, pr).code;
+  const verdict = premergeOf(io, slug, pr);
+  const premerge = verdict.code;
+  // GitHub won't rebase-merge it (#928): premerge's own step
+  if (verdict.step) return stop(`❌ PR #${pr} isn't merged: GitHub can't rebase-merge it (above)`, fix(`${verdict.step}; then ${again}`));
   if (premerge === MAIN_RED) return stop(`⛔ PR #${pr} isn't merged: ${base} is red by itself`, STEP.mainRed("", again));
   if (premerge !== 0) return stop(`❌ PR #${pr} isn't merged: pr premerge stopped (above)`, fix(`what premerge names, then ${again}`));
   return stop(`✅ PR #${pr} is ready to merge`, STEP.merge("", pr, locale.autoProject(io.cwd ?? process.cwd()), `${again}${isBatchBranch(base) ? "" : " — in the background: it waits for the deploy"}`));
@@ -7069,6 +7110,8 @@ function redOnBase(io: Io, base: string, head: string, recheck: string, release:
  */
 export function cmdPrPremerge(io: Io, slug: string, number: number): number {
   const v = premergeOf(io, slug, number);
+  // GitHub won't rebase-merge it (#928): its own step, not a red release — no guilty task to fix
+  if (v.step) return endWith(io, { state: "", next: v.step, who: "agent" }, 1);
   const again = `bun --no-env-file ${import.meta.path} ${v.task ? `task finish ${v.task}` : `pr premerge ${number}`}`;
   if (v.code === 0) {
     const then = v.task ? `${again}${isBatchBranch(v.base) ? "" : " — in the background: it waits for the deploy"}` : "the deploy wait and task close of its tasks";
@@ -7108,15 +7151,42 @@ const MAIN_RED = 3;
  * mark (`markPremerge`): passed — the mark `task next` names the merge by; ❌ — the mark with the files its lines name
  * (#884): a release red by it is red for the queue and `batch release`; another verdict — none, the head isn't decided.
  */
-function premergeOf(io: Io, slug: string, number: number): { code: number; base: string; task: number | null; release: string | null } {
+function premergeOf(io: Io, slug: string, number: number): { code: number; base: string; task: number | null; release: string | null; step?: string } {
   const pr = restCall(io, ["api", `repos/${slug}/pulls/${number}`]);
   if (pr.state !== "open") throw new GhError(`PR #${number} is not open — nothing to merge`);
+  const task = taskBranch(String(pr.head?.ref ?? ""))?.issue ?? closingInBody(pr.body ?? "")[0] ?? null;
+  const step = unrebaseable(io, pr);
+  if (step !== null) {
+    rmSync(premergeFile(io, slug, number), { force: true });
+    return { code: 1, base: pr.base.ref, task, release: releaseHead(pr), step };
+  }
   const lines: string[] = [];
   const code = premergeVerdict({ ...io, out: (l) => (lines.push(l), io.out(l)) }, slug, number, pr);
   if (code === 0) markPremerge(io, slug, number, pr.head.sha);
   else if (code === 1) markPremerge(io, slug, number, pr.head.sha, premergeFiles(lines));
   else rmSync(premergeFile(io, slug, number), { force: true });
-  return { code, base: pr.base.ref, task: taskBranch(String(pr.head?.ref ?? ""))?.issue ?? closingInBody(pr.body ?? "")[0] ?? null, release: releaseHead(pr) };
+  return { code, base: pr.base.ref, task, release: releaseHead(pr) };
+}
+
+/**
+ * GitHub won't rebase-merge the PR (#928): REST's `rebaseable: false` while it is mergeable — `gh pr merge --rebase`
+ * would answer «This branch can't be rebased», and the canon's repository has no other merge method. A conflict
+ * (`mergeable: false`) is the merge check's, not computed yet (null) — nothing. The ❌ line with the reason — the PR's
+ * commits past `REBASE_LIMIT`, otherwise «GitHub doesn't name the reason» — and the step; a rebaseable PR — null.
+ */
+function unrebaseable(io: Io, pr: Any): string | null {
+  if (pr.rebaseable !== false || pr.mergeable === false) return null;
+  const number: number = pr.number;
+  const base: string = pr.base.ref;
+  const release = releaseHead(pr);
+  const commits = typeof pr.commits === "number" ? pr.commits : null;
+  const over = commits !== null && commits > REBASE_LIMIT;
+  const reason = over ? `its ${commits} commits are more than GitHub's rebase-merge limit of ${REBASE_LIMIT}` : `GitHub doesn't name the reason${commits === null ? "" : ` (${commits} commits — within the limit of ${REBASE_LIMIT})`}`;
+  io.out(`❌ don't merge: GitHub can't rebase-merge PR #${number} (rebaseable: false) — ${reason}; gh pr merge --rebase would answer «This branch can't be rebased»`);
+  const again = isBatchBranch(base) ? `pr premerge ${number} again` : `ci-wait, pr premerge ${number} again`;
+  if (over && release) return OVERSIZE_STEP(release, base);
+  if (over) return `squash the PR's commits to at most ${REBASE_LIMIT} keeping its tree (the old and the new head's trees equal), push --force-with-lease, ${again}`;
+  return `git rebase origin/${base} in the checkout (a conflict GitHub's rebase meets commit by commit), push --force-with-lease, ${again}; still rebaseable: false — the owner`;
 }
 
 /** The batch a PR releases — its head a batch branch, its base not one (#649); another PR — null. REST's PR. */
