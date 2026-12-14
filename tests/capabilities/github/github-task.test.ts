@@ -5251,6 +5251,95 @@ describe("task queue убирает worktree исполнителей закры
   });
 
   /**
+   * #927: исполнитель послал вызов встроенного браузера и не получил ответа 5 ч 20 мин — у вызова инструмента нет предела
+   * времени, а диспетчер узнаёт о конце исполнителя только из его ответа и всё это время считал его работающим. Строка
+   * `=` выдачи называет, сколько молчит транскрипт исполнителя; вызов без ответа дольше предела — `!` со снятием и
+   * продолжением; сторож `task queue --watch N` — фоновая команда диспетчера, её конец будит сессию.
+   */
+  const BROWSER = "mcp__Claude_Browser__browser_batch";
+  const toolCall = (id: string, name: string, input: unknown) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
+  const toolResult = (id: string) => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+  const said = (text: string) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
+  /** Транскрипт исполнителя agent-a1 сессии-диспетчера — записи `entries`, последняя запись `minutes` минут назад. */
+  function transcriptOf(claude: string, executor: string, entries: unknown[], minutes: number) {
+    subagentIn(claude, "a1", { agentType: "elves:executor", worktreePath: executor, spawnDepth: 1 }, minutes);
+    const file = path.join(claude, `projects/-work/${SESSION}/subagents/agent-a1.jsonl`);
+    writeFileSync(file, entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    const at = new Date(Date.now() - minutes * 60_000);
+    utimesSync(file, at, at);
+  }
+  const hungBrowser = [
+    toolCall("t1", "Bash", { command: "elves precommit" }),
+    toolResult("t1"),
+    toolCall("t2", BROWSER, { actions: [{ name: "navigate", input: { url: "https://spec:secret@staging.example.test/" } }] }),
+  ];
+  const watch = (f: FakeGitHub, config: string, claude: string, work: string, sleep: () => void = () => {}) =>
+    task(f, ["queue", "--watch", "47"], REPO, { env: { ...inSession(config).env, CLAUDE_CONFIG_DIR: claude }, run: noEst, cwd: work, sleep });
+
+  it("Очередь называет исполнителя, чей транскрипт молчит дольше предела", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    transcriptOf(claude, executor, hungBrowser, 320);
+    const out = d.queue(f, config, claude);
+    const call = `${BROWSER} {"actions":[{"name":"navigate","input":{"url":"https://***:***@staging.example.test/"}}]}`;
+    expect(out).toContain(
+      `= #47 «${f.issue(47).title}» — handed out to an executor of this session; its executor agent-a1 hangs: its transcript quiet 320 min in a tool call, over the limit of 30 — ${call}`,
+    );
+    expect(out).toContain(`! #47: its executor agent-a1 hangs — TaskStop it, then SendMessage to it: the call and its worktree's state — ${RUN}task queue --watch 47 --repo ${REPO} prints them`);
+    // пароль из адреса в выводе не повторяется
+    expect(out.join("\n")).not.toContain("secret");
+  });
+
+  // без перегиба: вызов до предела, ответивший исполнитель — без «!»: молчание ответившего — не зависание
+  it("Строка выдачи называет молчание работающего и ответившего исполнителя без пометки зависания", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    transcriptOf(claude, executor, hungBrowser, 29);
+    const working = d.queue(f, config, claude);
+    expect(working).toContain(`= #47 «${f.issue(47).title}» — handed out to an executor of this session; its executor agent-a1: its transcript quiet 29 min`);
+    expect(working.filter((l) => l.startsWith("! "))).toEqual([]);
+    transcriptOf(claude, executor, [...hungBrowser, toolResult("t2"), said("влито #99")], 300);
+    const answered = d.queue(f, config, claude);
+    expect(answered).toContain(`= #47 «${f.issue(47).title}» — handed out to an executor of this session; its executor agent-a1 answered, its transcript quiet 300 min`);
+    expect(answered.filter((l) => l.startsWith("! "))).toEqual([]);
+  });
+
+  it("Сторож исполнителя завершается, когда вызов инструмента молчит дольше предела, — с вызовом и состоянием worktree", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    transcriptOf(claude, executor, [toolCall("t1", "Bash", { command: "elves precommit" })], 5);
+    let polls = 0;
+    // минута сторожа: исполнитель так и не получил ответа — следующее чтение видит молчание дольше предела
+    const r = watch(f, config, claude, d.work, () => {
+      polls++;
+      transcriptOf(claude, executor, hungBrowser, 31);
+    });
+    expect(r.code).toBe(1);
+    expect(polls).toBe(1);
+    const out = r.out.split("\n");
+    expect(out[0]).toStartWith(`! #47: its executor agent-a1 hangs — its transcript quiet 31 min in a tool call, over the limit of 30 — ${BROWSER} `);
+    expect(out[1]).toBe(`  its worktree ${executor}: branch worktree-agent-a1, HEAD ${git(executor, "log", "-1", "--format=%h %s")}, nothing uncommitted`);
+    expect(out.at(-1)).toStartWith("Next: TaskStop agent-a1, then SendMessage to agent-a1: the call above got no result in 31 min and was stopped");
+    expect(out.at(-1)).toEndWith(`then ${RUN}task queue --watch 47 --repo ${REPO} in the background again.`);
+  });
+
+  it("Сторож исполнителя завершается с его ответом — фоновая команда не остаётся жить", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    transcriptOf(claude, executor, [toolCall("t1", "Bash", { command: "elves precommit" })], 1);
+    const r = watch(f, config, claude, d.work, () => transcriptOf(claude, executor, [toolCall("t1", "Bash", {}), toolResult("t1"), said("влито #99")], 0));
+    expect(r.code).toBe(0);
+    expect(r.out.split("\n")[0]).toBe("= #47: its executor agent-a1 answered — the watch ends");
+    // продолженный сообщением после ответа — снова работает: сторож его не отпускает
+    transcriptOf(claude, executor, [said("влито #99"), { type: "user", message: { role: "user", content: [{ type: "text", text: "продолжай" }] } }, toolCall("t3", "Bash", {})], 31);
+    expect(watch(f, config, claude, d.work).out).toStartWith("! #47: its executor agent-a1 hangs");
+  });
+
+  /**
    * #899: Claude Code блокирует worktree агента с pid своего процесса — процесса приложения, а не агента: он жив всю
    * сессию. Два исполнителя пачки ответили промежуточным «жду свою фоновую работу», итоговым — позже, и блокировку
    * приложение не сняло: `lockHolds` видел живой pid, ни выпуск, ни очередь, ни `task close` их worktree не убрали, а
@@ -5472,7 +5561,7 @@ describe("Исполнитель диспетчера — субагент ил�
     const config = scratch();
     const r = task(new FakeGitHub(REC), ["queue", "--assignment", "47", "--cloud"], REPO, { ...inSession(config), cwd: elsewhere() });
     expect(r.code).toBe(2);
-    expect(r.err.split("\n")[0]).toBe("error: task queue: no option --cloud; its options: --epic, --tasks, --type, --priority, --repo, --assignment, --session, --main");
+    expect(r.err.split("\n")[0]).toBe("error: task queue: no option --cloud; its options: --epic, --tasks, --type, --priority, --repo, --assignment, --session, --main, --watch");
     expect(r.out).toBe("");
     // выдачи нет: очередь не ждёт исполнителя, которого не будет
     expect(existsSync(path.join(config, "dispatchers", `${SESSION}.tasks`))).toBe(false);

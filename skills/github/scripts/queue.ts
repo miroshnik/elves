@@ -12,10 +12,12 @@ export type QueueState = (typeof QUEUE_STATES)[number];
 
 /**
  * An executor's state: at work; answered — merged or a question, its turn is over; waits for its subagents — their
- * answers wake it, it answers again; failed — its answer says so. The script reads only the first three
- * (`executorOf`): failed differs from answered by the answer, which the dispatcher gets.
+ * answers wake it, it answers again; failed — its answer says so; hung — a tool call of its without a result longer than
+ * `SILENT_MINUTES` (#927: a browser call got no answer for 5 h 20 min, a tool call has no time limit, and the dispatcher
+ * learns of an executor's end only from its answer). The script reads all but failed (`executorOf`): failed differs
+ * from answered by the answer, which the dispatcher gets.
  */
-export const EXECUTOR_STATES = ["working", "answered", "waitsForSubagents", "failed"] as const;
+export const EXECUTOR_STATES = ["working", "answered", "waitsForSubagents", "failed", "hung"] as const;
 export type ExecutorState = (typeof EXECUTOR_STATES)[number];
 
 /** Who makes a transition happen. */
@@ -84,6 +86,8 @@ export const EXECUTOR_TRANSITIONS: readonly ExecutorTransition[] = [
   { from: "working", event: "answeredWaits", to: "waitsForSubagents", step: "no restart: its subagents' answers wake it, it answers again" },
   { from: "waitsForSubagents", event: "woken", to: "working", step: "wait for its answer" },
   { from: "working", event: "answeredFailed", to: "failed", step: "a comment in the task with what stopped, no restart" },
+  { from: "working", event: "silent", to: "hung", step: "TaskStop the executor, then SendMessage to the same one: the call that hung and its worktree's state — task queue --watch N prints both" },
+  { from: "hung", event: "continued", to: "working", step: "its watch again — task queue --watch N in the background" },
 ];
 
 /** The state an executor moves to from `from` by `event`; no such transition — null. */
@@ -242,6 +246,28 @@ export function queueStep(entries: Entry[], b: BatchFacts): Step {
   return STEPS.find((s) => steps.includes(s)) ?? "empty";
 }
 
+/**
+ * The silence limit of an executor's tool call (#927): longer than the longest honest one — a foreground Bash call lives
+ * up to 10 minutes (the checks before a commit wait in the machine queue within it), a foreground subagent writes its own
+ * transcript (its writes count as the executor's), a background command returns at once.
+ */
+export const SILENT_MINUTES = 30;
+
+/**
+ * What the script reads of an executor's transcript (`subagents/agent-<id>.jsonl`): minutes since the last write of it
+ * or of its subagents' at any depth; its tool call without a result — the latest, named; none — null; its last message
+ * a text without a tool call — its turn is over, it answered.
+ */
+export interface TranscriptFacts {
+  minutes: number;
+  call: string | null;
+  answered: boolean;
+}
+
+/** An executor hangs (#927): a tool call without a result and the transcript quiet `SILENT_MINUTES` — the line; otherwise null. */
+export const silentWhy = (t: TranscriptFacts): string | null =>
+  t.call !== null && t.minutes >= SILENT_MINUTES ? `its transcript quiet ${t.minutes} min in a tool call, over the limit of ${SILENT_MINUTES} — ${t.call}` : null;
+
 /** What the script reads of an executor's worktree. */
 export interface ExecutorFacts {
   /** Locked by a live process (Claude Code locks a running agent's worktree) — the lock's reason; otherwise null. */
@@ -250,18 +276,24 @@ export interface ExecutorFacts {
   guest: string | null;
   /** HEAD moved recently (a commit, a switch) — the line; quiet or not read — null. */
   moved: string | null;
+  /** Its tool call without a result past the limit (`silentWhy`) — the line; not read — null or none. */
+  silent?: string | null;
 }
 
-/** The executor's state by its worktree: locked or HEAD moved — at work; a subagent at work in it — waits for it; otherwise — answered. */
+/**
+ * The executor's state by its worktree and transcript: a tool call silent past the limit — hung (its worktree stays
+ * locked by the app); locked or HEAD moved — at work; a subagent at work in it — waits for it; otherwise — answered.
+ */
 export function executorOf(f: ExecutorFacts): { state: ExecutorState; why: string | null } {
+  if (f.silent) return { state: "hung", why: f.silent };
   if (f.lock !== null) return { state: "working", why: `locked by a live process — ${f.lock || "no reason"}` };
   if (f.guest !== null) return { state: "waitsForSubagents", why: f.guest };
   if (f.moved !== null) return { state: "working", why: f.moved };
   return { state: "answered", why: null };
 }
 
-/** An executor still alive: a restart waits for it, and its worktree stays. */
-export const executorAlive = (s: ExecutorState) => s === "working" || s === "waitsForSubagents";
+/** An executor still alive: a restart waits for it, and its worktree stays; a hung one — till the dispatcher stops it. */
+export const executorAlive = (s: ExecutorState) => s === "working" || s === "waitsForSubagents" || s === "hung";
 
 /** The queue may remove a finished agent's worktree: its executor isn't alive and its task isn't live (open, or its tail not over). */
 export const worktreeRemovable = (executor: ExecutorState, taskLive: boolean) => !taskLive && !executorAlive(executor);

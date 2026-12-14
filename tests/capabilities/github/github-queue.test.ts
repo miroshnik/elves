@@ -8,6 +8,8 @@ import {
   executorOf,
   executorTransition,
   QUEUE_STATES,
+  SILENT_MINUTES,
+  silentWhy,
   queueStep,
   stateStep,
   STEPS,
@@ -30,7 +32,7 @@ const STATE: Record<QueueState, string> = {
   released: "выпущена",
   closed: "закрыта",
 };
-const EXECUTOR: Record<ExecutorState, string> = { working: "работает", answered: "ответил", waitsForSubagents: "ждёт субагентов", failed: "упал" };
+const EXECUTOR: Record<ExecutorState, string> = { working: "работает", answered: "ответил", waitsForSubagents: "ждёт субагентов", failed: "упал", hung: "завис" };
 
 const BATCH = "batch/2026-11-17-1";
 /** Факты задачи: открытая, без блокеров и PR, не выдана — готовая; случай меняет только то, что делает его состояние. */
@@ -184,6 +186,8 @@ describe("Каждый переход задачи в очереди — фак�
 const LOCK = "claude agent agent-a1b2 (pid 4242 start 1700000000)";
 const GUEST = "subagent agent-c3d4 works in it without a worktree of its own — its transcript written 2 min ago, quiet after 15";
 const MOVED = "HEAD moved 3 min ago (a commit or a switch), quiet after 15";
+/** Вызов инструмента без ответа дольше предела (#927): блокировка приложения при этом держится. */
+const SILENT = silentWhy({ minutes: SILENT_MINUTES, call: 'mcp__Claude_Browser__browser_batch {"actions":[]}', answered: false })!;
 const EXECUTOR_CASES: Record<string, { name: string; before: ExecutorFacts; after: ExecutorFacts; reads?: ExecutorState }> = {
   "working answeredMerged": { name: "ответ «влито» снимает блокировку worktree — диспетчер читает очередь заново", before: { lock: LOCK, guest: null, moved: null }, after: { lock: null, guest: null, moved: null } },
   "working answeredQuestion": { name: "ответ-вопрос — вопрос владельцу, ответ — тому же исполнителю через SendMessage", before: { lock: LOCK, guest: null, moved: null }, after: { lock: null, guest: null, moved: null } },
@@ -198,6 +202,16 @@ const EXECUTOR_CASES: Record<string, { name: string; before: ExecutorFacts; afte
     after: { lock: null, guest: GUEST, moved: null },
   },
   "waitsForSubagents woken": { name: "ответ субагента будит исполнителя — он отвечает снова, без перезапуска (#565)", before: { lock: null, guest: GUEST, moved: null }, after: { lock: LOCK, guest: null, moved: null } },
+  "working silent": {
+    name: "вызов инструмента без ответа дольше предела — завис: диспетчер снимает его и продолжает того же исполнителя (#927)",
+    before: { lock: LOCK, guest: null, moved: null, silent: null },
+    after: { lock: LOCK, guest: null, moved: null, silent: SILENT },
+  },
+  "hung continued": {
+    name: "снятый и продолженный сообщением исполнитель снова работает — сторож ставится заново (#927)",
+    before: { lock: LOCK, guest: null, moved: null, silent: SILENT },
+    after: { lock: LOCK, guest: null, moved: null, silent: null },
+  },
   "working answeredFailed": {
     name: "ответ «сломалось» — комментарий в задаче, без перезапуска; по worktree он неотличим от ответившего",
     before: { lock: LOCK, guest: null, moved: null },
@@ -344,6 +358,21 @@ describe("Сценарии очереди диспетчера на модели
     expect(queueStep([entries[1]!], red)).toBe("fix");
     // починка влита — голова выпуска сдвинулась, ❌ был у прежней: выпуск снова открыт, тот же PR
     expect(entryOf(task({ handOut, inBatch: 310 }), batch({ release: RELEASE })).state).toBe("releaseOpen");
+  });
+
+  it("Исполнитель с вызовом инструмента без ответа дольше предела — завис и жив", () => {
+    const call = 'mcp__Claude_Browser__browser_batch {"actions":[{"name":"navigate"}]}';
+    // молчание в вызове инструмента до предела — работает: проверки перед коммитом идут в одном вызове Bash до 10 минут
+    expect(silentWhy({ minutes: SILENT_MINUTES - 1, call, answered: false })).toBeNull();
+    expect(silentWhy({ minutes: SILENT_MINUTES, call, answered: false })).toBe(`its transcript quiet ${SILENT_MINUTES} min in a tool call, over the limit of ${SILENT_MINUTES} — ${call}`);
+    // без вызова без ответа молчание — не зависание: исполнитель ответил или ждёт пробуждения
+    expect(silentWhy({ minutes: 5 * 60, call: null, answered: true })).toBeNull();
+    const hung = executorOf({ lock: LOCK, guest: null, moved: null, silent: silentWhy({ minutes: 320, call, answered: false }) });
+    expect(hung.state).toBe("hung");
+    expect(hung.why).toContain(call);
+    // зависший жив: перезапуск при нём отказывает, его worktree не убирается
+    expect(worktreeRemovable(hung.state, false)).toBe(false);
+    expect(SILENT_MINUTES).toBeGreaterThan(10);
   });
 
   it("Worktree работающего исполнителя не убирается", () => {
