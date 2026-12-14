@@ -392,11 +392,12 @@ function violations(config: Config, file: string): string[] {
 /**
  * An address that names `service` by its short name: the host of a URL or `host:port`. A longer name doesn't count —
  * `<stack>-web-1`, `web.42.shop.localhost`, `webapp`, and neither does the last segment of a path or an image
- * (`registry.test/web:3000`).
+ * (`registry.test/web:3000`). In a URL only the host counts: a login or a password before `@` (`http://web:secret@db`),
+ * a path and a query aren't a host (#926).
  */
 function shortAddress(service: string): RegExp {
   const name = service.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`[a-z][a-z0-9+.-]*://(?:[^/\\s@]*@)?${name}(?![\\w.-])|(?<![\\w./-])${name}:\\d{1,5}(?!\\d)`, "i");
+  return new RegExp(`[a-z][a-z0-9+.-]*://(?:[^/\\s@]*@)?${name}(?![\\w.-]|(?::[^/\\s@]*)?@)|(?<![\\w./-])${name}:\\d{1,5}(?!\\d)`, "i");
 }
 
 /** The text of a mounted file relative to the compose file; a directory (code), a missing or an oversized file — nothing. */
