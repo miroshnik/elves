@@ -85,12 +85,16 @@ against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
     project's script (`bun run test --changed=origin/main`) runs the test
     files that import a file changed against `origin/main`, committed or not.
     Nothing affected isn't an error: `bun test` passes by itself;
+  - a test that reads a changed file from disk (`.tf`, YAML, a SQL
+    fixture) the graph doesn't see: a changed file that isn't a module runs
+    the test files that name its file name, by path — `precommit` does it;
+    a test that builds the name from parts or reads a whole folder — a path
+    in its text or a run by path;
   - tests that reach the code not by an import — a script started as a
-    process, a file read from disk, an app behind its server, a dynamic
-    `import()` — the graph doesn't see: a separate run by path — the tests
-    that name the changed file (`grep -rl <file> tests`) or its decision's
-    folder; a path together with `--changed` is their intersection, not a
-    union;
+    process, an app behind its server, a dynamic `import()` — the graph
+    doesn't see either: a separate run by path — the tests that name the
+    changed file (`grep -rl <file> tests`) or its decision's folder; a path
+    together with `--changed` is their intersection, not a union;
   - `test` in full — when the change touches what every test depends on and
     no import shows: the runner config, its global setup (`preload` in
     `bunfig.toml`, Playwright `globalSetup`), the lock file;
@@ -104,12 +108,13 @@ against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
 
   **One command runs the set:** `bun --no-env-file node_modules/.bin/elves
   precommit` (in Elves — `bun run precommit`) starts `lint`, `typecheck`,
-  `test:spec` and `test --changed=origin/main` at once — each through the
-  machine queue of its script — and prints a line per check, then the
-  details of the failed ones only (their output without the passed tests,
-  the whole output — a file); a test check's result is the runner's summary
-  (below). In a batch — `--base origin/<batch>`. Tests the import graph
-  doesn't see, e2e and `test:slow` — separate runs, as above; a round of
+  `test:spec`, `test --changed=origin/main` and the tests that name a
+  changed non-module file at once — each through the machine queue of its
+  script — and prints a line per check, then the details of the failed ones
+  only (their output without the passed tests, the whole output — a file);
+  a test check's result is the runner's summary (below). In a batch —
+  `--base origin/<batch>`. The other tests the import graph doesn't see,
+  e2e and `test:slow` — separate runs, as above; a round of
   fixes — the command again, not each check by hand.
 
   The full run is CI's; `github pr premerge` stays as it is: `typecheck` and
