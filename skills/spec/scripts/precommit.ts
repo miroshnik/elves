@@ -12,6 +12,12 @@
  * it) — failed; a green summary with a code other than 0 — failed too: something broke outside the tests. `lint` and
  * `typecheck` have no summary — their code is the result. A missing script — an `○` line, not a failure.
  *
+ * A test that reads a file at run time (`readFileSync("infra/x.tf")`, a YAML or SQL fixture) and doesn't import it — the
+ * import graph of `--changed` doesn't see it (#929): a changed file that isn't a module (`.tf`, `.yaml`, `.sql`, `.json`,
+ * `.md`, …) runs, by path, the test files whose text names its file name — one more `test` check. Its files the `test`
+ * script ignores (`--path-ignore-patterns`, the `test:spec` level) leave `bun test` with `filters did not match` — nothing
+ * of `test`'s to run, not a failure: `test:spec` runs in full anyway.
+ *
  * The scripts run by `bun run` (`projectCommands` of the github skill — the one answer of the flow,
  * tests/standards/scripts/package-manager), from the git root. The details of a failed check — its output without the lines of
  * passed tests, the last DETAIL lines, and the file with the whole output.
@@ -19,7 +25,7 @@
  * Codes: 0 — all green, 1 — a check failed, 2 — a call error (arguments, no package.json). Runs under Bun, only node:
  * APIs; a project runs it from its package as `elves precommit` (bin/elves.ts imports `main` and `HELP`).
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,7 +40,9 @@ export const HELP = `${USAGE}
 
 The checks before a commit in one call: the project's package.json scripts lint, typecheck, test:spec and test of what
 the change affects (test --changed=<base>, by default origin/main; in a batch — origin/<batch branch>) — all at once,
-each through the machine queue of its script. Prints a line per check as it finishes, then the details of the failed
+each through the machine queue of its script. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
+the import graph doesn't see a test reading it at run time — runs by path the test files that name its file name: one
+more test check. Prints a line per check as it finishes, then the details of the failed
 ones only: their output without the passed tests and the file with the whole output. A test check's result is the
 runner's summary (bun test, Playwright), not the exit code: no summary — the run didn't finish. A script
 the project doesn't have — an ○ line. Code 0 — all green, 1 — a check failed, 2 — a call error.
@@ -46,12 +54,58 @@ Examples:
 /** Lines of a failed check's output in the details: the end, where the runner puts its failures and summary. */
 const DETAIL = 80;
 
-/** A check: the package.json script, its arguments, whether its result is a test runner's summary. */
+/** A check: the package.json script, its arguments, whether its result is a test runner's summary, its name in the line. */
 interface Check {
   script: string;
   args: string[];
   tests: boolean;
+  label?: string;
+  /** `bun test` with `filters did not match` — no file of the script's, nothing to run: ok (the runtime reads' check). */
+  unmatchedOk?: boolean;
 }
+
+/** A module the import graph follows; any other changed file only a test that names it reaches. */
+const MODULE = /\.(?:[cm]?[jt]sx?)$/;
+/** A test file of `bun test`: `.test`, `_test_`, `.spec`, `_spec_` in the name. */
+const TEST_FILE = /(?:\.|_)(?:test|spec)_?\.[cm]?[jt]sx?$/;
+
+const git = (root: string, args: string[]): string[] => {
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.split("\n").filter(Boolean) : [];
+};
+
+/**
+ * The test files that read the change at run time: the changed files against the base (from the merge base, committed
+ * or not, untracked too) that aren't modules, and the project's test files whose text names their file name — as
+ * `./<path>`, a path for `bun test`. No base or git — none.
+ */
+export function runtimeReaders(root: string, base: string): string[] {
+  const changed = [...git(root, ["diff", "--name-only", "--merge-base", base]), ...git(root, ["ls-files", "--others", "--exclude-standard"])];
+  const names = [...new Set(changed.filter((f) => !MODULE.test(f)).map((f) => path.basename(f)))];
+  if (!names.length) return [];
+  const tests = git(root, ["ls-files", "--cached", "--others", "--exclude-standard"]).filter((f) => TEST_FILE.test(f));
+  return tests
+    .filter((t) => {
+      let text: string;
+      try {
+        text = readFileSync(path.join(root, t), "utf8");
+      } catch {
+        return false;
+      }
+      return names.some((n) => text.includes(n));
+    })
+    .sort()
+    .map((t) => `./${t}`);
+}
+
+/** The runtime reads' check: the `test` script by the paths of the test files that read the change. */
+const readersCheck = (files: string[]): Check => ({
+  script: "test",
+  args: files,
+  tests: true,
+  label: `test <${files.length} test file${files.length === 1 ? "" : "s"} naming a changed non-module file>`,
+  unmatchedOk: true,
+});
 
 const checksFor = (base: string): Check[] => [
   { script: "lint", args: [], tests: false },
@@ -98,10 +152,12 @@ interface Outcome {
 }
 
 /** The verdict: by the summary for a test check (no summary — not finished), by the code for the rest. */
-export function verdict(tests: boolean, code: number | string, output: string): { ok: boolean; text: string } {
+export function verdict(tests: boolean, code: number | string, output: string, unmatchedOk = false): { ok: boolean; text: string } {
   const exit = typeof code === "number" ? `code ${code}` : code;
   if (!tests) return code === 0 ? { ok: true, text: "ok" } : { ok: false, text: exit };
   const s = summaryOf(output);
+  if (!s && unmatchedOk && /^The following filters did not match any test files/m.test(plain(output)))
+    return { ok: true, text: "none of them the test script runs" };
   if (!s) return { ok: false, text: `no runner summary — the run didn't finish (${exit})` };
   const counts = `${s.bad ? `${s.bad} failed, ` : ""}${s.passed} passed`;
   if (s.bad) return { ok: false, text: counts + (code === 0 ? ` (${exit} — the summary decides)` : "") };
@@ -121,8 +177,8 @@ function runCheck(root: string, check: Check): Promise<Outcome> {
   return new Promise((resolve) => {
     let output = "";
     const done = (code: number | string) => {
-      const v = verdict(check.tests, code, output);
-      const name = [check.script, ...check.args].join(" ");
+      const v = verdict(check.tests, code, output, check.unmatchedOk);
+      const name = check.label ?? [check.script, ...check.args].join(" ");
       const line = `${v.ok ? "✅" : "❌"} ${name} — ${v.text} [${seconds(Date.now() - start)}]`;
       process.stdout.write(line + "\n");
       resolve({ check, ok: v.ok, line, output });
@@ -172,6 +228,8 @@ export async function main(argv: string[]): Promise<number> {
   const present = all.filter((c) => typeof scripts[c.script] === "string");
   for (const c of all) if (!present.includes(c)) console.log(`○ ${c.script} — no such script in package.json`);
   if (!present.length) return console.log("precommit: no checks to run"), 0;
+  const readers = present.some((c) => c.script === "test") ? runtimeReaders(root, base) : [];
+  if (readers.length) present.push(readersCheck(readers));
   const outcomes = await Promise.all(present.map((c) => runCheck(root, c)));
   const failed = outcomes.filter((o) => !o.ok);
   if (!failed.length) return console.log(`precommit: all ${outcomes.length} green`), 0;
