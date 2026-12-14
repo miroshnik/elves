@@ -154,3 +154,22 @@ describe("`task edit --add` — раздел по имени без «##», не
     expect(f.mutations).toEqual([]);
   });
 });
+
+/**
+ * `task new --help` и `task edit --help` звали перед первым вызовом в сессии (#933): `SKILL.md` давал `task new --title
+ * "…" [--epic N] [--body-file F] …` — с многоточием вместо опций. Форма в `SKILL.md` — синтаксис справки команды целиком:
+ * справка и `SKILL.md` не расходятся.
+ */
+describe("Форма вызова команды — в SKILL.md целиком, первый вызов без --help", () => {
+  const skill = readFileSync(new URL("../../../skills/github/SKILL.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+  for (const command of ["task new", "task edit"]) {
+    it(`SKILL.md даёт синтаксис \`${command}\` целиком — первым абзацем его --help`, () => {
+      const out: string[] = [];
+      const code = main([...command.split(" "), "--help"], { gh: new FakeGitHub(REC).gh, out: (l) => out.push(l), err: () => {}, sleep: () => {}, env: {} });
+      expect(code).toBe(0);
+      const synopsis = out.join("\n").split("\n\n")[0]!.replace(/^github /, "").replace(/\s+/g, " ");
+      expect(synopsis).toStartWith(command);
+      expect(skill).toContain(`scripts/github.ts ${synopsis}`);
+    });
+  }
+});
