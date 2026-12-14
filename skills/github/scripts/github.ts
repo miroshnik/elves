@@ -840,7 +840,8 @@ const WORST: CheckBucket[] = ["fail", "cancel", "pending", "skipping", "pass"];
 
 /**
  * The state of each check of a PR head by name, from the `statusCheckRollup` contexts (`HEAD_CHECKS`) — the one rule
- * of `task show` and `project check`. A check-run: not completed — pending; success — pass; neutral, skipped —
+ * of `task show` and `project check`. A check-run: no conclusion — pending, whatever the status (GitHub may leave a
+ * finished job IN_PROGRESS with its conclusion set, #931); success — pass; neutral, skipped —
  * skipping; cancelled — cancel; any other conclusion — fail. Reruns of one name — the last check-run of each app (the
  * largest `databaseId`), not the best one and not the order of the response; several apps — the worst of their states.
  * A commit status — GitHub already keeps the latest of a context: success — pass, pending and expected — pending,
@@ -862,7 +863,7 @@ export function checkStates(nodes: Any[]): Map<string, CheckBucket> {
   for (const c of nodes) {
     if (c?.__typename === "StatusContext") put(c.context, c.state === "SUCCESS" ? "pass" : c.state === "PENDING" || c.state === "EXPECTED" ? "pending" : "fail");
     if (c?.__typename !== "CheckRun" || last.get(app(c)) !== c) continue;
-    const s = c.status !== "COMPLETED" ? "pending" : c.conclusion === "SUCCESS" ? "pass" : c.conclusion === "NEUTRAL" || c.conclusion === "SKIPPED" ? "skipping" : c.conclusion === "CANCELLED" ? "cancel" : "fail";
+    const s = !c.conclusion ? "pending" : c.conclusion === "SUCCESS" ? "pass" : c.conclusion === "NEUTRAL" || c.conclusion === "SKIPPED" ? "skipping" : c.conclusion === "CANCELLED" ? "cancel" : "fail";
     put(c.name, s);
   }
   return out;
@@ -6570,12 +6571,12 @@ function redChecksOf(
     const into = branch && branch !== base ? others : latest;
     if (!into.has(r.name) || into.get(r.name).id < r.id) into.set(r.name, r);
   }
-  const isRed = (r: Any) => r.status === "completed" && RED_RUN.has(r.conclusion);
+  const isRed = (r: Any) => RED_RUN.has(r.conclusion);
   const foreign = [...others.values()]
     .filter((r) => isRed(r) && !latest.has(r.name) && !SPEC_PUBLISH.test(r.name))
     .map((r) => ({ name: r.name as string, branch: branchOf.get(r.check_suite.id)! }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const cancelledIn = (suite: unknown) => [...latest.values()].filter((c) => c.check_suite?.id === suite && c.status === "completed" && c.conclusion === "cancelled");
+  const cancelledIn = (suite: unknown) => [...latest.values()].filter((c) => c.check_suite?.id === suite && c.conclusion === "cancelled");
   const aggregate = (r: Any) => {
     const cancelled = r.check_suite?.id === undefined ? [] : cancelledIn(r.check_suite.id);
     return !!r.started_at && cancelled.length > 0 && cancelled.every((c) => c.completed_at && Date.parse(c.completed_at) <= Date.parse(r.started_at));
@@ -6694,11 +6695,11 @@ function prFixes(io: Io, slug: string, number: number, head: string, files: stri
       continue;
     }
     const h = onHead.get(name);
-    if (h?.status === "completed" && h.conclusion === "success") {
+    if (h?.conclusion === "success") {
       fixed.set(name, green(name));
       continue;
     }
-    if (h && !(h.status === "completed" && h.conclusion === "skipped")) continue;
+    if (h && h.conclusion !== "skipped") continue;
     if (run.app?.id !== ACTIONS_APP || run.check_suite?.id === undefined) {
       undecided(name, "it isn't a GitHub Actions check — no workflow paths");
       continue;

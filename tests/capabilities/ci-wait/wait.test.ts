@@ -243,6 +243,22 @@ describe("Одноимённые check-runs коммита сводятся к �
   });
 });
 
+/**
+ * GitHub отдаёт джоб противоречиво и не исправляет это часами (#931): `status: in_progress` при `conclusion: success` и
+ * `completed_at`. По status он держал ожидание до TIMEOUT при всех зелёных чеках; завершённость решает conclusion.
+ */
+describe("Check-run с заполненным conclusion завершён, какой бы ни был status: ожидание его не держит", () => {
+  it("check-run со status in_progress и conclusion success — pass, ожидание не держит", () => {
+    const r = waitCommit([{ runs: [ok("lint"), run("tests", "in_progress", "success")] }]);
+    expect([r.code, r.result]).toEqual([0, "PASS (2 checks)"]);
+  });
+
+  it("check-run со status in_progress без conclusion — pending", () => {
+    const r = waitCommit([{ runs: [ok("lint"), run("tests", "in_progress")] }], ["--timeout", "0"]);
+    expect([r.code, r.result]).toEqual([2, "TIMEOUT after 0s (1/2 done; waiting: tests)"]);
+  });
+});
+
 describe("Упавший чек завершает ожидание сразу — о красном CI сессия узнаёт, не дожидаясь долгих чеков", () => {
   it("упавший чек при другом ещё pending — FAIL сразу, не дожидаясь pending", () => {
     // превью-деплой не завершится никогда: без раннего выхода — TIMEOUT
