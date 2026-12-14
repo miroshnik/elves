@@ -431,6 +431,30 @@ describe("pr premerge: main ушёл — быстрые проверки на с
     expect(worktrees(p.work)).toHaveLength(1);
   });
 
+  it("красный test:spec на слиянии, пока машина спала, — «не смог проверить» (код 2) со сном и тот же прогон, а не «PR ломает»", () => {
+    const p = project({ pr: { "uses.txt": "b\n" }, mainAfter: { "items.txt": "a\n" } });
+    const proc = processes();
+    // машина macOS — внешний край: последнее пробуждение — сейчас, в pmset -g log — сон в окне проверки
+    const stamp = (ms: number) => `${new Date(ms).toISOString().slice(0, 19).replace("T", " ")} +0000`;
+    const run = (cmd: string, args: string[], cwd?: string, env?: Record<string, string>): RunResult => {
+      const now = Date.now();
+      if (cmd === "sysctl") return { status: 0, stdout: `{ sec = ${Math.floor(now / 1000)}, usec = 0 } Mon Dec 14 09:11:06 2026\n`, stderr: "" };
+      if (cmd === "pmset")
+        return {
+          status: 0,
+          stdout: `${stamp(now - 1000)} Sleep               \tEntering Sleep state due to 'Low Power Sleep':TCPKeepAlive=inactive\n${stamp(now)} Wake                \tWake from Deep Idle [CDNVA]\n`,
+          stderr: "",
+        };
+      return proc.run(cmd, args, cwd, env);
+    };
+    const r = premerge(fakeGh(p.head, { moved: AFTER }).gh, p.work, run);
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toMatch(/❌ couldn't check: test:spec on the merge — the machine slept \d+ s during the run \(pmset -g log: .+ Low Power Sleep\)/);
+    expect(r.last).toBe(`the red test:spec isn't counted against main or the PR: pr premerge ${PR} again`);
+    expect(r.out).not.toContain("checking bare origin/main");
+    expect(worktrees(p.work)).toHaveLength(1);
+  });
+
   it("слияние с текстовым конфликтом — не вливать (код 1), конфликтные файлы и подсказка rebase", () => {
     const p = project({ pr: { "items.txt": "a\nb\nd\n" }, mainAfter: { "items.txt": "a\nb\nc\n" } });
     const proc = processes();
@@ -505,7 +529,8 @@ describe("pr premerge: main ушёл — быстрые проверки на с
  */
 describe("pr premerge: typecheck на слиянии со свежим main — до test:spec, как в CI", () => {
   const AFTER = "2026-10-02T10:20:00Z";
-  const steps = (proc: ReturnType<typeof processes>) => proc.calls.filter((c) => c.cmd !== "git").map((c) => [c.cmd, ...c.args].join(" "));
+  // шаги проверок: git и вопрос машине о сне после красной (#930, sysctl и pmset) — не они
+  const steps = (proc: ReturnType<typeof processes>) => proc.calls.filter((c) => !["git", "sysctl", "pmset"].includes(c.cmd)).map((c) => [c.cmd, ...c.args].join(" "));
 
   it("слияние с красным typecheck premerge не вливает и называет ошибку компилятора", () => {
     // PR убрал commentsIn, main после CI PR его позвал; test:spec слияния зелёный — реестр не тронут

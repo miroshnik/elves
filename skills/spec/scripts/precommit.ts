@@ -22,6 +22,9 @@
  * tests/standards/scripts/package-manager), from the git root. The details of a failed check — its output without the lines of
  * passed tests, the last DETAIL lines, and the file with the whole output.
  *
+ * The machine slept while the failed checks ran (macOS, `pmset -g log`; the github skill's sleep.ts, #930) — the summary
+ * line names the sleep and its length: the tests failed by timeout are the sleep, the next step is the same run.
+ *
  * Codes: 0 — all green, 1 — a check failed, 2 — a call error (arguments, no package.json). Runs under Bun, only node:
  * APIs; a project runs it from its package as `elves precommit` (bin/elves.ts imports `main` and `HELP`).
  */
@@ -33,6 +36,7 @@ import { parseArgs } from "node:util";
 
 import { projectCommands } from "../../github/scripts/github.ts";
 import locale from "../../github/scripts/locale.ts";
+import { sleepLine } from "../../github/scripts/sleep.ts";
 
 const USAGE = "precommit [--base <ref>]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
@@ -45,7 +49,8 @@ the import graph doesn't see a test reading it at run time — runs by path the 
 more test check. Prints a line per check as it finishes, then the details of the failed
 ones only: their output without the passed tests and the file with the whole output. A test check's result is the
 runner's summary (bun test, Playwright), not the exit code: no summary — the run didn't finish. A script
-the project doesn't have — an ○ line. Code 0 — all green, 1 — a check failed, 2 — a call error.
+the project doesn't have — an ○ line. The machine slept during the failed checks (macOS, pmset -g log) — the
+summary line names the sleep: run the same checks again. Code 0 — all green, 1 — a check failed, 2 — a call error.
 
 Examples:
   precommit
@@ -143,12 +148,14 @@ export function summaryOf(output: string): Summary | null {
   return null;
 }
 
-/** A finished check: ok, the line about it, its output. */
+/** A finished check: ok, the line about it, its output, when it ran (ms). */
 interface Outcome {
   check: Check;
   ok: boolean;
   line: string;
   output: string;
+  start: number;
+  end: number;
 }
 
 /** The verdict: by the summary for a test check (no summary — not finished), by the code for the rest. */
@@ -181,7 +188,7 @@ function runCheck(root: string, check: Check): Promise<Outcome> {
       const name = check.label ?? [check.script, ...check.args].join(" ");
       const line = `${v.ok ? "✅" : "❌"} ${name} — ${v.text} [${seconds(Date.now() - start)}]`;
       process.stdout.write(line + "\n");
-      resolve({ check, ok: v.ok, line, output });
+      resolve({ check, ok: v.ok, line, output, start, end: Date.now() });
     };
     const p = spawn(cmd, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
     p.stdout.on("data", (d) => (output += d));
@@ -239,7 +246,9 @@ export async function main(argv: string[]): Promise<number> {
     writeFileSync(file, o.output);
     console.log(`\n${o.line}\n${detailsOf(o.output).join("\n")}\nthe whole output: ${file}`);
   }
-  console.log(`\nprecommit: ${failed.length} of ${outcomes.length} failed — ${failed.map((o) => o.check.script).join(", ")}`);
+  // the machine slept while the failed checks ran (#930): their timeouts are the sleep — the summary names it
+  const slept = sleepLine(Math.min(...failed.map((o) => o.start)), Math.max(...failed.map((o) => o.end)));
+  console.log(`\nprecommit: ${failed.length} of ${outcomes.length} failed — ${failed.map((o) => o.check.script).join(", ")}${slept ? `; ${slept}` : ""}`);
   return 1;
 }
 
