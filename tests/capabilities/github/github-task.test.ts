@@ -3660,7 +3660,7 @@ describe("task queue собирает задачи диспетчера в ве�
     gitRepo(work, { init: false }).commit({ "b.txt": "b\n" }, "next");
     git(work, "push", "-q", "origin", "main");
     const second = queueIn(f, work, config);
-    expect(second.out.split("\n")[0]).toBe(`○ batch branch ${name} — the dispatcher's batch: the executors branch from it and merge into it`);
+    expect(second.out.split("\n")[0]).toBe(`○ batch branch ${name} — the dispatcher's batch, 0 commits past origin/main of GitHub's rebase-merge limit of 100: the executors branch from it and merge into it`);
     expect(remoteBatches(work)).toEqual([name]);
     // перезапуск приложения: очередь — первой строкой маркера, строка пачки в команду не попадает
     expect(task(f, ["resume"], REPO, inSession(config)).out.split("\n")[0]).toMatch(/re-read the queue: bun --no-env-file \S+github\.ts task queue --epic 45 --repo miroshnik\/elves — their tasks stay = in it$/);
@@ -3928,6 +3928,30 @@ describe("task queue собирает задачи диспетчера в ве�
     }
   });
 
+  /**
+   * Пачка знает свой размер (#928): выпуск больше 100 коммитов GitHub не вливает rebase-мержем — очередь называет число
+   * коммитов пачки и у предела придерживает готовые задачи: сначала выпуск.
+   */
+  it("task queue печатает число коммитов пачки и называет выпуск, когда до предела остаётся меньше порога", () => {
+    const { work, f, config, name } = started();
+    mergeIntoBatch(work, name, "feat/47-export", "export.txt", "feat(github): экспорт");
+    f.prs[300] = batchPr(47, "feat/47-export", name);
+    const next = subtaskOf45(f, "Следующая");
+    const small = headLines(queueIn(f, work, config).out);
+    expect(small[0]).toBe(`○ batch branch ${name} — the dispatcher's batch, 1 commit past origin/main of GitHub's rebase-merge limit of 100: the executors branch from it and merge into it`);
+    expect(small).toContain(`+ #${next} «GitHub · Следующая»`);
+    // 81 коммит — до предела меньше 20: готовая задача ждёт выпуска
+    growBatch(work, name, 80);
+    const r = queueIn(f, work, config);
+    const lines = headLines(r.out);
+    expect(lines[0]).toBe(`○ batch branch ${name} — the dispatcher's batch, 81 commits past origin/main of GitHub's rebase-merge limit of 100: the executors branch from it and merge into it`);
+    expect(lines).toContain(
+      `! ${name} has 81 commits past main — fewer than 20 left to GitHub's rebase-merge limit of 100: no new hand-outs into it, its release first — batch release once the batch's executors answered; a release past the limit doesn't merge`,
+    );
+    expect(lines).toContain(`○ #${next} «GitHub · Следующая» — ready, held: ${name} is near GitHub's rebase-merge limit of 100 commits — its release first, no new executors till its merge`);
+    expect(lines.at(-1)).toStartWith(`Next: the batch ${name} is complete — nothing ready, every task of the batch is merged into it: its release — `);
+  });
+
   it("задача, выданная с --main, в очереди — «мимо пачки» и выпуск пачки не держит", () => {
     const { work, f, config, name } = started();
     f.prs[300] = batchPr(47, "feat/47-export", name);
@@ -3974,6 +3998,14 @@ function mergeIntoBatch(work: string, batch: string, branch: string, file: strin
   git(work, "switch", "-q", "-c", branch, `origin/${batch}`);
   commitFile(work, file, message);
   git(work, "push", "-q", "origin", `HEAD:refs/heads/${branch}`, `HEAD:refs/heads/${batch}`);
+  git(work, "switch", "-q", "main");
+}
+/** Ещё `n` коммитов задачи поверх ветки пачки на origin — пачка растёт к пределу rebase-мержа GitHub (#928). */
+function growBatch(work: string, batch: string, n: number): void {
+  git(work, "fetch", "-q", "origin");
+  git(work, "switch", "-q", "--detach", `origin/${batch}`);
+  for (let i = 1; i <= n; i++) git(work, "-c", "user.email=spec@example.test", "-c", "user.name=spec", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", `feat(github): шаг экспорта ${i}\n\nRefs #47`);
+  git(work, "push", "-q", "origin", `HEAD:refs/heads/${batch}`);
   git(work, "switch", "-q", "main");
 }
 /** Процессы выпуска: git — настоящий, origin — репозиторий GitHub; spec-diff — раздел спеки, вызовы — в `calls`. */
@@ -4062,6 +4094,27 @@ describe("Выпуск пачки — один PR в main", () => {
     expect(r.code).toBe(2);
     expect(r.err).toBe(`error: nothing is merged into ${name} — nothing to release`);
     expect(posted(f)).toEqual([]);
+  });
+
+  /**
+   * Выпуск из 108 коммитов (#928) прошёл CI и premerge, а GitHub не влил его rebase-мержем: предел — 100 коммитов.
+   * batch release считает коммиты пачки до PR выпуска: за пределом PR не открывается.
+   */
+  it("batch release отказывает пачке, в которой коммитов больше предела rebase-мержа, и называет шаг", () => {
+    const { work, f, config, name } = started();
+    mergeIntoBatch(work, name, "feat/47-export", "export.txt", "feat(github): экспорт");
+    f.prs[300] = batchPr(47, "feat/47-export", name);
+    growBatch(work, name, 100);
+    const before = git(work, "rev-parse", `origin/${name}`);
+    const r = release(f, work, config);
+    expect(r.code).toBe(1);
+    expect(r.out.split("\n").at(-1)).toBe(
+      `! ${name} has 101 commits past origin/main — more than GitHub's rebase-merge limit of 100: its release PR wouldn't merge, no release PR. ` +
+        `squash adjacent commits of one task in ${name} keeping its tree (reference.md, "batch release", «A batch past the rebase-merge limit»: the old and the new head's trees equal), ` +
+        "push --force-with-lease, then batch release again; no direct push into main",
+    );
+    expect(posted(f)).toEqual([]);
+    expect(git(work, "ls-remote", "origin", `refs/heads/${name}`).split("\t")[0]).toBe(before);
   });
 
   it("ветка пачки перед PR ребейзится на origin/main", () => {
