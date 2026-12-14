@@ -351,6 +351,26 @@ describe("task-env check предупреждает строкой ! об адр
     expect(composeCheck()).toEqual({ code: 0, stdout: "compose.yaml: the task isolation rules hold\n", stderr: "" });
   });
 
+  it("Логин в URL, совпавший с именем сервиса, не даёт предупреждения", () => {
+    httpWeb();
+    composeFile(["services:", "  web:", "    image: app", "    environment:", '      STORE_URL: "http://web:secret@${COMPOSE_PROJECT_NAME}-store-1:8123/data"', '      CACHE_URL: "redis://web@${COMPOSE_PROJECT_NAME}-cache-1:6379"', "  store:", "    image: store", ""].join("\n"));
+    expect(composeCheck()).toEqual({ code: 0, stdout: "compose.yaml: the task isolation rules hold\n", stderr: "" });
+  });
+
+  // spec-existing #926: путь URL и до PR не читался как хост, тест держит, что разбор хоста его не задевает
+  it("Имя базы в пути URL, совпавшее с именем сервиса, не даёт предупреждения", () => {
+    httpWeb();
+    composeFile(["services:", "  web:", "    image: app", "  worker:", "    image: app", "    environment:", '      STORE_URL: "http://${COMPOSE_PROJECT_NAME}-store-1:8123/web"', '      DATABASE_URL: "postgres://${COMPOSE_PROJECT_NAME}-db-1:5432/web?search_path=web"', ""].join("\n"));
+    expect(composeCheck()).toEqual({ code: 0, stdout: "compose.yaml: the task isolation rules hold\n", stderr: "" });
+  });
+
+  // spec-existing #926: хост URL и до PR давал предупреждение, тест держит, что логин с тем же именем его не прячет
+  it("Короткое имя сервиса на месте хоста URL даёт предупреждение", () => {
+    httpWeb();
+    composeFile(["services:", "  web:", "    image: app", "  worker:", "    image: app", "    environment:", '      API_URL: "http://web:secret@web:3000/web"', '      PLAIN_URL: "http://web/web"', ""].join("\n"));
+    expect(composeCheck()).toEqual({ code: 0, stdout: warning("worker", "environment API_URL") + warning("worker", "environment PLAIN_URL") + "compose.yaml: the task isolation rules hold\n", stderr: "" });
+  });
+
   it("предупреждение идёт после нарушений и кода 1 не заменяет: нарушение — код 1, одно предупреждение — код 0", () => {
     httpWeb();
     composeFile("services:\n  web:\n    image: app\n    container_name: site\n  worker:\n    image: app\n    environment: { API_URL: 'http://web:3000' }\n");
