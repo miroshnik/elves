@@ -1194,6 +1194,8 @@ PR is closed as completed by its executor, then its refresh and `task close`.
 | `working` | `answeredWaits` | `waitsForSubagents` | no restart: its subagents' answers wake it, it answers again |
 | `waitsForSubagents` | `woken` | `working` | wait for its answer |
 | `working` | `answeredFailed` | `failed` | a comment in the task with what stopped, no restart |
+| `working` | `silent` | `hung` | TaskStop the executor, then SendMessage to the same one: the call that hung and its worktree's state — task queue --watch N prints both |
+| `hung` | `continued` | `working` | its watch again — task queue --watch N in the background |
 
 The script reads an executor by its worktree: locked by a live process (Claude
 Code locks a running agent's worktree; a lock whose pid is gone doesn't hold)
@@ -1207,6 +1209,15 @@ worktree stays. The previous executor of a task — its hand-outs in any
 session's `dispatchers/*.tasks` and a worktree on the task branch; its
 subagents' — by `parentAgentId`, at any depth.
 
+`hung` — by its transcript (`subagents/agent-<id>.jsonl`): a tool call
+without a result and no write of it or of its subagents for 30 minutes — a
+tool call has no time limit, and the dispatcher learns of an executor's end
+only from its answer. The `=` line of a hand-out names how long its
+executor's transcript is quiet; a hung one — a `!` line. Next to each
+executor it launches, the dispatcher runs `task queue --watch N` in the
+background: it ends — and wakes the session — when the executor answered or
+hangs, with the call, the worktree's state and the step.
+
 #### `Next:` — the dispatcher's step
 
 The first of these the queue's tasks call for: a state's step is the `step` of
@@ -1218,7 +1229,7 @@ whatever the group.
 | `handOutPast` | a bug on red main is ready while the release is open | its executor at once, past the batch, with the printed prompt (`--main`); then the release's steps — `batch release` prints them; no other new executors |
 | `fix` | the release PR is red | the guilty task's fix (`batch release` below): its executor with the printed prompt; not named by the labels — `batch release` names it |
 | `releaseSteps` | the release PR is open | its steps — `batch release` prints them; no new executors till its merge, the live executors' PRs wait for it; a fix of a release task goes in while its run goes again after a fix (`pr premerge`, #902) |
-| `handOut` | a task is ready | each — a background executor while fewer than the machine's run |
+| `handOut` | a task is ready | each — a background executor while fewer than the machine's run, and its watch `task queue --watch N` in the background |
 | `wait` | an executor of the batch at work (`handedOut`, `prOpen`, `released` of its own PR) | wait for the answers; outside auto each merge waits for the owner's «yes» |
 | `release` | nothing ready, every task of the batch merged into it | `batch release`; tasks past the batch don't hold it |
 | `waitPast` | only tasks past the batch in work | wait for their answers |

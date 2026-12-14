@@ -124,6 +124,8 @@ export interface Names {
     session: string;
     wait: string;
     git: string;
+    /** The built-in browser (#927): no credentials in a URL, one action per call — a hung call is named. */
+    browser: string;
     subagents: string;
     /** The executor's answer waits for its own subagents (#565). */
     live: string;
