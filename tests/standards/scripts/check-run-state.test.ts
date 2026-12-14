@@ -125,6 +125,8 @@ const TABLE: { runs: Run[]; state: Record<string, string>; why: string }[] = [
   { runs: [done(1, "action_required")], state: { tests: "fail" }, why: "ждёт решения человека — ожидание его не дождётся" },
   { runs: [done(1, "startup_failure")], state: { tests: "fail" }, why: "не стартовал" },
   { runs: [done(1, "stale")], state: { tests: "fail" }, why: "GitHub бросил незавершённый" },
+  { runs: [run(1, "in_progress", "success")], state: { tests: "pass" }, why: "status in_progress при conclusion success — завершён, решает conclusion (#931)" },
+  { runs: [run(1, "in_progress", "failure")], state: { tests: "fail" }, why: "status in_progress при conclusion failure — красный, а не pending" },
   { runs: [done(1, "success"), done(2, "failure")], state: { tests: "fail" }, why: "зелёный, потом красный на перезапуске — решает последний" },
   { runs: [done(1, "failure"), done(2, "success")], state: { tests: "pass" }, why: "упавший перезапущен и позеленел" },
   { runs: [done(1, "success"), done(2, "cancelled")], state: { tests: "cancel" }, why: "поздний отменённый после раннего зелёного" },
@@ -158,7 +160,7 @@ const best: Copy = {
     const rank = { fail: 0, cancel: 0, pending: 1, pass: 2, skipping: 2 } as Record<string, number>;
     const out: Record<string, string> = {};
     for (const r of runs) {
-      const s = r.status !== "completed" ? "pending" : r.conclusion === "success" ? "pass" : r.conclusion === "cancelled" ? "cancel" : ["neutral", "skipped"].includes(r.conclusion!) ? "skipping" : "fail";
+      const s = r.conclusion === null ? "pending" : r.conclusion === "success" ? "pass" : r.conclusion === "cancelled" ? "cancel" : ["neutral", "skipped"].includes(r.conclusion!) ? "skipping" : "fail";
       if (!(r.name in out) || rank[s]! > rank[out[r.name]!]!) out[r.name] = s;
     }
     return out;
@@ -169,7 +171,7 @@ const oneApp: Copy = {
   skill: "ci-wait без приложений",
   file: "wait-ci.sh",
   read: viaJq(
-    'def check_states: group_by(.name) | map(max_by(.id) | { name, bucket: (if .status != "completed" then "pending" elif .conclusion == "success" then "pass" elif .conclusion == "neutral" or .conclusion == "skipped" then "skipping" elif .conclusion == "cancelled" then "cancel" else "fail" end) });',
+    'def check_states: group_by(.name) | map(max_by(.id) | { name, bucket: (if .conclusion == null then "pending" elif .conclusion == "success" then "pass" elif .conclusion == "neutral" or .conclusion == "skipped" then "skipping" elif .conclusion == "cancelled" then "cancel" else "fail" end) });',
   ),
 };
 
@@ -195,6 +197,11 @@ describe("github и ci-wait одинаково читают состояние c
   it("чек зелёный, потом красный на перезапуске — task show и ci-wait оба называют его красным", () => {
     const runs = [done(1, "success"), done(2, "failure")];
     expect(Object.fromEntries(registry.map((c) => [c.skill, c.read(runs).tests]))).toEqual({ "ci-wait": "fail", github: "fail" });
+  });
+
+  it("check-run с заполненным conclusion github и ci-wait читают по conclusion", () => {
+    const runs = [run(1, "in_progress", "success", { name: "lint" }), run(2, "in_progress", "failure")];
+    expect(Object.fromEntries(registry.map((c) => [c.skill, show(c.read(runs))]))).toEqual({ "ci-wait": "lint pass, tests fail", github: "lint pass, tests fail" });
   });
 
   it("таблица ловит лучший прогон из перезапусков и сведение приложений в одно", () => {
