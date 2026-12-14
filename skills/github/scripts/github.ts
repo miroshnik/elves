@@ -23,7 +23,7 @@
  *                          stacks (task-env) and the task's merged branches removed
  *   github task queue    — the dispatcher's ready tasks with the prompts of their executors (subagents);
  *                          --assignment — an executor's whole assignment (--session — the prompt of an app executor
- *                          session, printed by the dispatcher)
+ *                          session, printed by the dispatcher); --watch — the background watch of one executor
  *   github pr labels    — decision labels for the task from "Closes #N" by the PR diff, for its epic — the union
  *   github pr premerge   — before the merge: the default branch moved after the PR's CI — typecheck and test:spec on
  *                          the merge with it
@@ -51,8 +51,8 @@ import type { Bypass } from "./bypasses.ts";
 import { readyCommand, SandboxRefusal, sandboxLine, sandboxRefusal, shellArg } from "./command.ts";
 import locale from "./locale.ts";
 import type { Names } from "./locale.ts";
-import { entryOf, executorAlive, executorOf, fixGoesIn, holdingBlockers, queueStep, redFix, releaseIsRed, releaseRun, worktreeRemovable } from "./queue.ts";
-import type { BatchFacts, BlockerFacts, Entry, Fix, Step as QueueNext, ReleaseState, ReleaseStep, TaskFacts } from "./queue.ts";
+import { entryOf, executorAlive, executorOf, fixGoesIn, holdingBlockers, queueStep, redFix, releaseIsRed, releaseRun, SILENT_MINUTES, silentWhy, worktreeRemovable } from "./queue.ts";
+import type { BatchFacts, BlockerFacts, Entry, Fix, Step as QueueNext, ReleaseState, ReleaseStep, TaskFacts, TranscriptFacts } from "./queue.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -3308,7 +3308,18 @@ export function cmdTaskQueue(io: Io, slug: string, o: QueueFilter): number {
     else io.out(`○ no new batch branch: nothing ready to hand out — a queue with a ready task starts it`);
   }
   const ready = readyOf().sort((a, b) => priorityRank(a.i.priority) - priorityRank(b.i.priority) || a.i.number - b.i.number);
-  const line = ({ i, e }: (typeof entries)[number]) => `${e.mark} #${i.number} ${q(i.title)} — ${e.why}`;
+  // the executors' transcripts (#927): how long each is quiet; a tool call silent past the limit — hung, a `!` line
+  const session = io.env["CLAUDE_CODE_SESSION_ID"];
+  let agents: Map<string, Subagent> | null = null;
+  const hangs: string[] = [];
+  const executorOfTask = (i: Issue): string => {
+    const agent = session ? handOutAgent(handed, i.number) : null;
+    const t = agent && transcriptFacts((agents ??= subagentsOf(io, [session!])), agent.id);
+    if (!agent || !t) return "";
+    if (silentWhy(t)) hangs.push(`! #${i.number}: its executor agent-${agent.id} hangs — TaskStop it, then SendMessage to it: the call and its worktree's state — bun --no-env-file ${import.meta.path} task queue --watch ${i.number} --repo ${slug} prints them`);
+    return `; ${executorNote(agent.id, t)}`;
+  };
+  const line = ({ i, e }: (typeof entries)[number]) => `${e.mark} #${i.number} ${q(i.title)} — ${e.why}${e.mark === "=" ? executorOfTask(i) : ""}`;
   const running = entries.filter((x) => x.e.mark === "=").map(line);
   const waiting = entries.filter((x) => x.e.mark === "○").map(line);
   /** Of the tasks in work: merged into the batch and nothing else going — they wait only for the release (#649). */
@@ -3336,6 +3347,7 @@ export function cmdTaskQueue(io: Io, slug: string, o: QueueFilter): number {
     io.out(`  ${executorPrompt(slug, i.number, i.parent?.number ?? null, e.role === "past")}`);
   }
   for (const line of running) io.out(line);
+  for (const line of hangs) io.out(line);
   for (const line of waiting) io.out(line);
   const releaseCommand = `bun --no-env-file ${import.meta.path} batch release --repo ${slug}`;
   // the owner's word «release» — the same command with live executors: they go on, their PRs wait for the release
@@ -3365,7 +3377,8 @@ export function cmdTaskQueue(io: Io, slug: string, o: QueueFilter): number {
       const executors = queueExecutors(io);
       return [
         `Next: each ready task above — ${EXECUTOR_AGENT} while fewer than ${executors.n} run (the machine's capacity: ${executors.from}; a number from the request replaces it); ` +
-          `the indented line is its whole prompt. After each executor's answer — task queue again: new tasks get in${ask}; ${SESSION_ARCHIVE}${now}.`,
+          `the indented line is its whole prompt; next to each executor its watch — bun --no-env-file ${import.meta.path} task queue --watch <N> --repo ${slug} in the background (run_in_background): its end wakes you when the executor hangs in a tool call (#927). ` +
+          `After each executor's answer — task queue again: new tasks get in${ask}; ${SESSION_ARCHIVE}${now}.`,
       ];
     },
     wait,
@@ -4251,6 +4264,8 @@ interface Subagent {
   own: boolean;
   /** The last write of its transcript, ms; no transcript — 0. */
   written: number;
+  /** Its transcript `agent-<id>.jsonl`. */
+  file: string;
 }
 
 /**
@@ -4288,6 +4303,7 @@ function subagentsOf(io: Io, sessions: string[]): Map<string, Subagent> {
             parent: typeof parent === "string" && parent ? parent : null,
             own: typeof worktree === "string" && path.basename(worktree) === `agent-${id}`,
             written: statSync(path.join(sub, `agent-${id}.jsonl`), { throwIfNoEntry: false })?.mtimeMs ?? 0,
+            file: path.join(sub, `agent-${id}.jsonl`),
           });
         } catch {
           // the app is writing it — the agent has only just started, its worktree is locked
@@ -4318,6 +4334,124 @@ function guestWhy(agents: Map<string, Subagent>, host: string): string | null {
     }
   }
   return fresh && `subagent agent-${fresh.id} works in it without a worktree of its own — its transcript written ${fresh.minutes} min ago, quiet after ${QUIET_MINUTES}`;
+}
+
+/**
+ * An executor's transcript as the queue reads it (#927, `TranscriptFacts`): the minutes since the latest write of it or
+ * of its descendants (a foreground subagent's work is the executor's call); its tool calls without a result — the
+ * latest named, its input clipped and a password in a URL masked (the incident's call carried one); its last message a
+ * text without a tool call — it answered. Not among the session's subagents or no transcript — null.
+ */
+function transcriptFacts(agents: Map<string, Subagent>, id: string): TranscriptFacts | null {
+  const own = agents.get(id);
+  if (!own || own.written === 0) return null;
+  let written = own.written;
+  const family = new Set([id]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [sub, a] of agents) {
+      if (a.parent === null || !family.has(a.parent) || family.has(sub)) continue;
+      family.add(sub);
+      grew = true;
+      written = Math.max(written, a.written);
+    }
+  }
+  const pending = new Map<string, string>();
+  let answered = false;
+  let text: string;
+  try {
+    text = readFileSync(own.file, "utf8");
+  } catch {
+    return null;
+  }
+  for (const line of text.split("\n")) {
+    let entry: Any;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const content = entry?.message?.content;
+    if (!Array.isArray(content)) continue;
+    if (entry.message.role === "assistant") {
+      const calls = content.filter((c: Any) => c?.type === "tool_use" && typeof c.id === "string");
+      for (const c of calls) pending.set(c.id, `${c.name} ${clip(JSON.stringify(c.input ?? {}).replace(/\/\/[^/\s"@]+:[^/\s"@]+@/g, "//***:***@"))}`);
+      if (calls.length) answered = false;
+      else if (content.some((c: Any) => c?.type === "text" && String(c.text ?? "").trim())) answered = true;
+    } else {
+      // a message to it after its answer (SendMessage) — it works again
+      answered = false;
+      for (const c of content) if (c?.type === "tool_result") pending.delete(c.tool_use_id);
+    }
+  }
+  return { minutes: Math.max(0, Math.floor((Date.now() - written) / 60_000)), call: [...pending.values()].at(-1) ?? null, answered: answered && pending.size === 0 };
+}
+
+/** The agent of a task's latest hand-out to a subagent — by its worktree `agent-<id>`; none — null. */
+function handOutAgent(handed: HandOut[], number: number): { id: string; worktree: string } | null {
+  const worktree = handed.filter((h) => h.number === number && h.worktree !== null).at(-1)?.worktree;
+  const id = worktree ? agentIdOf(worktree) : null;
+  return id === null ? null : { id, worktree: worktree! };
+}
+
+/** A hand-out's executor as the queue's `=` line names it (#927): answered, quiet so long, or hung with its call. */
+function executorNote(id: string, t: TranscriptFacts): string {
+  const hung = silentWhy(t);
+  if (hung) return `its executor agent-${id} hangs: ${hung}`;
+  return t.answered ? `its executor agent-${id} answered, its transcript quiet ${t.minutes} min` : `its executor agent-${id}: its transcript quiet ${t.minutes} min`;
+}
+
+/** The worktree's state for the hung executor's message: the branch, HEAD, uncommitted files. */
+function worktreeState(io: Io, dir: string): string {
+  const branch = git(io, dir, "branch", "--show-current").stdout.trim();
+  const head = git(io, dir, "log", "-1", "--format=%h %s").stdout.trim();
+  const dirty = git(io, dir, "status", "--porcelain").stdout.split("\n").filter(Boolean).length;
+  return `${branch ? `branch ${branch}` : "detached HEAD"}, HEAD ${head || "unread"}, ${dirty ? `${dirty} uncommitted file${dirty === 1 ? "" : "s"}` : "nothing uncommitted"}`;
+}
+
+/** How often the watch reads the transcript. */
+const WATCH_PAUSE_MS = 60_000;
+
+/**
+ * The executor's watch (`task queue --watch N`, #927) — the dispatcher's background command next to each executor it
+ * launched: the dispatcher learns of an executor's end only from its answer, and a tool call has no time limit — a
+ * browser call hung 5 h 20 min, and the dispatcher reported the executor at work. It reads the task's latest hand-out of
+ * this session and its agent's transcript once a minute (`transcriptFacts`) and ends — its end wakes the session — when
+ * the executor answered (code 0: its answer comes anyway, the watch isn't left running) or hangs: a tool call silent
+ * `SILENT_MINUTES` (code 1, the call and the worktree's state for the message to it); no hand-out in that time — the
+ * executor hung before its assignment (code 1).
+ */
+export function cmdTaskWatch(io: Io, slug: string, number: number): number {
+  const session = io.env["CLAUDE_CODE_SESSION_ID"];
+  if (!session || !handedOutFile(io)) throw new GhError("task queue --watch: no session (CLAUDE_CODE_SESSION_ID) — the watch reads this dispatcher session's hand-outs and its subagents' transcripts");
+  const again = `bun --no-env-file ${import.meta.path} task queue --watch ${number} --repo ${slug}`;
+  const started = Date.now();
+  for (;;) {
+    const agent = handOutAgent(handedOut(io, slug), number);
+    const t = agent && transcriptFacts(subagentsOf(io, [session]), agent.id);
+    if (agent && t?.answered) {
+      io.out(`= #${number}: its executor agent-${agent.id} answered — the watch ends`);
+      io.out(`Next: its answer — the dispatcher's step by it (task queue again); continued with SendMessage — ${again} in the background again.`);
+      return 0;
+    }
+    const hung = t ? silentWhy(t) : null;
+    if (agent && hung) {
+      io.out(`! #${number}: its executor agent-${agent.id} hangs — ${hung}`);
+      io.out(`  its worktree ${agent.worktree}: ${worktreeState(io, agent.worktree)}`);
+      io.out(
+        `Next: TaskStop agent-${agent.id}, then SendMessage to agent-${agent.id}: the call above got no result in ${t!.minutes} min and was stopped — don't repeat it as is, one browser action per call; ` +
+          `its worktree's state above — go on with the task by its assignment; then ${again} in the background again.`,
+      );
+      return 1;
+    }
+    const waited = Math.floor((Date.now() - started) / 60_000);
+    if (!agent && waited >= SILENT_MINUTES) {
+      io.out(`! #${number}: no executor called its assignment in ${waited} min — it hangs before its first call, or it was launched without the queue's prompt`);
+      io.out(`Next: TaskStop the executor of #${number}, then SendMessage to it: its first call is its assignment — task queue --assignment ${number}; then ${again} in the background again.`);
+      return 1;
+    }
+    (io.sleep ?? pause)(WATCH_PAUSE_MS);
+  }
 }
 
 /**
@@ -4518,7 +4652,7 @@ export function cmdTaskAssignment(io: Io, slug: string, number: number, o: { ses
   // past the batch as a bug on red main (#886): the queue's prompt, not the owner's word — the release waits for its close
   const bypass = main ? [prs && isMainRedBug(issue.title, prs.base) ? N.queue.bypassRedMain : N.queue.bypass] : [];
   const lines = o.session
-    ? [sessionLead, ...bypass, ...resume, N.queue.sessionIs, N.queue.sessionName, batch ? N.queue.batchWait : N.queue.sessionWait, N.queue.repeats, N.queue.sessionFound, N.queue.sessionQuestion, N.queue.sessionEnd]
+    ? [sessionLead, ...bypass, ...resume, N.queue.sessionIs, N.queue.sessionName, batch ? N.queue.batchWait : N.queue.sessionWait, N.queue.browser, N.queue.repeats, N.queue.sessionFound, N.queue.sessionQuestion, N.queue.sessionEnd]
     : [
         fix ? N.queue.fixLead : batch ? N.queue.batchLead : N.queue.lead,
         ...bypass,
@@ -4528,6 +4662,7 @@ export function cmdTaskAssignment(io: Io, slug: string, number: number, o: { ses
         batch ? N.queue.batchWait : N.queue.wait,
         ...(auto ? [] : [N.queue.merge]),
         N.queue.git,
+        N.queue.browser,
         N.queue.subagents,
         N.queue.live,
         batch ? N.queue.batchRefresh : N.queue.refresh,
@@ -7593,6 +7728,7 @@ Examples:
   github task resume`,
   "task queue": `github task queue [--epic N | --tasks N,M,…] [--type Task|Bug] [--priority Urgent,High] [--repo owner/repo]
 github task queue --assignment <N> [--session] [--main] [--repo owner/repo]
+github task queue --watch <N> [--repo owner/repo]
 
 The dispatcher session's queue: ready tasks (open, not an epic, not in work, no open blockers — other repositories'
 too —, no external blocker label) by Priority, then number, each with its executor's prompt; the rest — in work (=: In
@@ -7636,6 +7772,11 @@ batch before its release opened.
 once they are merged; after it a new batch — only from the group's tasks still open; nothing left — no new batch, the
 last line says so. Tasks created meanwhile (by executors, the epic refresh) join only by the owner's word: task queue
 --tasks with them.
+An executor's transcript (subagents/agent-<id>.jsonl of the session): the = line of a hand-out names how long it is
+quiet — with its subagents' writes — and whether it answered; a tool call without a result ${SILENT_MINUTES} min — it
+hangs: a ! line with the step. --watch N — the dispatcher's background command next to each executor it launched: it
+reads that transcript once a minute and ends when the executor answered (code 0) or hangs (code 1: the call, the
+worktree's state and the step — TaskStop, then SendMessage to the same executor); no hand-out in ${SILENT_MINUTES} min — code 1.
 
 Examples:
   github task queue --epic 40
@@ -7643,7 +7784,8 @@ Examples:
   github task queue --type Bug --priority Urgent,High
   github task queue --assignment 42
   github task queue --assignment 42 --session
-  github task queue --assignment 42 --main`,
+  github task queue --assignment 42 --main
+  github task queue --watch 42`,
   "task close": `github task close <N> [--no-git] [--repo owner/repo]
 
 After the PR merge and the deploy (or a close without a PR) in one call: the actual (est fact --write), Status Done, the
@@ -8119,6 +8261,7 @@ export function main(argv: string[], io: Io): number {
           branch: { type: "string" },
           "no-git": { type: "boolean", default: false },
           assignment: { type: "boolean", default: false },
+          watch: { type: "boolean", default: false },
           apply: { type: "string" },
           session: { type: "boolean", default: false },
           main: { type: "boolean", default: false },
@@ -8162,6 +8305,10 @@ export function main(argv: string[], io: Io): number {
       if (cmd === "queue") {
         if (values.session && !values.assignment) throw new GhError("--session — only with --assignment <N>: the prompt of one task's app executor session");
         if (values.main && !values.assignment) throw new GhError("--main — only with --assignment <N>: one task's assignment past the batch");
+        if (values.watch) {
+          if (positionals.length !== 1 || values.assignment) throw new GhError("task queue --watch <N>: one task number — the watch of its executor, without --assignment");
+          return cmdTaskWatch(io, slug, issueNumber(positionals[0], "task queue --watch"));
+        }
         if (values.assignment) {
           if (positionals.length !== 1) throw new GhError("task queue --assignment <N>: one task number");
           return cmdTaskAssignment(io, slug, issueNumber(positionals[0], "task queue --assignment"), { session: values.session!, main: values.main! });
