@@ -49,6 +49,9 @@ function task(f: FakeGitHub, args: string[], repo = REPO, io: Partial<Io> = {}) 
 const byOp = (f: FakeGitHub, op: string) => f.mutations.filter((m) => m.op === op).map((m) => m.input);
 /** Строка запуска скрипта в готовой команде вывода (#841): агент запускает её как есть. */
 const RUN = `bun --no-env-file ${fileURLToPath(new URL("../../../skills/github/scripts/github.ts", import.meta.url))} `;
+/** Хвост задачи n в пачке в задании исполнителя (#933): готовая команда task finish, а не gh pr create и тело PR руками. */
+const tail = (n: number, batch: string) =>
+  `\`${RUN}task finish ${n} --repo miroshnik/elves\`: PR в пачку \`${batch}\` с телом из spec-diff, \`pr premerge\` и команда мержа — делай, что печатает его \`Next:\`.`;
 /** Готовая команда ответа на вопрос k задачи n — в строке «Questions:» `task show`. */
 const answerCmd = (n: number, k: number) => `${RUN}task answer ${n} ${k} '<answer>' --repo miroshnik/elves, auto mode — with --auto`;
 const optionId = (f: FakeGitHub, name: string) => f.field("Status").options.find((o: { name: string }) => o.name === name).id;
@@ -3438,6 +3441,38 @@ describe("task queue раздаёт задачи эпика или фильтр�
     }
   });
 
+  /**
+   * Справку исполнители звали до первого вызова, а не после ошибки (#933, транскрипты 17 ноября — 14 декабря): `task
+   * finish --help` — сразу после коммита, `spec-diff --help` — чтобы собрать тело PR руками: задание велело `gh pr
+   * create --base <пачка>`, а `task start` — `task finish`, и исполнитель сверял, что из двух. Теперь хвост в задании —
+   * готовой командой `task finish` с номером задачи: PR с телом из spec-diff, premerge и команду мержа она делает сама.
+   */
+  it("задание исполнителя ведёт хвост готовой командой task finish с номером задачи, а не gh pr create", () => {
+    const batch = scratch();
+    writeTree(batch, { [`dispatchers/${SESSION}`]: `bun --no-env-file github.ts task queue --epic 45 --repo ${REPO}\nbatch ${REPO} batch/2026-10-22-1\n` });
+    for (const [io, more] of [[inSession(scratch()), []], [inSession(scratch()), ["--session"]], [inSession(batch), []], [inSession(batch), ["--session"]]] as [Partial<Io>, string[]][]) {
+      const lead = task(new FakeGitHub(REC), ["queue", "--assignment", "47", ...more], REPO, { ...io, cwd: projectDir() }).out.split("\n")[0]!;
+      expect(lead).toContain(`\`${RUN}task finish 47 --repo ${REPO}\``);
+      expect(lead).toContain("делай, что печатает его `Next:`");
+      expect(lead).not.toContain("gh pr create");
+    }
+  });
+
+  /**
+   * `task new --help` и `task edit --help` исполнители звали перед первым вызовом (#933): задание давало `task new …`
+   * без опций и «в «## Вопросы» задачи» без команды. Теперь обе — готовой формой с репозиторием и номером задачи.
+   */
+  it("задание исполнителя называет форму вызова task new и task edit с номером задачи и репозиторием", () => {
+    const fresh = `\`${RUN}task new --title "…" --body-file <файл> [--epic <M>] [--type Bug] [--blocked-by <N>] --repo ${REPO}\``;
+    const question = `\`${RUN}task edit 47 --add "## Вопросы" "<вопрос — варианты, рекомендация>" --repo ${REPO}\``;
+    for (const more of [[], ["--session"]]) {
+      const lines = task(new FakeGitHub(REC), ["queue", "--assignment", "47", ...more], REPO, { ...inSession(scratch()), cwd: projectDir() }).out.split("\n");
+      expect(lines.find((l) => l.startsWith("- найденная работа вне задачи"))).toContain(fresh);
+      expect(lines.find((l) => l.startsWith("- вопрос без ясной рекомендации"))).toContain(question);
+      expect(lines.filter((l) => l.includes("task new …"))).toEqual([]);
+    }
+  });
+
   // строка о перезапуске — факт о задаче, а не напоминание всем: исполнитель задачи из «Бэклога» разбирал, что она неправда (#511)
   it("задание исполнителю по задаче в «Бэклоге» без ветки не говорит, что задача уже в работе", () => {
     const { work, cleanup } = checkout("feat/48-other", { merged: false });
@@ -3725,13 +3760,13 @@ describe("task queue собирает задачи диспетчера в ве�
     const lines = task(f, ["queue", "--assignment", "47"], REPO, { ...inSession(config), cwd: projectDir() }).out.split("\n");
     expect(lines[0]).toStartWith(`Задача #47 «${f.issue(47).title}» в ${REPO} (эпик #45): ты исполнитель сессии-диспетчера, задача идёт в пачку \`${name}\` — `);
     expect(lines[0]).toContain(`ветка от свежего origin/${name}, а не от main (\`git fetch origin ${name}\`, затем ветка задачи на \`origin/${name}\`)`);
-    expect(lines[0]).toContain(`PR в пачку (\`gh pr create --base ${name}\`), \`pr premerge\`, мерж.`);
+    expect(lines[0]).toContain(`проверки перед коммитом, коммиты, затем хвост — ${tail(47, name)}`);
     expect(lines.at(-1)).toStartWith("Ответ диспетчеру — одной строкой: `влито #<PR>`");
     expect(lines.join("\n")).toMatch(/после мержа ждать нечего, но до ответа сними стеки задачи \(`bun --no-env-file \S+skills\/task-env\/scripts\/task-env\.ts down 47`, вне песочницы: Docker\)/);
     // сессия-исполнитель приложения — то же: ветка от пачки, PR в неё, без деплоя
     const session = task(f, ["queue", "--assignment", "47", "--session"], REPO, { ...inSession(config), cwd: projectDir() }).out.split("\n");
     expect(session[0]).toContain(`ты сессия-исполнитель сессии-диспетчера, задача идёт в пачку \`${name}\``);
-    expect(session[0]).toContain(`PR в пачку (\`gh pr create --base ${name}\`)`);
+    expect(session[0]).toContain(`затем хвост — ${tail(47, name)}`);
     // пачка — репозитория диспетчера: задача другого проекта идёт в свой main
     const other = task(new FakeGitHub(asOrg(REC)), ["queue", "--assignment", "47", "--session"], ORG, { ...inSession(config), cwd: projectDir() }).out.split("\n");
     expect(other[0]).toContain("ветка от свежего origin/main, код и тесты, PR, зелёный CI");
@@ -3749,7 +3784,7 @@ describe("task queue собирает задачи диспетчера в ве�
     const f = new FakeGitHub(REC);
     const assignment = (...more: string[]) => task(f, ["queue", "--assignment", "47", ...more], REPO, { ...inSession(config), cwd: projectDir() }).out.split("\n");
     const lines = assignment();
-    expect(lines[0]).toContain(`код и тесты, проверки перед коммитом, PR в пачку (\`gh pr create --base ${name}\`), \`pr premerge\`, мерж.`);
+    expect(lines[0]).toContain(`код и тесты, проверки перед коммитом, коммиты, затем хвост — ${tail(47, name)}`);
     expect(lines[0]).toEndWith(
       "Ожидания CI, деплоя, актуализации эпика и `task close` нет: задача — «В работе» до выпуска пачки, его делает диспетчер — с одним полным прогоном CI и одной актуализацией на эпик.",
     );
@@ -3766,7 +3801,7 @@ describe("task queue собирает задачи диспетчера в ве�
     expect(lines.filter((l) => l !== refresh && /task actualize|task close 47/.test(l))).toEqual([]);
     // сессия-исполнитель приложения — так же: CI не ждёт, актуализации нет
     const session = assignment("--session");
-    expect(session[0]).toContain(`код и тесты, проверки перед коммитом, PR в пачку (\`gh pr create --base ${name}\`), \`pr premerge\`, мерж. Ожидания CI, деплоя, актуализации эпика`);
+    expect(session[0]).toContain(`код и тесты, проверки перед коммитом, коммиты, затем хвост — ${tail(47, name)} Ожидания CI, деплоя, актуализации эпика`);
     expect(session).toContain(wait);
     expect(session.filter((l) => /wait-ci\.sh|task actualize|task close 47/.test(l))).toEqual([]);
   });
