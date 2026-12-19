@@ -58,8 +58,8 @@ describe("Справочники и `SKILL.md`: команды проекта �
       { name: "пример npx и npm run", item: { file: "docs/x.md", text: "```bash\nnpx playwright test\nnpm run build\n```\n" } },
       { name: "обёртка Yarn 2+", item: { file: "skills/x/SKILL.md", text: "On Yarn 2+ — `yarn dlx @miroshnik/elves slot`, `.yarnrc.yml` decides the shell.\n" } },
     ],
-    // ci.md — шаблон CI, installation.md — пакет из npm (реестр), slot — обёртка проверок: там были pnpm, npx и Yarn 2+
-    includes: ["docs/installation.md", "docs/testing.md", "skills/spec/ci.md", "skills/spec/SKILL.md", "skills/slot/SKILL.md", "skills/github/reference.md"],
+    // ci.md — шаблон CI, README.md — пакет из npm (реестр), slot — обёртка проверок: там были pnpm, npx и Yarn 2+
+    includes: ["README.md", "docs/testing.md", "skills/spec/ci.md", "skills/spec/SKILL.md", "skills/slot/SKILL.md", "skills/github/reference.md"],
   });
 
   // spec-existing #910: граница правила — реестр npm и проза документов были такими и до PR, тест держит, что правило их не задевает
