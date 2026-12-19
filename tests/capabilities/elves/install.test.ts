@@ -1418,7 +1418,6 @@ describe("Эльфы — для Claude Code: другим агентам уст�
       );
   });
 
-  // spec-existing #966: поведение прежнее, из названия ушёл удалённый `docs/installation.md`
   it("`docs/other-agents.md` удалён; README, `AGENTS.md` и описание плагина не обещают работу с другим агентом", () => {
     expect(existsSync(path.join(REPO, "docs/other-agents.md"))).toBe(false);
     const promise =
@@ -1650,7 +1649,6 @@ describe("Команда elves — из bin плагина: шима в ~/.local
     );
   });
 
-  // spec-existing #966: поведение прежнее, из названия ушёл удалённый `docs/installation.md`
   it("README называет одну команду для терминала — `bunx @miroshnik/elves <команда>`", () => {
     const text = read(path.join(REPO, "README.md"));
     expect(text).toContain("`bunx @miroshnik/elves <command>`");
