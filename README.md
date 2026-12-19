@@ -95,7 +95,7 @@ bunx @miroshnik/elves check -g     # is the flow behind the latest release: 0 �
 bunx @miroshnik/elves update -g    # bring it to the latest release
 ```
 
-Without `-g` — the same for the project. `install` in a project asks whether the agent runs a task entirely by itself, up to merging its own PR on green checks (`auto`, no by default), and which language it works in; in Claude Code the `SessionStart` hook puts the `check` output at the start of every session. The flow follows releases — date tags that `elves release` cuts as the owner's step and CI publishes to npm with `elves pack <tag>`. In a project the skills' scripts run at its package version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves spec-run`, `elves spec-shard`, `elves spec-claims`, `elves spec-break`, `elves spec-red`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
+Without `-g` — the same for the project; in a terminal the command is `bunx @miroshnik/elves <command>`, the agent's Bash gets `elves` from the plugin's `bin/`. `install` in a project asks whether the agent runs a task entirely by itself, up to merging its own PR on green checks (`auto`, no by default), and which language it works in; in Claude Code the `SessionStart` hook puts the `check` output at the start of every session. The flow follows releases — date tags that `elves release` cuts as the owner's step and CI publishes to npm with `elves pack <tag>`. In a project the skills' scripts run at its package version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves spec-run`, `elves spec-shard`, `elves spec-claims`, `elves spec-break`, `elves spec-red`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
 
 What goes where, the agent's sandbox, the mode and the language, releases, the package in a project and working from a clone — [`docs/installation.md`](docs/installation.md).
 
@@ -166,6 +166,7 @@ hooks/hooks.json   the plugin's hooks: SessionStart — the flow check, PreToolU
 agents/            the plugin's agents: executor — the dispatcher's executor, elves:executor
 tests/             Elves' own spec: capabilities/ and standards/
 bin/elves.ts       the installer — TypeScript under Bun too: bunx runs it from node_modules by its shebang
+bin/elves          the plugin's command: Claude Code puts bin/ on the agent's Bash PATH — elves <command> is the installed Elves
 bin/shims/         commands the SessionStart hook adds to the end of the agent's Bash PATH: timeout
 ```
 

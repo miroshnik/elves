@@ -965,78 +965,138 @@ describe("Эльфы — для Claude Code: файлов правил друг�
 });
 
 /**
- * Команда `elves` в терминале (#632): `bunx @miroshnik/elves …` и `bun <клон>/bin/elves.ts …` — не команда, а каталог
- * глобальных bin Bun (`~/.bun/bin`) часто не в PATH. `install -g` кладёт её в `~/.local/bin` или в первый каталог PATH
- * внутри домашнего, куда можно писать: с `--link` — ссылкой на `bin/elves.ts` клона, иначе — шимом на релиз машины.
- * PATH песочницы — `~/.local/bin` и её bin: каталог вне домашнего, хоть в него и можно писать, установка не берёт.
+ * Команда `elves` агенту — из `bin/` плагина (#958, эпик #953): Claude Code сам дописывает `bin/` плагина в конец `PATH`
+ * Bash-инструмента, и `elves <команда>` там — установленный Elves: копия машины, с `--link` — клон. Команду в терминале
+ * (#632: шим или ссылка в `~/.local/bin`) установка больше не ставит и `PATH` не разбирает: в терминале —
+ * `bunx @miroshnik/elves <команда>`. PATH Bash-вызова агента в тестах — PATH песочницы и `bin/` плагина в конце.
  */
-describe("Команда elves в терминале — install -g ставит её в каталог из PATH", () => {
-  const commandPath = () => ({ PATH: `${path.join(home, ".local/bin")}:${sb.bin}` });
-  const command = () => path.join(home, ".local/bin/elves");
-  const run = (file: string, args: string[]) => spawnSync(file, args, { cwd: proj, env: { ...env, ...commandPath() }, encoding: "utf8" });
+describe("Команда elves — из bin плагина: шима в ~/.local/bin и диагностики PATH нет", () => {
+  const local = () => path.join(home, ".local/bin");
+  const withLocal = () => ({ PATH: `${local()}:${sb.bin}` });
+  /** PATH Bash-вызова агента: `bin/` плагина машины — в конце, как его дописывает Claude Code. */
+  const agentPath = () => ({ PATH: `${env.PATH}:${path.join(home, ".claude/skills/elves/bin")}` });
+  /** Bash-вызов агента: `sh -c` в каталоге проекта. */
+  const agentBash = (command: string) => spawnSync("sh", ["-c", command], { cwd: proj, env: { ...env, ...agentPath() }, encoding: "utf8" });
+  /** Пакет Elves со своей первой строкой справки — по ней видно, чей код отвечает на `elves --help`. */
+  const marked = (dir: string, mark: string) => elvesPackage(dir, { "bin/elves.ts": read(BIN).replace("elves — the rules and skills", `elves ${mark} — the rules and skills`) });
+  /** Шим, как его писала прошлая версия `install -g`: строка-метка и bunx релиза машины. */
+  const OLD_SHIM = '#!/bin/sh\n# Elves: the machine\'s elves command — release v2026.10.05; set by `bunx @miroshnik/elves install -g`, update -g rewrites it\nexec bunx --silent @miroshnik/elves@2026.1005.0 "$@"\n';
+  const NO_COMMAND_LINES = /elves command|someone else's elves|comes first on PATH|\.local\/bin/;
 
-  it("install -g --link ставит elves ссылкой на bin/elves.ts клона в каталог из PATH", () => {
+  it("В `bin/` плагина есть исполняемый `elves`: агент зовёт `elves <команда>` без пути, версия — та же, что у плагина; у клона с `--link` — код клона", () => {
+    mkdirSync(path.join(home, ".claude"));
+    const copy = marked(path.join(tmp, "copy"), "копии");
+    expect(elves(sb, ["install", "-g"], { bin: copy.bin }).code).toBe(0);
+    const fromCopy = agentBash("elves --help");
+    expect(fromCopy.stderr).toBe("");
+    expect(fromCopy.stdout).toStartWith("elves копии — the rules and skills of the Elves flow");
+    // скрипт скилла — той же копии: без пути и без bunx
+    expect(agentBash("elves slot --help").stdout).toStartWith("bun --no-env-file node_modules/.bin/elves slot ");
+    // с --link плагин — клон: его код, правка видна сразу
+    const clone = marked(path.join(tmp, "clone"), "клона");
+    expect(elves(sb, ["install", "-g", "--link"], { bin: clone.bin }).code).toBe(0);
+    expect(agentBash("elves --help").stdout).toStartWith("elves клона — the rules and skills of the Elves flow");
+    writeFileSync(clone.bin, read(clone.bin).replace("elves клона —", "elves клона с правкой —"));
+    expect(agentBash("elves --help").stdout).toStartWith("elves клона с правкой — the rules and skills of the Elves flow");
+    // установка из Bash агента видит `bin/` плагина в PATH: его `elves` — не команда прошлой версии, остаётся
+    const again = elves(sb, ["install", "-g", "--link"], { bin: clone.bin, env: agentPath() });
+    expect({ code: again.code, removed: again.stdout.includes("removed") }).toEqual({ code: 0, removed: false });
+    expect(agentBash("elves --help").stdout).toStartWith("elves клона с правкой — the rules and skills of the Elves flow");
+  });
+
+  /** Bun сам подгружает env-файлы рабочего каталога — команда плагина идёт с `--no-env-file` (стандарт `no-env-file`). */
+  it("команда `elves` плагина не отдаёт своей команде ключи env-файлов рабочего каталога", () => {
+    mkdirSync(path.join(home, ".claude"));
+    expect(install(["-g"]).code).toBe(0);
+    writeTree(proj, { ".env": "ELVES_DOTENV=dotenv\n", ".env.local": "ELVES_DOTENV_LOCAL=prod-key\n" });
+    const r = agentBash(`elves slot 'echo "[$ELVES_DOTENV|$ELVES_DOTENV_LOCAL]"'`);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe("[|]\n");
+  });
+
+  it("`elves install -g` не создаёт шим и ссылку в `~/.local/bin`", () => {
+    mkdirSync(local(), { recursive: true });
+    const copy = elves(sb, ["install", "-g"], { bin: release.bin, env: withLocal() });
+    expect(copy.code).toBe(0);
     const clone = elvesPackage(path.join(tmp, "clone"));
-    const r = elves(sb, ["install", "-g", "--link"], { bin: clone.bin, env: commandPath() });
-    expect(r.code).toBe(0);
-    expect(isLink(command())).toBe(true);
-    expect(realpathSync(command())).toBe(realpathSync(clone.bin));
-    expect(r.stdout).toContain("~/.local/bin/elves — the elves command in the terminal: → ");
-    // команда работает через ссылку: справка грузит скрипты скиллов из клона
-    const help = run(command(), ["--help"]);
-    expect(help.status).toBe(0);
-    expect(help.stdout).toContain("elves — the rules and skills of the Elves flow");
-  });
-
-  it("install -g пакетом ставит шим elves на версию машины", () => {
-    const r = elves(sb, ["install", "-g"], { bin: release.bin, env: commandPath() });
-    expect(r.code).toBe(0);
-    expect(isLink(command())).toBe(false);
-    expect(read(command())).toContain(`exec bunx --silent @miroshnik/elves@${VERSION} "$@"\n`);
-    expect(r.stdout).toContain(`~/.local/bin/elves — the elves command in the terminal: bunx --silent @miroshnik/elves@${VERSION}\n`);
-    // шим запускает пакет релиза машины через bunx
-    const served = path.join(tmp, "served");
-    npmPackage(path.join(served, `npm@${VERSION}`), src.dir, VERSION, src.sha);
-    bunxServesPackages(sb, served);
-    const help = run(command(), ["--help"]);
-    expect(help.status).toBe(0);
-    expect(help.stdout).toContain("elves — the rules and skills of the Elves flow");
-    // повтор — тот же шим, без строки о нём
-    const again = elves(sb, ["install", "-g"], { bin: release.bin, env: commandPath() });
-    expect(again.stdout).not.toContain("~/.local/bin/elves");
-  });
-
-  it("чужой elves в каталоге не перезаписывается и называется в выводе", () => {
-    const mine = "#!/bin/sh\necho мой elves\n";
-    writeTree(home, { ".local/bin/elves": mine });
-    chmodSync(command(), 0o755);
-    const r = install(["-g"], proj, commandPath());
-    expect(r.code).toBe(0);
-    expect(read(command())).toBe(mine);
-    expect(r.stderr).toContain("!! ~/.local/bin/elves — someone else's elves (a script of the user's, a global package) — left as is");
-    const c = elves(sb, ["check", "-g"], { env: commandPath() });
-    expect(c.code).toBe(0);
-    expect(c.stdout).toContain("  ! ~/.local/bin/elves — someone else's elves (a script of the user's, a global package) — left as is; the machine's command goes here once it's removed: bunx @miroshnik/elves update -g\n");
-    // ссылка глобального пакета Bun — тоже чужая
-    rmSync(command());
-    const global = path.join(home, ".bun/install/global/node_modules/@miroshnik/elves/bin/elves.ts");
-    writeTree(home, { [path.relative(home, global)]: "// глобальный пакет\n" });
-    symlinkSync(global, command());
-    expect(install(["-g"], proj, commandPath()).code).toBe(0);
-    expect(readlinkSync(command())).toBe(global);
-  });
-
-  it("без подходящего каталога в PATH install -g не ставит команду, а check -g называет, как добавить каталог", () => {
-    const zsh = { SHELL: "/bin/zsh" };
-    const r = install(["-g"], proj, zsh);
-    expect(r.code).toBe(0);
-    expect(gone(path.join(home, ".local"))).toBe(true);
+    const linked = elves(sb, ["install", "-g", "--link"], { bin: clone.bin, env: withLocal() });
+    expect(linked.code).toBe(0);
+    expect(readdirSync(local())).toEqual([]);
     expect(readdirSync(sb.bin)).not.toContain("elves");
-    const line = `the elves command in the terminal isn't installed: PATH has no directory inside the home directory that can be written — add ~/.local/bin: mkdir -p ~/.local/bin && echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && PATH="$HOME/.local/bin:$PATH" bunx @miroshnik/elves update -g`;
-    expect(r.stdout).toContain(`${line}\n`);
-    const c = elves(sb, ["check", "-g"], { env: zsh });
-    expect(c.code).toBe(0);
-    expect(c.stdout).toContain(`  ! ~/.local/bin/elves — ${line}\n`);
+    expect(copy.stdout + copy.stderr + linked.stdout + linked.stderr).not.toMatch(NO_COMMAND_LINES);
+    // каталога нет — установка его не заводит
+    rmSync(path.join(home, ".local"), { recursive: true });
+    expect(elves(sb, ["install", "-g"], { bin: release.bin, env: withLocal() }).code).toBe(0);
+    expect(gone(path.join(home, ".local"))).toBe(true);
+  });
+
+  /**
+   * Шим прошлой версии стоит в `PATH` раньше `bin/` плагина и звал бы релиз, для которого написан: `check -g` называет
+   * его отставанием, `update -g` убирает. Своим установка считает то же, что писала: шим со строкой-меткой и ссылку на
+   * `bin/elves.ts` вне `node_modules`; скрипт пользователя и ссылка глобального пакета — чужие.
+   */
+  it("шим и ссылку `elves` прошлой установки убирает `update -g`, чужой `elves` не трогает", () => {
+    mkdirSync(path.join(home, ".claude"));
+    const other = path.join(home, "bin");
+    const command = path.join(local(), "elves");
+    const path2 = { PATH: `${other}:${local()}:${sb.bin}` };
+    expect(install(["-g"], proj, path2).code).toBe(0);
+    // чужие: скрипт пользователя и ссылка глобального пакета Bun
+    const mine = "#!/bin/sh\necho мой elves\n";
+    const global = path.join(home, ".bun/install/global/node_modules/@miroshnik/elves/bin/elves.ts");
+    writeTree(home, { "bin/elves": mine, [path.relative(home, global)]: "// глобальный пакет\n", ".local/bin/elves": OLD_SHIM });
+    chmodSync(command, 0o755);
+    const before = snapshot(home);
+    const behind = elves(sb, ["check", "-g"], { env: path2 });
+    expect(behind.code).toBe(1);
+    expect(behind.stdout).toContain("  - ~/.local/bin/elves — the elves command of a previous version: the agent's elves is the plugin's bin/elves, in a terminal — bunx @miroshnik/elves <command>\n");
+    expect(behind.stdout).toContain("Update: bunx @miroshnik/elves update -g");
+    expect(behind.stdout).not.toContain("~/bin/elves");
+    expect(snapshot(home)).toEqual(before);
+    const u = elves(sb, ["update", "-g"], { env: path2 });
+    expect(u.code).toBe(0);
+    expect(u.stdout).toContain("~/.local/bin/elves — removed: the elves command of a previous version: the agent's elves is the plugin's bin/elves, in a terminal — bunx @miroshnik/elves <command>\n");
+    expect(gone(command)).toBe(true);
+    expect(read(path.join(other, "elves"))).toBe(mine);
+    expect(elves(sb, ["check", "-g"], { env: path2 }).code).toBe(0);
+    // ссылка прошлой установки с --link — на bin/elves.ts клона; ссылка глобального пакета — чужая
+    const clone = elvesPackage(path.join(tmp, "clone"));
+    symlinkSync(clone.bin, command);
+    rmSync(path.join(other, "elves"));
+    symlinkSync(global, path.join(other, "elves"));
+    expect(elves(sb, ["install", "-g", "--link"], { bin: clone.bin, env: path2 }).code).toBe(0);
+    expect(gone(command)).toBe(true);
+    expect(readlinkSync(path.join(other, "elves"))).toBe(global);
+    expect(existsSync(clone.bin)).toBe(true);
+  });
+
+  it("`elves check -g` не печатает строк о команде в `PATH`: ни «нет команды», ни «чужой elves», ни «нет каталога»", () => {
+    mkdirSync(path.join(home, ".claude"));
+    // нет каталога: в PATH нет ни одного каталога внутри домашнего; команды нет
+    expect(install(["-g"], proj, { SHELL: "/bin/zsh" }).code).toBe(0);
+    const bare = elves(sb, ["check", "-g"], { env: { SHELL: "/bin/zsh" } });
+    expect({ code: bare.code, lines: NO_COMMAND_LINES.test(bare.stdout + bare.stderr) }).toEqual({ code: 0, lines: false });
+    // каталог в PATH есть, команды в нём нет
+    mkdirSync(local(), { recursive: true });
+    const missing = elves(sb, ["check", "-g"], { env: withLocal() });
+    expect({ code: missing.code, lines: NO_COMMAND_LINES.test(missing.stdout + missing.stderr) }).toEqual({ code: 0, lines: false });
+    // чужой elves — на её прежнем месте и раньше по PATH
+    const other = path.join(tmp, "other");
+    for (const dir of [local(), other]) writeTree(dir, { elves: "#!/bin/sh\necho чужой elves\n" }), chmodSync(path.join(dir, "elves"), 0o755);
+    const foreign = { PATH: `${other}:${local()}:${sb.bin}` };
+    const i = install(["-g"], proj, foreign);
+    const c = elves(sb, ["check", "-g"], { env: foreign });
+    expect({ code: c.code, lines: NO_COMMAND_LINES.test(i.stdout + i.stderr + c.stdout + c.stderr) }).toEqual({ code: 0, lines: false });
+    expect(read(path.join(local(), "elves"))).toBe("#!/bin/sh\necho чужой elves\n");
+  });
+
+  it("README и `docs/installation.md` называют одну команду для терминала — `bunx @miroshnik/elves <команда>`", () => {
+    for (const rel of ["README.md", "docs/installation.md"]) {
+      const text = read(path.join(REPO, rel));
+      expect({ rel, command: text.includes("`bunx @miroshnik/elves <command>`") }).toEqual({ rel, command: true });
+      // ни глобального пакета, ни команды `elves` в PATH терминала, ни её каталога
+      expect({ rel, other: text.match(/bun add -g|npm i(?:nstall)? -g|\.local\/bin|`elves` command on|(?<!@miroshnik\/)\belves install -g/g) }).toEqual({ rel, other: null });
+    }
   });
 });
 
