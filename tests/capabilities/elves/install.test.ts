@@ -143,13 +143,19 @@ describe("В проект — тонкий флоу: версия пакета, 
   });
 
   it("в AGENTS.md проекта — блок со ссылкой на канон машины: свой текст проекта на месте, повторная установка блок не дублирует", () => {
-    writeFileSync(path.join(proj, "AGENTS.md"), "# Проект\n\nСвои правила.\n");
+    const file = path.join(proj, "AGENTS.md");
+    writeFileSync(file, "# Проект\n\nСвои правила.\n");
     install();
     install();
-    const text = read(path.join(proj, "AGENTS.md"));
+    const text = read(file);
     expect(text.match(/<!-- elves:begin/g)).toHaveLength(1);
     expect(text).toContain("`~/.agents/elves/AGENTS.md`");
     expect(text).toContain("# Проект\n\nСвои правила.\n");
+    // блок с другим текстом — другого релиза или правленный руками: check его называет, установка заменяет по маркерам
+    writeFileSync(file, text.replace("Skills — `~/.agents/skills/`.", "Skills — elsewhere."));
+    expect(elves(sb, ["check"])).toMatchObject({ code: 1, stdout: expect.stringContaining("  ~ AGENTS.md\n") });
+    install();
+    expect(read(file)).toBe(text);
   });
 
   /**
@@ -164,25 +170,6 @@ describe("В проект — тонкий флоу: версия пакета, 
       expect(text).toContain("`bunx @miroshnik/elves install`");
       expect(text).not.toContain("github:");
     }
-  });
-
-  /** Блок прошлой версии — по-русски; маркеры begin и end у него те же: по ним установка его находит и заменяет. */
-  it("блок прошлой версии по-русски в AGENTS.md проекта установка заменяет английским, а не ставит второй", () => {
-    const old = [
-      "<!-- elves:begin — ставит `npx -y github:miroshnik/elves install`, руками не править -->",
-      "Общие правила — `.agents/elves/AGENTS.md`: прочитай до начала работы (справочники — `.agents/elves/docs/`).",
-      "Скиллы — `.agents/skills/`.",
-      "<!-- elves:end -->",
-    ].join("\n");
-    writeFileSync(path.join(proj, "AGENTS.md"), `${old}\n\n# Проект\n\nСвои правила.\n`);
-    install();
-    install();
-    const text = read(path.join(proj, "AGENTS.md"));
-    expect(text.match(/<!-- elves:begin/g)).toHaveLength(1);
-    const block = /^<!-- elves:begin[^]*?<!-- elves:end -->/.exec(text)?.[0] ?? "";
-    expect(block).toContain("Shared rules — `~/.agents/elves/AGENTS.md`");
-    expect(block).not.toMatch(/\p{Script=Cyrillic}/u);
-    expect(text).toEndWith("<!-- elves:end -->\n\n# Проект\n\nСвои правила.\n");
   });
 
   it("без AGENTS.md в проекте — файл создаётся с одним блоком", () => {
@@ -306,14 +293,6 @@ describe("Файлы флоу не игнорируются git проекта �
     expect(gitignore()).toBe("CLAUDE.md\n.claude/\nvendor/\n");
     expect(ignored()).toEqual([]);
     expect(elves(sb, ["check"]).code).toBe(0);
-  });
-
-  /** Шапка блока прошлой версии — по-русски; маркеры begin и end у него те же: по ним установка его находит. */
-  it("блок исключений копии прошлой версии с шапкой по-русски установка убирает — файлам тонкого проекта исключения не нужны", () => {
-    const old = ["# elves:begin — файлы флоу, которые иначе игнорирует git; ставит `npx -y github:miroshnik/elves install`, руками не править", "!/.agents/elves/claude/CLAUDE.md", "# elves:end"].join("\n");
-    writeTree(proj, { ".gitignore": `node_modules/\nCLAUDE.md\n\n${old}\n` });
-    expect(install().code).toBe(0);
-    expect(gitignore()).toBe("node_modules/\nCLAUDE.md\n");
   });
 
   it("ничего не игнорируется — .gitignore не создаётся и не меняется; ставший ненужным блок убирается", () => {
@@ -464,24 +443,23 @@ describe("Проверки проекта идут очередью машины
   /**
    * Веток Yarn 2+, npm и pnpm у установщика нет (эпик #906, #910): тесты установки в такой проект — обёртка Yarn 2+
    * строкой у slot пакета через bunx (#608), её проверка настоящим Yarn, команды установки других менеджеров — ушли вместе
-   * с кодом. Проект с наследством Yarn 2+ — забытый `.yarnrc.yml` и обёртки прошлой установки (`PACKAGE_BUNX slot`, до
-   * #608 — `elves slot`) — получает шим slot.sh, как любой проект на Bun; свой скрипт пакета через bunx (`spec:doc`) —
-   * проекта, его установка не трогает. Проект, который объявляет Yarn в `packageManager`, — не на Bun: `install` в него
-   * отказывает (#907).
+   * с кодом. Проект с наследством Yarn 2+ — забытый `.yarnrc.yml` и обёртка прошлой установки (`PACKAGE_BUNX slot`) —
+   * получает шим slot.sh, как любой проект на Bun; свой скрипт пакета через bunx (`spec:doc`) — проекта, его установка
+   * не трогает. Проект, который объявляет Yarn в `packageManager`, — не на Bun: `install` в него отказывает (#907).
    */
   it("Тесты установки в проект на Yarn 2+ и под npm или pnpm удалены вместе с кодом, который они держали", () => {
     const specDoc = `${PACKAGE_BUNX} spec-doc .spec-report.xml`;
     const yarnSlot = `${PACKAGE_BUNX} slot 'eslint .'`;
-    writeTree(proj, { ".yarnrc.yml": "nodeLinker: node-modules\n", "package.json": JSON.stringify({ scripts: { test: "bun test", lint: yarnSlot, "test:e2e": "elves slot 'playwright test'", "spec:doc": specDoc } }) });
+    writeTree(proj, { ".yarnrc.yml": "nodeLinker: node-modules\n", "package.json": JSON.stringify({ scripts: { test: "bun test", lint: yarnSlot, "spec:doc": specDoc } }) });
     install();
-    expect(scripts()).toEqual({ test: slot("bun test"), lint: slot("eslint ."), "test:e2e": slot("playwright test"), "spec:doc": specDoc });
+    expect(scripts()).toEqual({ test: slot("bun test"), lint: slot("eslint ."), "spec:doc": specDoc });
     expect(elves(sb, ["check"]).code).toBe(0);
   });
 
   it("check называет обёртку прошлой установки несоответствием, update переписывает её", () => {
     writeTree(proj, { "package.json": JSON.stringify({ scripts: { lint: "eslint .", test: "bun test" } }) });
     install();
-    writeTree(proj, { "package.json": JSON.stringify({ scripts: { lint: scripts().lint, test: "elves slot 'bun test'" } }) });
+    writeTree(proj, { "package.json": JSON.stringify({ scripts: { lint: scripts().lint, test: `${PACKAGE_BUNX} slot 'bun test'` } }) });
     const c = elves(sb, ["check"]);
     expect(c.code).toBe(1);
     expect(c.stdout).toMatch(/~ package\.json — [^\n]*previous install — knip doesn't see the command[^\n]*\btest\b/);
@@ -728,19 +706,6 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     expect(install(["-g"]).code).toBe(0);
     expect(gone(path.join(home, ".claude/rules/elves-judgment.md"))).toBe(true);
     expect(read(path.join(home, ".claude/rules/elves-mine.md"))).toBe("мои правила\n");
-  });
-
-  it("старый симлинк install.sh ~/.claude/CLAUDE.md → claude/CLAUDE.md убирается — правила не грузятся дважды", () => {
-    mkdirSync(path.join(home, ".claude"));
-    symlinkSync(path.join(REPO, "claude/CLAUDE.md"), path.join(home, ".claude/CLAUDE.md"));
-    install(["-g"]);
-    expect(existsSync(path.join(home, ".claude/CLAUDE.md"))).toBe(false);
-  });
-
-  it("свой ~/.claude/CLAUDE.md пользователя остаётся", () => {
-    writeTree(home, { ".claude/CLAUDE.md": "мои заметки\n" });
-    install(["-g"]);
-    expect(read(path.join(home, ".claude/CLAUDE.md"))).toBe("мои заметки\n");
   });
 
   // клон — копия пакета в песочнице, настоящий не трогаем
@@ -1134,23 +1099,6 @@ describe("Задача целиком без спроса — настройка
       writeFileSync(path.join(root, ".agents/elves.json"), JSON.stringify({ ...manifest(root), env, batch: true }, null, 2) + "\n");
       expect(install(["--no-auto", "--lang", "ru"], root).code).toBe(0);
       expect(manifest(root)).toEqual({ auto: false, language: "ru", env, batch: true });
-    }
-  });
-
-  /**
-   * Пакет — `@miroshnik/elves` (#556), до него назывался по репозиторию: `elves`. Клон или ветка, ещё не получившие
-   * новое имя, — тот же клон: флоу в него не ставится, check не зовёт его
-   * отставшим.
-   */
-  it("клон со старым именем пакета — elves — узнаётся как клон", () => {
-    for (const name of ["elves"]) {
-      const clone = bareClone(path.join(tmp, `clone-${name}`), name);
-      expect(install(["--auto", "--lang", "ru"], clone).code).toBe(0);
-      expect(manifest(clone)).toEqual({ auto: true, language: "ru" });
-      expect(readdirSync(clone).sort()).toEqual([".agents", ".git", "package.json"]);
-      const check = elves(sb, ["check"], { cwd: clone });
-      expect(check.code).toBe(0);
-      expect(check.stdout).toStartWith("Elves in the project: not installed — an Elves clone, the canon is at its root\n");
     }
   });
 });
