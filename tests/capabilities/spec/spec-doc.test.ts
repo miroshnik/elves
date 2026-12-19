@@ -1,11 +1,25 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { elves, sandbox } from "../../lib/elves.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { runScript, SCRIPTS, setLanguage, tmpDir, junitReport, writeTree } from "../../lib/spec.ts";
+import {
+  runScript,
+  SCRIPTS,
+  setLanguage,
+  tmpDir,
+  junitReport,
+  writeTree,
+} from "../../lib/spec.ts";
 import { documentsOf, readFragmentFile } from "../../lib/yaml-fragments.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
@@ -28,7 +42,13 @@ const read = (rel: string) => readFileSync(path.join(dir, rel), "utf8");
 // главный файл папки billing — в нём рассказ capability
 const MAIN = "tests/capabilities/billing/billing.test.ts";
 const BODY = `describe("Счета", () => { it("выставляется за месяц", () => {}); it("черновик удаляется", () => {}); });\n`;
-const billing = () => junitReport(dir, { [MAIN]: [[["Счета"], "выставляется за месяц"], [["Счета"], "черновик удаляется"]] });
+const billing = () =>
+  junitReport(dir, {
+    [MAIN]: [
+      [["Счета"], "выставляется за месяц"],
+      [["Счета"], "черновик удаляется"],
+    ],
+  });
 
 /**
  * Зачем — описание `<папка>.md` рядом с тестами, что умеет — разделы из `describe`, чем проверено — тесты,
@@ -37,7 +57,8 @@ const billing = () => junitReport(dir, { [MAIN]: [[["Счета"], "выстав
 describe("Страница capability, правила архитектуры или стандарта — рассказ: зачем, что умеет, чем проверено", () => {
   it("описание `<папка>.md` — абзацы под заголовком, первый — описание в оглавлении", () => {
     writeTree(dir, {
-      "tests/capabilities/billing/billing.md": "Биллинг: счета клиентам\nза месяц.\n\nВторой абзац — только на странице.\n",
+      "tests/capabilities/billing/billing.md":
+        "Биллинг: счета клиентам\nза месяц.\n\nВторой абзац — только на странице.\n",
       [MAIN]: `import { describe, it } from "bun:test";\n${BODY}`,
     });
     const r = doc("r.xml", billing());
@@ -45,7 +66,9 @@ describe("Страница capability, правила архитектуры и�
     expect(read("docs/spec/capabilities/billing.md")).toContain(
       "# billing\n\nБиллинг: счета клиентам\nза месяц.\n\nВторой абзац — только на странице.\n\n## Счета\n\n",
     );
-    expect(read("docs/spec/README.md")).toContain("- [billing](capabilities/billing.md) — Биллинг: счета клиентам за месяц.\n");
+    expect(read("docs/spec/README.md")).toContain(
+      "- [billing](capabilities/billing.md) — Биллинг: счета клиентам за месяц.\n",
+    );
   });
 
   it("describe — раздел с прозой из JSDoc, вложенный describe — на уровень глубже", () => {
@@ -57,7 +80,13 @@ describe("Счета", () => {
 });
 `,
     });
-    const r = doc("r.xml", junitReport(dir, { [MAIN]: [[["Счета", "за неполный месяц"], "пропорционально дням"]] }), "--stdout");
+    const r = doc(
+      "r.xml",
+      junitReport(dir, {
+        [MAIN]: [[["Счета", "за неполный месяц"], "пропорционально дням"]],
+      }),
+      "--stdout",
+    );
     expect(r.stdout).toContain(
       "### billing\n\n#### Счета\n\nСчёт — документ на оплату.\n\n##### за неполный месяц\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ пропорционально дням\n\n</details>",
     );
@@ -97,13 +126,23 @@ describe("Счета", () => {
       }),
       "--stdout",
     );
-    expect(r.stdout).toContain("#### Счета\n\n<details open><summary>❌ 3 теста, 1 пропущен, 1 падает</summary>\n\n");
-    expect(r.stdout).toContain("#### Оплата\n\n<details open><summary>⏭️ 2 теста, 1 пропущен</summary>\n\n");
+    expect(r.stdout).toContain(
+      "#### Счета\n\n<details open><summary>❌ 3 теста, 1 пропущен, 1 падает</summary>\n\n",
+    );
+    expect(r.stdout).toContain(
+      "#### Оплата\n\n<details open><summary>⏭️ 2 теста, 1 пропущен</summary>\n\n",
+    );
   });
 
   it("тест без describe — сразу под заголовком capability", () => {
-    const r = doc("r.xml", junitReport(dir, { [MAIN]: [[[], "верхний"]] }), "--stdout");
-    expect(r.stdout).toContain("### billing\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ верхний\n\n</details>");
+    const r = doc(
+      "r.xml",
+      junitReport(dir, { [MAIN]: [[[], "верхний"]] }),
+      "--stdout",
+    );
+    expect(r.stdout).toContain(
+      "### billing\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ верхний\n\n</details>",
+    );
   });
 
   // Порядок рассказа задаёт автор главного файла; алфавит путей ставил бы первой случайную частность
@@ -111,8 +150,14 @@ describe("Счета", () => {
     const r = doc(
       "r.xml",
       junitReport(dir, {
-        "tests/capabilities/billing/billing.a.test.ts": [[["Возврат"], "деньги возвращаются"], [["Оплата"], "частичная"]],
-        [MAIN]: [[["Счета"], "выставляется"], [["Оплата"], "полная"]],
+        "tests/capabilities/billing/billing.a.test.ts": [
+          [["Возврат"], "деньги возвращаются"],
+          [["Оплата"], "частичная"],
+        ],
+        [MAIN]: [
+          [["Счета"], "выставляется"],
+          [["Оплата"], "полная"],
+        ],
       }),
       "--stdout",
     );
@@ -128,9 +173,16 @@ describe("Счета", () => {
     const r = doc(
       "r.xml",
       junitReport(dir, {
-        "tests/capabilities/billing/a.test.ts": [[["Возврат"], "деньги возвращаются"]],
-        "tests/capabilities/billing/billing.e2e.ts": [[["Оплата"], "картой в браузере"]],
-        [MAIN]: [[["Счета"], "выставляется"], [["Оплата"], "полная"]],
+        "tests/capabilities/billing/a.test.ts": [
+          [["Возврат"], "деньги возвращаются"],
+        ],
+        "tests/capabilities/billing/billing.e2e.ts": [
+          [["Оплата"], "картой в браузере"],
+        ],
+        [MAIN]: [
+          [["Счета"], "выставляется"],
+          [["Оплата"], "полная"],
+        ],
       }),
       "--stdout",
     );
@@ -162,7 +214,8 @@ describe("Счета", () => {
       "tests/standards/audit/audit.md": "Каждая мутация пишет аудит.\n",
       "tests/standards/audit/audit.examples.test.ts": `import { it } from "bun:test";\nit("пример", () => {});\n`,
       "tests/standards/audit/audit.test.ts": `import { it } from "bun:test";\nit("правило", () => {});\n`,
-      "tests/architecture/layers/layers.md": "Домен не знает об инфраструктуре.\n",
+      "tests/architecture/layers/layers.md":
+        "Домен не знает об инфраструктуре.\n",
       "tests/architecture/layers/layers.cases.test.ts": `import { it } from "bun:test";\nit("инфраструктура импортирует домен", () => {});\n`,
       "tests/architecture/layers/layers.test.ts": `import { it } from "bun:test";\nit("домен не импортирует инфраструктуру", () => {});\n`,
     });
@@ -171,13 +224,19 @@ describe("Счета", () => {
       junitReport(dir, {
         "tests/standards/audit/audit.examples.test.ts": [[[], "пример"]],
         "tests/standards/audit/audit.test.ts": [[[], "правило"]],
-        "tests/architecture/layers/layers.cases.test.ts": [[[], "инфраструктура импортирует домен"]],
-        "tests/architecture/layers/layers.test.ts": [[[], "домен не импортирует инфраструктуру"]],
+        "tests/architecture/layers/layers.cases.test.ts": [
+          [[], "инфраструктура импортирует домен"],
+        ],
+        "tests/architecture/layers/layers.test.ts": [
+          [[], "домен не импортирует инфраструктуру"],
+        ],
       }),
       "--stdout",
     );
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("### audit\n\nКаждая мутация пишет аудит.\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ правило\n- ✅ пример\n");
+    expect(r.stdout).toContain(
+      "### audit\n\nКаждая мутация пишет аудит.\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ правило\n- ✅ пример\n",
+    );
     expect(r.stdout).toContain(
       "### layers\n\nДомен не знает об инфраструктуре.\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ домен не импортирует инфраструктуру\n- ✅ инфраструктура импортирует домен\n",
     );
@@ -188,10 +247,14 @@ describe("Счета", () => {
       "tests/standards/audit/audit.md": "Каждая мутация пишет аудит.\n",
       "tests/standards/audit/rule.test.ts": `import { it } from "bun:test";\nit("правило", () => {});\n`,
     });
-    const report = junitReport(dir, { "tests/standards/audit/rule.test.ts": [[[], "правило"]] });
+    const report = junitReport(dir, {
+      "tests/standards/audit/rule.test.ts": [[[], "правило"]],
+    });
     const r = doc("r.xml", report, "--stdout");
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain("the folder's main file is audit.test.ts, not rule.test.ts — rename: tests/standards/audit/rule.test.ts");
+    expect(r.stderr).toContain(
+      "the folder's main file is audit.test.ts, not rule.test.ts — rename: tests/standards/audit/rule.test.ts",
+    );
     expect(doc("r.xml", report, "--stdout", "--strict").code).toBe(1);
   });
 });
@@ -221,8 +284,12 @@ describe("В монорепо подпапка пакета — часть па�
     );
     expect(r.stderr).not.toContain("no main file");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("### export\n\nЭкспорт отчётов.\n\n#### Кнопка\n\n");
-    expect(at(r.stdout)("#### Кнопка")).toBeLessThan(at(r.stdout)("#### Формат"));
+    expect(r.stdout).toContain(
+      "### export\n\nЭкспорт отчётов.\n\n#### Кнопка\n\n",
+    );
+    expect(at(r.stdout)("#### Кнопка")).toBeLessThan(
+      at(r.stdout)("#### Формат"),
+    );
   });
 
   // по пути `api/export.test.ts` раньше `export.test.ts`: равный ранг главных файлов отдал бы страницу пакету
@@ -231,8 +298,12 @@ describe("В монорепо подпапка пакета — часть па�
       "r.xml",
       junitReport(dir, {
         [`${EXPORT}/a.test.ts`]: [[["Права"], "только владелец отчёта"]],
-        [`${EXPORT}/api/export.test.ts`]: [[["Выгрузка"], "отдаёт файл по ссылке"]],
-        [`${EXPORT}/export.test.ts`]: [[["Отчёт"], "собирается из всех пакетов"]],
+        [`${EXPORT}/api/export.test.ts`]: [
+          [["Выгрузка"], "отдаёт файл по ссылке"],
+        ],
+        [`${EXPORT}/export.test.ts`]: [
+          [["Отчёт"], "собирается из всех пакетов"],
+        ],
       }),
       "--stdout",
     );
@@ -247,8 +318,12 @@ describe("В монорепо подпапка пакета — часть па�
       junitReport(dir, {
         [`${EXPORT}/web/export.test.ts`]: [[["Кнопка"], "скачивает файл"]],
         [`${EXPORT}/api/a.test.ts`]: [[["Права"], "только владелец отчёта"]],
-        [`${EXPORT}/api/export.e2e.ts`]: [[["Выгрузка"], "ссылка открывается в браузере"]],
-        [`${EXPORT}/api/export.test.ts`]: [[["Выгрузка"], "отдаёт файл по ссылке"]],
+        [`${EXPORT}/api/export.e2e.ts`]: [
+          [["Выгрузка"], "ссылка открывается в браузере"],
+        ],
+        [`${EXPORT}/api/export.test.ts`]: [
+          [["Выгрузка"], "отдаёт файл по ссылке"],
+        ],
       }),
       "--stdout",
     );
@@ -256,7 +331,9 @@ describe("В монорепо подпапка пакета — часть па�
     expect(pos("#### Выгрузка")).toBeLessThan(pos("#### Кнопка"));
     expect(pos("#### Кнопка")).toBeLessThan(pos("#### Права"));
     // в пакете — как в корне папки: юниты, затем e2e
-    expect(pos("отдаёт файл по ссылке")).toBeLessThan(pos("ссылка открывается в браузере"));
+    expect(pos("отдаёт файл по ссылке")).toBeLessThan(
+      pos("ссылка открывается в браузере"),
+    );
   });
 });
 
@@ -274,34 +351,52 @@ describe("В документацию идёт только проза для ч
       "tests/capabilities/billing/billing.a.test.ts": `/** Заметка разработчику: здесь чистая функция. */\nimport { it } from "bun:test";\nit("a", () => {});\n`,
       [MAIN]: `/** Старая шапка. */\nimport { it } from "bun:test";\nit("b", () => {});\n`,
     });
-    const report = junitReport(dir, { "tests/capabilities/billing/billing.a.test.ts": [[[], "a"]], [MAIN]: [[[], "b"]] });
+    const report = junitReport(dir, {
+      "tests/capabilities/billing/billing.a.test.ts": [[[], "a"]],
+      [MAIN]: [[[], "b"]],
+    });
     const r = doc("r.xml", report, "--stdout");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("### billing\n\nБиллинг: счета клиентам.\n\n<details>");
+    expect(r.stdout).toContain(
+      "### billing\n\nБиллинг: счета клиентам.\n\n<details>",
+    );
     expect(r.stdout).not.toContain("Заметка разработчику");
     expect(r.stdout).not.toContain("Старая шапка");
-    expect(r.stderr).toContain("a file header doesn't go into the documentation — move it to tests/capabilities/billing/billing.md: tests/capabilities/billing/billing.a.test.ts");
-    expect(r.stderr).toContain(`move it to tests/capabilities/billing/billing.md: ${MAIN}`);
+    expect(r.stderr).toContain(
+      "a file header doesn't go into the documentation — move it to tests/capabilities/billing/billing.md: tests/capabilities/billing/billing.a.test.ts",
+    );
+    expect(r.stderr).toContain(
+      `move it to tests/capabilities/billing/billing.md: ${MAIN}`,
+    );
     expect(doc("r.xml", report, "--stdout", "--strict").code).toBe(1);
   });
 
   it("нет `<папка>.md` — страница без вступления, spec-doc называет файл описания, --strict — код 1", () => {
-    writeTree(dir, { [MAIN]: `import { describe, it } from "bun:test";\n${BODY}` });
+    writeTree(dir, {
+      [MAIN]: `import { describe, it } from "bun:test";\n${BODY}`,
+    });
     const r = doc("r.xml", billing(), "--stdout");
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("### billing\n\n#### Счета");
-    expect(r.stderr).toContain("no description tests/capabilities/billing/billing.md — why, the reason, the rejected options");
+    expect(r.stderr).toContain(
+      "no description tests/capabilities/billing/billing.md — why, the reason, the rejected options",
+    );
     expect(doc("r.xml", billing(), "--stdout", "--strict").code).toBe(1);
   });
 
   it("заголовки в `<папка>.md` — под заголовком папки: в общем документе сдвигаются на его уровень", () => {
     writeTree(dir, {
-      "tests/capabilities/billing/billing.md": "Биллинг.\n\n## Почему месяц\n\nТак считает бухгалтерия.\n",
+      "tests/capabilities/billing/billing.md":
+        "Биллинг.\n\n## Почему месяц\n\nТак считает бухгалтерия.\n",
       [MAIN]: `import { describe, it } from "bun:test";\n${BODY}`,
     });
-    expect(doc("r.xml", billing(), "--stdout").stdout).toContain("### billing\n\nБиллинг.\n\n#### Почему месяц\n\nТак считает бухгалтерия.\n\n#### Счета");
+    expect(doc("r.xml", billing(), "--stdout").stdout).toContain(
+      "### billing\n\nБиллинг.\n\n#### Почему месяц\n\nТак считает бухгалтерия.\n\n#### Счета",
+    );
     doc("r.xml", billing());
-    expect(read("docs/spec/capabilities/billing.md")).toContain("# billing\n\nБиллинг.\n\n## Почему месяц\n\nТак считает бухгалтерия.\n\n## Счета");
+    expect(read("docs/spec/capabilities/billing.md")).toContain(
+      "# billing\n\nБиллинг.\n\n## Почему месяц\n\nТак считает бухгалтерия.\n\n## Счета",
+    );
   });
 
   it("`//`-комментарий, блочные теги JSDoc и JSDoc, отделённый от вызова кодом, в документацию не попадают", () => {
@@ -324,7 +419,9 @@ describe("Счета", () => {
 `,
     });
     const out = doc("r.xml", billing(), "--stdout").stdout;
-    expect(out).toContain("### billing\n\nБиллинг.\n\n#### Счета\n\nСчёт — документ на оплату.\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ выставляется за месяц\n- ✅ черновик удаляется");
+    expect(out).toContain(
+      "### billing\n\nБиллинг.\n\n#### Счета\n\nСчёт — документ на оплату.\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ выставляется за месяц\n- ✅ черновик удаляется",
+    );
     expect(out).not.toContain("комментарий");
     expect(out).not.toContain("про константу");
     expect(out).not.toContain("@see");
@@ -333,7 +430,9 @@ describe("Счета", () => {
   it("JSDoc вплотную к describe в файле без импортов — проза describe, а не capability", () => {
     writeTree(dir, { [MAIN]: `/** Счёт — документ на оплату. */\n${BODY}` });
     const r = doc("r.xml", billing(), "--stdout");
-    expect(r.stdout).toContain("### billing\n\n#### Счета\n\nСчёт — документ на оплату.\n\n<details>");
+    expect(r.stdout).toContain(
+      "### billing\n\n#### Счета\n\nСчёт — документ на оплату.\n\n<details>",
+    );
   });
 
   // лексер принимал `/` после `)` за деление, и проза файла пропадала (#267); парсер не угадывает (#277)
@@ -346,11 +445,21 @@ describe("Счета", () => {
       [REGEX]: `import { it } from "bun:test";\nif (ok) /\`/.test(s);\n/** Проза после регулярки. */\nit("после регулярки", () => {});\n`,
       [DYNAMIC]: `import { it } from "bun:test";\nfor (const name of ["a"]) it(name, () => {});\n/** Проза счёта. */\nit(\`счёт \${n}\`, () => {});\n`,
     });
-    const report = junitReport(dir, { [MAIN]: [[["Счета"], "выставляется за месяц"]], [REGEX]: [[[], "после регулярки"]], [DYNAMIC]: [[[], "счёт 1"]] });
+    const report = junitReport(dir, {
+      [MAIN]: [[["Счета"], "выставляется за месяц"]],
+      [REGEX]: [[[], "после регулярки"]],
+      [DYNAMIC]: [[[], "счёт 1"]],
+    });
     const r = doc("r.xml", report, "--stdout");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("- ✅ после регулярки\n  > Проза после регулярки.");
-    expect(r.stderr.split("\n").filter((l) => l.includes("can't be computed statically"))).toEqual([
+    expect(r.stdout).toContain(
+      "- ✅ после регулярки\n  > Проза после регулярки.",
+    );
+    expect(
+      r.stderr
+        .split("\n")
+        .filter((l) => l.includes("can't be computed statically")),
+    ).toEqual([
       `spec-doc: ${DYNAMIC}:4: the it name can't be computed statically (\`счёт \${n}\`) — JSDoc prose not taken`,
     ]);
   });
@@ -358,7 +467,9 @@ describe("Счета", () => {
   it("нет исходника (отчёт с другой машины) — документация без прозы, не ошибка", () => {
     const r = doc("r.xml", billing(), "--stdout");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("### billing\n\n#### Счета\n\n<details><summary>✅ 2 теста</summary>");
+    expect(r.stdout).toContain(
+      "### billing\n\n#### Счета\n\n<details><summary>✅ 2 теста</summary>",
+    );
   });
 });
 
@@ -384,12 +495,18 @@ describe("Пропущенный и падающий тест видны — н�
     doc(
       "r.xml",
       junitReport(dir, {
-        "tests/capabilities/billing/a.test.ts": [[[], "ок"], [[], "потом", "todo"], [[], "сломан", "failed"]],
+        "tests/capabilities/billing/a.test.ts": [
+          [[], "ок"],
+          [[], "потом", "todo"],
+          [[], "сломан", "failed"],
+        ],
         "tests/capabilities/login/a.test.ts": [[[], "ок"]],
       }),
     );
     const readme = read("docs/spec/README.md");
-    expect(readme).toContain("- [billing](capabilities/billing.md) — 1 пропущен, 1 падает\n");
+    expect(readme).toContain(
+      "- [billing](capabilities/billing.md) — 1 пропущен, 1 падает\n",
+    );
     expect(readme).toContain("- [login](capabilities/login.md)\n");
   });
 });
@@ -399,7 +516,18 @@ describe("Отчёты bun test и Playwright — в любом сочетани
   it("отчёта нет — локально предупреждение, в CI ошибка", () => {
     writeFileSync(path.join(dir, "r.xml"), billing());
     const run = (ci: string) =>
-      spawnSync("bun", [path.join(SCRIPTS, "spec-doc.ts"), "r.xml", ".spec-claims.xml", "--root", dir, "--stdout"], { cwd: dir, encoding: "utf8", env: { ...process.env, CI: ci } });
+      spawnSync(
+        "bun",
+        [
+          path.join(SCRIPTS, "spec-doc.ts"),
+          "r.xml",
+          ".spec-claims.xml",
+          "--root",
+          dir,
+          "--stdout",
+        ],
+        { cwd: dir, encoding: "utf8", env: { ...process.env, CI: ci } },
+      );
     const local = run("");
     expect(local.status).toBe(0);
     expect(local.stderr).toContain("no report .spec-claims.xml");
@@ -411,8 +539,18 @@ describe("Отчёты bun test и Playwright — в любом сочетани
 
   // spec-existing #908: тот же разбор пути, что был у отчёта Vitest, — теперь на JUnit bun test
   it("bun test: абсолютный путь с другой машины приводится по сегменту /tests/", () => {
-    const r = doc("r.xml", junitReport("/home/runner/work/repo/repo", { "tests/standards/audit/audit.test.ts": [[["Аудит"], "каждая мутация пишет запись"]] }), "--stdout");
-    expect(r.stdout).toContain("## Каким правилам подчиняется код\n\n### audit\n\n#### Аудит\n\n");
+    const r = doc(
+      "r.xml",
+      junitReport("/home/runner/work/repo/repo", {
+        "tests/standards/audit/audit.test.ts": [
+          [["Аудит"], "каждая мутация пишет запись"],
+        ],
+      }),
+      "--stdout",
+    );
+    expect(r.stdout).toContain(
+      "## Каким правилам подчиняется код\n\n### audit\n\n#### Аудит\n\n",
+    );
     expect(r.stdout).not.toContain("Вне дерева");
   });
 
@@ -421,19 +559,38 @@ describe("Отчёты bun test и Playwright — в любом сочетани
   it("Playwright `--list` без прогона: названия e2e сверяются вместе с юнитами, не-утверждение — предупреждение", () => {
     writeTree(dir, { "tests/capabilities/billing/billing.md": "Биллинг.\n" });
     writeFileSync(path.join(dir, "r.xml"), billing());
-    const list = (title: string, projectName: string) => ({ title, tests: [{ projectName, results: [], status: "skipped", annotations: [] }] });
+    const list = (title: string, projectName: string) => ({
+      title,
+      tests: [{ projectName, results: [], status: "skipped", annotations: [] }],
+    });
     const e2e = {
       title: "Вход",
       file: "capabilities/billing/billing.e2e.ts",
-      specs: ["chromium", "firefox"].flatMap((p) => [list("через форму", p), list("loginForm", p)]),
+      specs: ["chromium", "firefox"].flatMap((p) => [
+        list("через форму", p),
+        list("loginForm", p),
+      ]),
     };
-    const report = { config: { rootDir: path.join(dir, "tests") }, suites: [{ title: e2e.file, file: e2e.file, specs: [], suites: [e2e] }] };
-    const r = doc(".spec-playwright.json", JSON.stringify(report), "r.xml", "--stdout", "--strict");
+    const report = {
+      config: { rootDir: path.join(dir, "tests") },
+      suites: [{ title: e2e.file, file: e2e.file, specs: [], suites: [e2e] }],
+    };
+    const r = doc(
+      ".spec-playwright.json",
+      JSON.stringify(report),
+      "r.xml",
+      "--stdout",
+      "--strict",
+    );
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain("warning: the name isn't a statement in the project language (ru): «loginForm» (tests/capabilities/billing/billing.e2e.ts)");
+    expect(r.stderr).toContain(
+      "warning: the name isn't a statement in the project language (ru): «loginForm» (tests/capabilities/billing/billing.e2e.ts)",
+    );
     expect(r.stdout).toContain("#### Вход");
     expect(r.stdout).toContain("- ⏭️ через форму — пропущен (2 варианта)");
-    expect(r.stdout.indexOf("выставляется за месяц")).toBeLessThan(r.stdout.indexOf("через форму"));
+    expect(r.stdout.indexOf("выставляется за месяц")).toBeLessThan(
+      r.stdout.indexOf("через форму"),
+    );
   });
 
   it("Playwright: проекты сворачиваются в одну строку, причина skip — из аннотации, худший статус побеждает", () => {
@@ -449,15 +606,37 @@ describe("Отчёты bun test и Playwright — в любом сочетани
               title: "Вход",
               file: "tests/capabilities/login/login.e2e.ts",
               specs: [
-                { title: "по паролю", tests: [{ status: "expected", annotations: [] }, { status: "flaky", annotations: [] }] },
+                {
+                  title: "по паролю",
+                  tests: [
+                    { status: "expected", annotations: [] },
+                    { status: "flaky", annotations: [] },
+                  ],
+                },
                 {
                   title: "по SSO",
                   tests: [
-                    { status: "skipped", annotations: [{ type: "skip", description: "#7 нет стенда" }] },
-                    { status: "skipped", annotations: [{ type: "skip", description: "#7 нет стенда" }] },
+                    {
+                      status: "skipped",
+                      annotations: [
+                        { type: "skip", description: "#7 нет стенда" },
+                      ],
+                    },
+                    {
+                      status: "skipped",
+                      annotations: [
+                        { type: "skip", description: "#7 нет стенда" },
+                      ],
+                    },
                   ],
                 },
-                { title: "с капчей", tests: [{ status: "expected", annotations: [] }, { status: "unexpected", annotations: [] }] },
+                {
+                  title: "с капчей",
+                  tests: [
+                    { status: "expected", annotations: [] },
+                    { status: "unexpected", annotations: [] },
+                  ],
+                },
               ],
               suites: [],
             },
@@ -534,12 +713,18 @@ describe.skipIf(true)("Стек в Docker", () => {
     );
 
     it("пропущенный хук `(unnamed)` в отчёте JUnit bun — не тест: `spec-doc --strict` его не требует назвать и в спеку не выводит", () => {
-      const run = spawnSync(process.execPath, ["test", "--reporter=junit", "--reporter-outfile=bun.xml"], { cwd: dir, encoding: "utf8" });
+      const run = spawnSync(
+        process.execPath,
+        ["test", "--reporter=junit", "--reporter-outfile=bun.xml"],
+        { cwd: dir, encoding: "utf8" },
+      );
       expect(run.status, run.stderr).toBe(0);
       const r = runScript("spec-doc", ["bun.xml", "--stdout", "--strict"], dir);
       expect(r.stderr).not.toContain("(unnamed)");
       expect(r.stdout).not.toContain("(unnamed)");
-      expect(r.stdout).toContain("<summary>⏭️ 1 тест, 1 пропущен</summary>\n\n- ⏭️ стек поднимается — пропущен\n\n</details>");
+      expect(r.stdout).toContain(
+        "<summary>⏭️ 1 тест, 1 пропущен</summary>\n\n- ⏭️ стек поднимается — пропущен\n\n</details>",
+      );
       expect(r.code).toBe(0);
     });
 
@@ -552,14 +737,30 @@ describe.skipIf(true)("Стек в Docker", () => {
         "--strict",
       );
       expect(r.stdout).toContain("- ❌ (unnamed) — падает");
-      expect(r.stderr).toContain(`warning: the name isn't a statement in the project language (ru): «(unnamed)» (${file})`);
+      expect(r.stderr).toContain(
+        `warning: the name isn't a statement in the project language (ru): «(unnamed)» (${file})`,
+      );
     });
   });
 
   it("одинаковый тест из двух отчётов — одна строка с худшим статусом", () => {
-    writeFileSync(path.join(dir, "a.xml"), junitReport(dir, { "tests/capabilities/billing/a.test.ts": [[[], "общий"]] }));
-    writeFileSync(path.join(dir, "b.xml"), junitReport(dir, { "tests/capabilities/billing/a.test.ts": [[[], "общий", "failed"]] }));
-    const r = runScript("spec-doc", ["a.xml", "b.xml", "--root", dir, "--stdout"], dir);
+    writeFileSync(
+      path.join(dir, "a.xml"),
+      junitReport(dir, {
+        "tests/capabilities/billing/a.test.ts": [[[], "общий"]],
+      }),
+    );
+    writeFileSync(
+      path.join(dir, "b.xml"),
+      junitReport(dir, {
+        "tests/capabilities/billing/a.test.ts": [[[], "общий", "failed"]],
+      }),
+    );
+    const r = runScript(
+      "spec-doc",
+      ["a.xml", "b.xml", "--root", dir, "--stdout"],
+      dir,
+    );
     expect(r.stdout.match(/общий/g)).toHaveLength(1);
     expect(r.stdout).toContain("- ❌ общий — падает");
   });
@@ -573,17 +774,57 @@ describe.skipIf(true)("Стек в Docker", () => {
   // тесты проекта — bun test и Playwright (эпик #906): отчёт Vitest или Jest (testResults) — неизвестный формат
   it("`spec-doc` читает отчёты `bun test` (JUnit) и Playwright; разбор отчётов Vitest и Jest удалён вместе с их тестами", () => {
     const e2e = "tests/capabilities/billing/billing.e2e.ts";
-    const playwright = { config: { rootDir: dir }, suites: [{ title: e2e, file: e2e, specs: [{ title: "счёт открывается", tests: [{ status: "expected", annotations: [] }] }], suites: [] }] };
+    const playwright = {
+      config: { rootDir: dir },
+      suites: [
+        {
+          title: e2e,
+          file: e2e,
+          specs: [
+            {
+              title: "счёт открывается",
+              tests: [{ status: "expected", annotations: [] }],
+            },
+          ],
+          suites: [],
+        },
+      ],
+    };
     writeFileSync(path.join(dir, "r.xml"), billing());
-    const both = doc(".spec-playwright.json", JSON.stringify(playwright), "r.xml", "--stdout");
+    const both = doc(
+      ".spec-playwright.json",
+      JSON.stringify(playwright),
+      "r.xml",
+      "--stdout",
+    );
     expect(both.code).toBe(0);
-    for (const name of ["выставляется за месяц", "счёт открывается"]) expect(both.stdout).toContain(`- ✅ ${name}`);
-    const vitest = { testResults: [{ name: path.join(dir, MAIN), assertionResults: [{ ancestorTitles: ["Счета"], title: "выставляется за месяц", status: "passed" }] }] };
+    for (const name of ["выставляется за месяц", "счёт открывается"])
+      expect(both.stdout).toContain(`- ✅ ${name}`);
+    const vitest = {
+      testResults: [
+        {
+          name: path.join(dir, MAIN),
+          assertionResults: [
+            {
+              ancestorTitles: ["Счета"],
+              title: "выставляется за месяц",
+              status: "passed",
+            },
+          ],
+        },
+      ],
+    };
     const r = doc("r.json", JSON.stringify(vitest), "--stdout");
     expect([r.code, r.stdout]).toEqual([2, ""]);
-    expect(r.stderr).toContain("r.json: unknown report format (expected JUnit XML from bun test or Playwright JSON)");
+    expect(r.stderr).toContain(
+      "r.json: unknown report format (expected JUnit XML from bun test or Playwright JSON)",
+    );
     // оборванный отчёт — ошибка с именем файла, а не спека без части тестов
-    const torn = doc("torn.xml", billing().replace("</testsuites>", ""), "--stdout");
+    const torn = doc(
+      "torn.xml",
+      billing().replace("</testsuites>", ""),
+      "--stdout",
+    );
     expect([torn.code, torn.stdout]).toEqual([2, ""]);
     expect(torn.stderr).toStartWith("spec-doc: torn.xml: XML Parse error");
   });
@@ -601,49 +842,101 @@ describe.skipIf(true)("Стек в Docker", () => {
  */
 describe("Страница стандарта показывает примеры и исключения", () => {
   const STD = "tests/standards/no-console/no-console.test.ts";
-  const meta = (...records: object[]) => ({ ".spec-meta/1.jsonl": records.map((r) => JSON.stringify({ file: STD, ...r })).join("\n") + "\n" });
+  const meta = (...records: object[]) => ({
+    ".spec-meta/1.jsonl":
+      records.map((r) => JSON.stringify({ file: STD, ...r })).join("\n") + "\n",
+  });
 
   it("пример «нельзя» и «можно» — путь и код под строкой теста", () => {
     writeTree(dir, {
       "tests/standards/no-console/no-console.md": "Домен не пишет в консоль.\n",
       ...meta(
-        { test: "нельзя: console.log в домене", path: "src/domain/a.ts", code: "console.log(1);" },
-        { test: "можно: логгер в домене", path: "src/domain/b.tsx", code: "log(1);\nlog(2);" },
+        {
+          test: "нельзя: console.log в домене",
+          path: "src/domain/a.ts",
+          code: "console.log(1);",
+        },
+        {
+          test: "можно: логгер в домене",
+          path: "src/domain/b.tsx",
+          code: "log(1);\nlog(2);",
+        },
       ),
     });
-    const r = doc("r.xml", junitReport(dir, { [STD]: [[[], "нельзя: console.log в домене"], [[], "можно: логгер в домене"]] }), "--stdout");
+    const r = doc(
+      "r.xml",
+      junitReport(dir, {
+        [STD]: [
+          [[], "нельзя: console.log в домене"],
+          [[], "можно: логгер в домене"],
+        ],
+      }),
+      "--stdout",
+    );
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("- ✅ нельзя: console.log в домене\n  `src/domain/a.ts`\n  ```ts\n  console.log(1);\n  ```\n");
-    expect(r.stdout).toContain("- ✅ можно: логгер в домене\n  `src/domain/b.tsx`\n  ```tsx\n  log(1);\n  log(2);\n  ```\n");
+    expect(r.stdout).toContain(
+      "- ✅ нельзя: console.log в домене\n  `src/domain/a.ts`\n  ```ts\n  console.log(1);\n  ```\n",
+    );
+    expect(r.stdout).toContain(
+      "- ✅ можно: логгер в домене\n  `src/domain/b.tsx`\n  ```tsx\n  log(1);\n  log(2);\n  ```\n",
+    );
   });
 
   it("исключение — задача и причина под строкой теста; снятое исключение пропадает вместе с тестом", () => {
     writeTree(dir, {
       "tests/standards/no-console/no-console.md": "Домен не пишет в консоль.\n",
       ...meta(
-        { test: "исключение: importLegacy (#12)", issue: 12, reason: "импорт старых данных — аудит в #12" },
+        {
+          test: "исключение: importLegacy (#12)",
+          issue: 12,
+          reason: "импорт старых данных — аудит в #12",
+        },
         { test: "исключение: removed (#13)", issue: 13, reason: "снято" },
       ),
     });
-    const r = doc("r.xml", junitReport(dir, { [STD]: [[[], "исключение: importLegacy (#12)"]] }), "--stdout");
-    expect(r.stdout).toContain("- ✅ исключение: importLegacy (#12)\n  > #12 — импорт старых данных — аудит в #12\n");
+    const r = doc(
+      "r.xml",
+      junitReport(dir, { [STD]: [[[], "исключение: importLegacy (#12)"]] }),
+      "--stdout",
+    );
+    expect(r.stdout).toContain(
+      "- ✅ исключение: importLegacy (#12)\n  > #12 — импорт старых данных — аудит в #12\n",
+    );
     expect(r.stdout).not.toContain("снято");
   });
 
   it("элемент вне охвата — причина под строкой теста", () => {
     writeTree(dir, {
       "tests/standards/no-console/no-console.md": "Домен не пишет в консоль.\n",
-      ...meta({ test: "вне охвата: login", reason: "форма входа — аудит пишет сервис авторизации" }),
+      ...meta({
+        test: "вне охвата: login",
+        reason: "форма входа — аудит пишет сервис авторизации",
+      }),
     });
-    const r = doc("r.xml", junitReport(dir, { [STD]: [[[], "вне охвата: login"]] }), "--stdout");
-    expect(r.stdout).toContain("- ✅ вне охвата: login\n  > форма входа — аудит пишет сервис авторизации\n");
+    const r = doc(
+      "r.xml",
+      junitReport(dir, { [STD]: [[[], "вне охвата: login"]] }),
+      "--stdout",
+    );
+    expect(r.stdout).toContain(
+      "- ✅ вне охвата: login\n  > форма входа — аудит пишет сервис авторизации\n",
+    );
   });
 
   it("без метаданных прогона — страница без кода примеров, не ошибка", () => {
-    writeTree(dir, { "tests/standards/no-console/no-console.md": "Домен не пишет в консоль.\n" });
-    const r = doc("r.xml", junitReport(dir, { [STD]: [[[], "нельзя: console.log в домене"]] }), "--stdout", "--strict");
+    writeTree(dir, {
+      "tests/standards/no-console/no-console.md": "Домен не пишет в консоль.\n",
+    });
+    const r = doc(
+      "r.xml",
+      junitReport(dir, { [STD]: [[[], "нельзя: console.log в домене"]] }),
+      "--stdout",
+      "--strict",
+    );
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("- ✅ нельзя: console.log в домене\n\n</details>");
+    expect(r.stdout).toContain(
+      "- ✅ нельзя: console.log в домене\n\n</details>",
+    );
   });
 });
 
@@ -657,10 +950,14 @@ describe("Нарушение структуры спеки видно при с�
       "tests/capabilities/billing/billing.md": "Биллинг.\n",
       "tests/capabilities/billing/vat.test.ts": `import { it } from "bun:test";\nit("НДС считается", () => {});\n`,
     });
-    const report = junitReport(dir, { "tests/capabilities/billing/vat.test.ts": [[[], "НДС считается"]] });
+    const report = junitReport(dir, {
+      "tests/capabilities/billing/vat.test.ts": [[[], "НДС считается"]],
+    });
     const r = doc("r.xml", report, "--stdout");
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain("no description tests/capabilities/billing/vat.md — why, the reason, the rejected options");
+    expect(r.stderr).toContain(
+      "no description tests/capabilities/billing/vat.md — why, the reason, the rejected options",
+    );
     expect(doc("r.xml", report, "--stdout", "--strict").code).toBe(1);
     writeTree(dir, { "tests/capabilities/billing/vat.md": "НДС.\n" });
     expect(doc("r.xml", report, "--stdout", "--strict").code).toBe(0);
@@ -739,7 +1036,9 @@ describe("Оглавление: что делает система, из чег�
     expect(r.stdout).toContain("## Вне дерева");
     expect(r.stdout).toContain("- `src/utils/sum.test.ts` — 1 тест");
     expect(r.stdout).toContain("- `tests/capabilities/stray.test.ts` — 1 тест");
-    expect(r.stdout).toContain("- `tests/architecture/overview.test.ts` — 1 тест");
+    expect(r.stdout).toContain(
+      "- `tests/architecture/overview.test.ts` — 1 тест",
+    );
     expect(r.stderr).toContain("outside the tree: 3 in 3 files");
   });
 
@@ -749,7 +1048,13 @@ describe("Оглавление: что делает система, из чег�
   });
 
   it("без тестов вне дерева раздела нет", () => {
-    const r = doc("r.xml", junitReport(dir, { "tests/capabilities/billing/a.test.ts": [[[], "в дереве"]] }), "--stdout");
+    const r = doc(
+      "r.xml",
+      junitReport(dir, {
+        "tests/capabilities/billing/a.test.ts": [[[], "в дереве"]],
+      }),
+      "--stdout",
+    );
     expect(r.stdout).not.toContain("Вне дерева");
   });
 });
@@ -764,8 +1069,12 @@ describe("docs/spec обновляется сам и не трогает рук�
       "r.xml",
       junitReport(dir, {
         [MAIN]: [[["Счета"], "выставляется"]],
-        "tests/architecture/layers/layers.test.ts": [[[], "домен не импортирует инфраструктуру"]],
-        "tests/standards/audit/audit.test.ts": [[[], "каждая мутация пишет аудит"]],
+        "tests/architecture/layers/layers.test.ts": [
+          [[], "домен не импортирует инфраструктуру"],
+        ],
+        "tests/standards/audit/audit.test.ts": [
+          [[], "каждая мутация пишет аудит"],
+        ],
         "src/x.test.ts": [[[], "вне"]],
       }),
     );
@@ -774,27 +1083,50 @@ describe("docs/spec обновляется сам и не трогает рук�
     expect(readme.startsWith("<!-- spec-doc:")).toBe(true);
     expect(readme).toContain("## Вне дерева\n\n");
     expect(readme).toContain("- `src/x.test.ts` — 1 тест");
-    expect(read("docs/spec/capabilities/billing.md")).toStartWith("<!-- spec-doc:");
-    expect(read("docs/spec/capabilities/billing.md")).toContain("# billing\n\n## Счета\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ выставляется");
-    expect(read("docs/spec/architecture/layers.md")).toStartWith("<!-- spec-doc:");
-    expect(read("docs/spec/architecture/layers.md")).toContain("# layers\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ домен не импортирует инфраструктуру");
-    expect(read("docs/spec/standards/audit.md")).toContain("# audit\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ каждая мутация пишет аудит");
+    expect(read("docs/spec/capabilities/billing.md")).toStartWith(
+      "<!-- spec-doc:",
+    );
+    expect(read("docs/spec/capabilities/billing.md")).toContain(
+      "# billing\n\n## Счета\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ выставляется",
+    );
+    expect(read("docs/spec/architecture/layers.md")).toStartWith(
+      "<!-- spec-doc:",
+    );
+    expect(read("docs/spec/architecture/layers.md")).toContain(
+      "# layers\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ домен не импортирует инфраструктуру",
+    );
+    expect(read("docs/spec/standards/audit.md")).toContain(
+      "# audit\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ каждая мутация пишет аудит",
+    );
   });
 
   it("удаляет свой устаревший файл и не трогает чужой", () => {
     writeTree(dir, {
-      "docs/spec/capabilities/old.md": "<!-- spec-doc: сгенерировано из названий тестов, руками не править -->\n# old\n",
+      "docs/spec/capabilities/old.md":
+        "<!-- spec-doc: сгенерировано из названий тестов, руками не править -->\n# old\n",
       "docs/spec/capabilities/manual.md": "# рукописный\n",
     });
-    const r = doc("r.xml", junitReport(dir, { "tests/capabilities/billing/a.test.ts": [[[], "x"]] }));
+    const r = doc(
+      "r.xml",
+      junitReport(dir, { "tests/capabilities/billing/a.test.ts": [[[], "x"]] }),
+    );
     expect(r.code).toBe(0);
-    expect(existsSync(path.join(dir, "docs/spec/capabilities/old.md"))).toBe(false);
-    expect(existsSync(path.join(dir, "docs/spec/capabilities/manual.md"))).toBe(true);
+    expect(existsSync(path.join(dir, "docs/spec/capabilities/old.md"))).toBe(
+      false,
+    );
+    expect(existsSync(path.join(dir, "docs/spec/capabilities/manual.md"))).toBe(
+      true,
+    );
     expect(r.stderr).toContain("deleted stale");
   });
 
   it("--out задаёт каталог", () => {
-    doc("r.xml", junitReport(dir, { "tests/capabilities/billing/a.test.ts": [[[], "x"]] }), "--out", "spec-out");
+    doc(
+      "r.xml",
+      junitReport(dir, { "tests/capabilities/billing/a.test.ts": [[[], "x"]] }),
+      "--out",
+      "spec-out",
+    );
     expect(existsSync(path.join(dir, "spec-out/README.md"))).toBe(true);
   });
 });
@@ -804,11 +1136,20 @@ describe("Названия — текст, а не разметка", () => {
   it("`<` вне code span экранируется — `<type>` и `<!-- … -->` не пропадают как HTML, в code span — как есть", () => {
     const r = doc(
       "r.xml",
-      junitReport(dir, { "tests/capabilities/est/a.test.ts": [[["<type>/N-slug"], "маркер <!-- est {…} --> читается, `<x>` — как есть"]] }),
+      junitReport(dir, {
+        "tests/capabilities/est/a.test.ts": [
+          [
+            ["<type>/N-slug"],
+            "маркер <!-- est {…} --> читается, `<x>` — как есть",
+          ],
+        ],
+      }),
       "--stdout",
     );
     expect(r.stdout).toContain("#### \\<type>/N-slug\n");
-    expect(r.stdout).toContain("- ✅ маркер \\<!-- est {…} --> читается, `<x>` — как есть\n");
+    expect(r.stdout).toContain(
+      "- ✅ маркер \\<!-- est {…} --> читается, `<x>` — как есть\n",
+    );
   });
 });
 
@@ -864,14 +1205,21 @@ describe("Документация — на языке проекта", () => {
   it("свой файл прошлого языка spec-doc узнаёт по шапке и удаляет, чужой не трогает", () => {
     rmSync(path.join(dir, ".agents"), { recursive: true });
     writeTree(dir, {
-      "docs/spec/capabilities/old.md": "<!-- spec-doc: сгенерировано из названий тестов, руками не править -->\n# old\n",
+      "docs/spec/capabilities/old.md":
+        "<!-- spec-doc: сгенерировано из названий тестов, руками не править -->\n# old\n",
       "docs/spec/capabilities/manual.md": "# handwritten\n",
     });
     const r = doc("r.xml", billing());
     expect(r.code).toBe(0);
-    expect(existsSync(path.join(dir, "docs/spec/capabilities/old.md"))).toBe(false);
-    expect(existsSync(path.join(dir, "docs/spec/capabilities/manual.md"))).toBe(true);
-    expect(read("docs/spec/capabilities/billing.md")).toStartWith("<!-- spec-doc: generated from test names, don't edit by hand -->\n# billing\n");
+    expect(existsSync(path.join(dir, "docs/spec/capabilities/old.md"))).toBe(
+      false,
+    );
+    expect(existsSync(path.join(dir, "docs/spec/capabilities/manual.md"))).toBe(
+      true,
+    );
+    expect(read("docs/spec/capabilities/billing.md")).toStartWith(
+      "<!-- spec-doc: generated from test names, don't edit by hand -->\n# billing\n",
+    );
   });
 });
 
@@ -888,17 +1236,25 @@ describe("Страницы собираются и отдаются артефа
       const gone = elves(sb, ["spec-publish", "--check"]);
       expect([gone.code, gone.stdout]).toEqual([2, ""]);
       expect(gone.stderr).toStartWith("unknown command: spec-publish\n");
-      expect(gone.stderr.split("\n").slice(1).join("\n")).not.toContain("spec-publish");
+      expect(gone.stderr.split("\n").slice(1).join("\n")).not.toContain(
+        "spec-publish",
+      );
       // сборка — та же команда пакета, что зовут `spec:doc` проекта и job `spec`
       writeFileSync(path.join(dir, "r.xml"), billing());
-      const built = elves(sb, ["spec-doc", "r.xml", "--root", dir, "--strict"], { cwd: dir });
+      const built = elves(
+        sb,
+        ["spec-doc", "r.xml", "--root", dir, "--strict"],
+        { cwd: dir },
+      );
       expect(built.code).toBe(1); // у темы нет описания — проверка дерева работает
       expect(built.stderr).toContain("billing");
     } finally {
       sb.cleanup();
     }
     expect(read("docs/spec/README.md")).toStartWith("<!-- spec-doc:");
-    expect(read("docs/spec/capabilities/billing.md")).toContain("# billing\n\n## Счета\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ выставляется за месяц\n- ✅ черновик удаляется\n");
+    expect(read("docs/spec/capabilities/billing.md")).toContain(
+      "# billing\n\n## Счета\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ выставляется за месяц\n- ✅ черновик удаляется\n",
+    );
   });
 
   it("`ci.md` не описывает публикацию: основной фрагмент — проверки PR и `docs/spec` артефактом прогона; что с ним делать дальше, решает проект", () => {
@@ -906,33 +1262,74 @@ describe("Страницы собираются и отдаются артефа
     const text = readFragmentFile(FILE);
     type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
     type Job = { permissions?: Record<string, string>; steps?: Step[] } | null;
-    type Workflow = { permissions?: Record<string, string>; jobs?: Record<string, Job> };
+    type Workflow = {
+      permissions?: Record<string, string>;
+      jobs?: Record<string, Job>;
+    };
     const workflows = documentsOf(FILE, text)
       .map((d) => Bun.YAML.parse(d.text) as Workflow | null)
-      .filter((w): w is Workflow => !!w && typeof w === "object" && !Array.isArray(w) && "jobs" in w);
+      .filter(
+        (w): w is Workflow =>
+          !!w && typeof w === "object" && !Array.isArray(w) && "jobs" in w,
+      );
     // основной фрагмент — первый workflow справочника: проверки и сборка страниц; job публикации нет ни в одном
     const main = workflows[0]!;
-    expect(Object.keys(main.jobs!)).toEqual(["test-spec", "unit", "e2e", "spec", "spec-diff"]);
-    expect(workflows.flatMap((w) => Object.keys(w.jobs!))).not.toContain("spec-publish");
+    expect(Object.keys(main.jobs!)).toEqual([
+      "test-spec",
+      "unit",
+      "e2e",
+      "spec",
+      "spec-diff",
+    ]);
+    expect(workflows.flatMap((w) => Object.keys(w.jobs!))).not.toContain(
+      "spec-publish",
+    );
     const steps = main.jobs!.spec!.steps!;
     const build = steps.findIndex((s) => s.run === "bun run spec:doc");
-    expect(steps[build + 1]).toEqual({ uses: "actions/upload-artifact@v7", with: { name: "docs-spec", path: "docs/spec/", "retention-days": 1 } });
+    expect(steps[build + 1]).toEqual({
+      uses: "actions/upload-artifact@v7",
+      with: { name: "docs-spec", path: "docs/spec/", "retention-days": 1 },
+    });
     // писать в репозиторий не может ни одна job ни одного фрагмента: токен записи был только у публикации
-    const granted = workflows.flatMap((w) => [w.permissions, ...Object.values(w.jobs!).map((j) => j?.permissions)]).flatMap((p) => Object.values(p ?? {}));
+    const granted = workflows
+      .flatMap((w) => [
+        w.permissions,
+        ...Object.values(w.jobs!).map((j) => j?.permissions),
+      ])
+      .flatMap((p) => Object.values(p ?? {}));
     expect([...new Set(granted)]).toEqual(["read"]);
-    const everyYaml = documentsOf(FILE, text).map((d) => d.text).join("\n");
-    expect(everyYaml).not.toMatch(/contents:\s*write|git push|spec-publish|spec-run --tree/);
+    const everyYaml = documentsOf(FILE, text)
+      .map((d) => d.text)
+      .join("\n");
+    expect(everyYaml).not.toMatch(
+      /contents:\s*write|git push|spec-publish|spec-run --tree/,
+    );
     // справочник называет следующий шаг делом проекта и не называет ни ветки, ни скрипта публикации
-    expect(text).toContain("what happens to them next — a site, a branch, nothing — is the\nproject's own step");
-    expect(text).not.toMatch(/spec-publish|`spec` branch|origin\/spec|Publishing the documentation/);
+    expect(text).toContain(
+      "what happens to them next — a site, a branch, nothing — is the\nproject's own step",
+    );
+    expect(text).not.toMatch(
+      /spec-publish|`spec` branch|origin\/spec|Publishing the documentation/,
+    );
   });
 
   it("`SKILL.md`, `reference.md` и `canon.md` скилла `spec` называют источником спеки дерево `tests/` и собранный `docs/spec`, без ветки `spec`", () => {
     const skill = (name: string) => readFragmentFile(`skills/spec/${name}`);
-    expect(skill("SKILL.md").replace(/ +/g, " ")).toContain("| Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports");
-    expect(skill("canon.md")).toContain("`docs/spec` isn't committed: the spec is read in the `tests/` tree, the\n  pages are built from a run's reports");
-    expect(skill("reference.md")).toContain("## `docs/spec` — built, not committed, not published\n");
-    const stale = /spec-publish|`spec` branch|origin\/spec|tests\.json|--spec-branch|spec-run --tree/;
-    expect(["SKILL.md", "reference.md", "canon.md", "checks.md", "ci.md"].filter((name) => stale.test(skill(name)))).toEqual([]);
+    expect(skill("SKILL.md").replace(/ +/g, " ")).toContain(
+      "| Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports",
+    );
+    expect(skill("canon.md")).toContain(
+      "`docs/spec` isn't committed: the spec is read in the `tests/` tree, the\n  pages are built from a run's reports",
+    );
+    expect(skill("reference.md")).toContain(
+      "## `docs/spec` — built, not committed, not published\n",
+    );
+    const stale =
+      /spec-publish|`spec` branch|origin\/spec|tests\.json|--spec-branch|spec-run --tree/;
+    expect(
+      ["SKILL.md", "reference.md", "canon.md", "checks.md", "ci.md"].filter(
+        (name) => stale.test(skill(name)),
+      ),
+    ).toEqual([]);
   });
 });

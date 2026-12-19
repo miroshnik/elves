@@ -95,7 +95,8 @@ export function mdText(s: string): string {
  * "1 test", "2 tests", "5 tests" — in language `lang`: the word form from the github skill's dictionary by the
  * language's rules.
  */
-export const testsWord = (lang: string, n: number): string => locale.count(lang, locale.names(lang).spec.tests, n);
+export const testsWord = (lang: string, n: number): string =>
+  locale.count(lang, locale.names(lang).spec.tests, n);
 
 // Test files: *.test.ts / *.spec.ts / *.e2e.ts (and js/jsx/tsx/mjs/cjs…)
 const TEST_FILE = /\.(test|spec|e2e)\.[cm]?[jt]sx?$/;
@@ -115,14 +116,17 @@ export function classify(p: string): [Kind, string | null] {
     if (parts[1] === "architecture") return ["architecture", parts[2]!];
     if (parts[1] === "standards") return ["standard", parts[2]!];
   }
-  if (parts.length >= 3 && parts[0] === TESTS && parts[1] === "lib") return ["lib", null];
+  if (parts.length >= 3 && parts[0] === TESTS && parts[1] === "lib")
+    return ["lib", null];
   return ["out", null];
 }
 
 /** A test's decision folder — `tests/<kind>/<name>`; a test outside the decision tree — null. */
 export function decisionFolder(file: string): string | null {
   const [kind] = classify(file);
-  return kind === "capability" || kind === "architecture" || kind === "standard" ? file.split("/").slice(0, 3).join("/") : null;
+  return kind === "capability" || kind === "architecture" || kind === "standard"
+    ? file.split("/").slice(0, 3).join("/")
+    : null;
 }
 
 /**
@@ -184,12 +188,28 @@ export function exceptionFile(p: string): ExceptionFile | null {
   if (folder === null) return null;
   const inner = p.split("/").slice(3);
   if (inner.some((s) => s.startsWith("."))) return null;
-  const at = inner.findIndex((s, i) => i < inner.length - 1 && s === EXCEPTIONS_DIR);
+  const at = inner.findIndex(
+    (s, i) => i < inner.length - 1 && s === EXCEPTIONS_DIR,
+  );
   if (at < 0) return null;
   const dir = EXCEPTIONS_DIR;
-  if (at > 0) return { folder, dir, error: `exceptions — only in ${folder}/${dir}/ of the decision folder, not in a subfolder` };
-  const section = inner.length === 3 ? { dir: `${dir}/${inner[1]}`, section: inner[1]! } : { dir };
-  if (inner.length > 3 || !p.endsWith(".json")) return { folder, ...section, error: "an exception is an <element>.json file with { item, issue, reason }" };
+  if (at > 0)
+    return {
+      folder,
+      dir,
+      error: `exceptions — only in ${folder}/${dir}/ of the decision folder, not in a subfolder`,
+    };
+  const section =
+    inner.length === 3
+      ? { dir: `${dir}/${inner[1]}`, section: inner[1]! }
+      : { dir };
+  if (inner.length > 3 || !p.endsWith(".json"))
+    return {
+      folder,
+      ...section,
+      error:
+        "an exception is an <element>.json file with { item, issue, reason }",
+    };
   return { folder, ...section };
 }
 
@@ -210,16 +230,29 @@ const EDGES = /^["'«“‘([{]+|["'»”’)\]}.,;:!?…]+$/gu;
 export function isStatement(name: string, lang: string): boolean {
   const text = name.replace(/`[^`]*`/g, "");
   if (lang === "ru") return /\p{Script=Cyrillic}/u.test(text);
-  const tokens = text.split(/\s+/).map((t) => t.replace(EDGES, "")).filter(Boolean);
+  const tokens = text
+    .split(/\s+/)
+    .map((t) => t.replace(EDGES, ""))
+    .filter(Boolean);
   const words = tokens.filter((t) => WORD.test(t));
   if (words.length >= 2) return true;
   const [only] = words;
-  return tokens.length === 1 && only !== undefined && [...only].length >= 2 && !/['’-]/.test(only);
+  return (
+    tokens.length === 1 &&
+    only !== undefined &&
+    [...only].length >= 2 &&
+    !/['’-]/.test(only)
+  );
 }
 
 /** Suite status: any failed → failed; otherwise any passed → passed; otherwise todo/skipped. */
 export function combineStatus(a: Status, b: Status): Status {
-  const order: Record<Status, number> = { failed: 3, passed: 2, todo: 1, skipped: 0 };
+  const order: Record<Status, number> = {
+    failed: 3,
+    passed: 2,
+    todo: 1,
+    skipped: 0,
+  };
   return order[a] >= order[b] ? a : b;
 }
 
@@ -264,7 +297,8 @@ export function toRepoPath(p: string, root: string): string {
 
 // ---------- reports ----------
 
-type Report = { kind: "junit"; root: Bun.XML.Node } | { kind: "playwright"; data: Json };
+type Report =
+  { kind: "junit"; root: Bun.XML.Node } | { kind: "playwright"; data: Json };
 
 /**
  * A report's format — by the content, not the extension: XML — JUnit of `bun test`, JSON — Playwright. The project's
@@ -285,8 +319,11 @@ function readReport(file: string): Report {
   } catch (e) {
     throw new Error(`${file}: neither JSON nor XML (${(e as Error).message})`);
   }
-  if (data && typeof data === "object" && "suites" in data && "config" in data) return { kind: "playwright", data: data as Json };
-  throw new Error(`${file}: unknown report format (expected JUnit XML from bun test or Playwright JSON)`);
+  if (data && typeof data === "object" && "suites" in data && "config" in data)
+    return { kind: "playwright", data: data as Json };
+  throw new Error(
+    `${file}: unknown report format (expected JUnit XML from bun test or Playwright JSON)`,
+  );
 }
 
 export function loadReport(file: string, root: string): Test[] {
@@ -302,15 +339,36 @@ export function loadReport(file: string, root: string): Test[] {
  */
 export function loadDurations(file: string): Map<string, number> {
   const r = readReport(file);
-  if (r.kind !== "playwright") throw new Error(`${file}: a JUnit report (expected Playwright JSON; bun test splits its shards itself — --shard with --timings)`);
+  if (r.kind !== "playwright")
+    throw new Error(
+      `${file}: a JUnit report (expected Playwright JSON; bun test splits its shards itself — --shard with --timings)`,
+    );
   const out = new Map<string, number>();
   const num = (v: unknown): number => (typeof v === "number" ? v : 0);
-  const rootDir = str(((r.data["config"] ?? {}) as Json)["rootDir"]).replace(/\\/g, "/");
+  const rootDir = str(((r.data["config"] ?? {}) as Json)["rootDir"]).replace(
+    /\\/g,
+    "/",
+  );
   const total = (suite: Json): number =>
-    arr(suite["specs"]).reduce((s, spec) => s + arr(spec["tests"]).reduce((t, test) => t + arr(test["results"]).reduce((u, res) => u + num(res["duration"]), 0), 0), 0) +
-    arr(suite["suites"]).reduce((s, sub) => s + total(sub), 0);
+    arr(suite["specs"]).reduce(
+      (s, spec) =>
+        s +
+        arr(spec["tests"]).reduce(
+          (t, test) =>
+            t +
+            arr(test["results"]).reduce(
+              (u, res) => u + num(res["duration"]),
+              0,
+            ),
+          0,
+        ),
+      0,
+    ) + arr(suite["suites"]).reduce((s, sub) => s + total(sub), 0);
   for (const fileSuite of arr(r.data["suites"])) {
-    const f = (str(fileSuite["file"]) || str(fileSuite["title"])).replace(/\\/g, "/");
+    const f = (str(fileSuite["file"]) || str(fileSuite["title"])).replace(
+      /\\/g,
+      "/",
+    );
     const p = rootDir ? posix.join(rootDir, f) : f;
     if (f) out.set(p, (out.get(p) ?? 0) + total(fileSuite));
   }
@@ -321,7 +379,12 @@ type Json = Record<string, unknown>;
 const arr = (v: unknown): Json[] => (Array.isArray(v) ? (v as Json[]) : []);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-const PW_STATUS: Record<string, Status> = { expected: "passed", flaky: "passed", unexpected: "failed", skipped: "skipped" };
+const PW_STATUS: Record<string, Status> = {
+  expected: "passed",
+  flaky: "passed",
+  unexpected: "failed",
+  skipped: "skipped",
+};
 
 /**
  * Playwright JSON (`--reporter=json`): suites[] per file, nested suites — describe, specs[].tests[] — one per project
@@ -339,22 +402,36 @@ export function parsePlaywright(data: Json, root: string): Test[] {
       statuses.push(PW_STATUS[str(t["status"])] ?? "failed");
       for (const ann of arr(t["annotations"])) {
         const type = str(ann["type"]);
-        if ((type === "skip" || type === "fixme") && str(ann["description"])) reasons.push(str(ann["description"]));
+        if ((type === "skip" || type === "fixme") && str(ann["description"]))
+          reasons.push(str(ann["description"]));
       }
     }
     let status: Status = "passed";
-    for (const s of statuses) if (s !== "skipped") status = combineStatus(status, s);
-    if (statuses.length && statuses.every((s) => s === "skipped")) status = "skipped";
-    return makeTest(file, describes, str(spec["title"]), status, reasons[0] ?? "");
+    for (const s of statuses)
+      if (s !== "skipped") status = combineStatus(status, s);
+    if (statuses.length && statuses.every((s) => s === "skipped"))
+      status = "skipped";
+    return makeTest(
+      file,
+      describes,
+      str(spec["title"]),
+      status,
+      reasons[0] ?? "",
+    );
   };
 
   const walk = (suite: Json, describes: string[], file: string): void => {
-    for (const spec of arr(suite["specs"])) tests.push(specToTest(spec, describes, file));
-    for (const sub of arr(suite["suites"])) walk(sub, [...describes, str(sub["title"])], file);
+    for (const spec of arr(suite["specs"]))
+      tests.push(specToTest(spec, describes, file));
+    for (const sub of arr(suite["suites"]))
+      walk(sub, [...describes, str(sub["title"])], file);
   };
 
   for (const fileSuite of arr(data["suites"])) {
-    const f = (str(fileSuite["file"]) || str(fileSuite["title"])).replace(/\\/g, "/");
+    const f = (str(fileSuite["file"]) || str(fileSuite["title"])).replace(
+      /\\/g,
+      "/",
+    );
     const file = toRepoPath(rootDir ? posix.join(rootDir, f) : f, root);
     walk(fileSuite, [], file);
   }
@@ -362,11 +439,15 @@ export function parsePlaywright(data: Json, root: string): Test[] {
 }
 
 /** An XML document as a tree: only it keeps the order of a suite's tests and nested suites (the compact shape doesn't). */
-const parseXml = (text: string): Bun.XML.Node => Bun.XML.parse(text, { compact: false });
+const parseXml = (text: string): Bun.XML.Node =>
+  Bun.XML.parse(text, { compact: false });
 
 /** An element's child elements of these names, in document order. */
 function elements(node: Bun.XML.Node, ...names: string[]): Bun.XML.Node[] {
-  return node.children.filter((c): c is Bun.XML.Node => typeof c === "object" && "name" in c && names.includes(c.name));
+  return node.children.filter(
+    (c): c is Bun.XML.Node =>
+      typeof c === "object" && "name" in c && names.includes(c.name),
+  );
 }
 
 /**
@@ -381,13 +462,30 @@ export function parseJunit(text: string, root: string): Test[] {
 
 function junitTests(report: Bun.XML.Node, root: string): Test[] {
   const tests: Test[] = [];
-  const walk = (node: Bun.XML.Node, describes: string[], suiteFile: string): void => {
+  const walk = (
+    node: Bun.XML.Node,
+    describes: string[],
+    suiteFile: string,
+  ): void => {
     for (const el of elements(node, "testsuite", "testcase")) {
       const name = el.attributes["name"] ?? "";
       const file = (el.attributes["file"] ?? "").replace(/\\/g, "/");
-      if (el.name === "testcase") tests.push(makeTest(toRepoPath(file || suiteFile, root), describes, name, ...junitStatus(el)));
+      if (el.name === "testcase")
+        tests.push(
+          makeTest(
+            toRepoPath(file || suiteFile, root),
+            describes,
+            name,
+            ...junitStatus(el),
+          ),
+        );
       // describe — a nested suite with file whose name isn't the file (the file's own suite isn't a describe)
-      else walk(el, file && name !== file ? [...describes, name] : describes, file || suiteFile);
+      else
+        walk(
+          el,
+          file && name !== file ? [...describes, name] : describes,
+          file || suiteFile,
+        );
     }
   };
   walk(report, [], "");
@@ -401,7 +499,10 @@ function junitStatus(testcase: Bun.XML.Node): [Status, string] {
     const message = (skipped.attributes["message"] ?? "").trim();
     return message === "TODO" ? ["todo", ""] : ["skipped", message];
   }
-  return [elements(testcase, "failure", "error").length ? "failed" : "passed", ""];
+  return [
+    elements(testcase, "failure", "error").length ? "failed" : "passed",
+    "",
+  ];
 }
 
 // ---------- source parsing ----------
@@ -476,7 +577,8 @@ const DECORATORS = ["decorators", "decoratorAutoAccessors"];
  */
 function pluginSets(file?: string): unknown[][] {
   const ts = ["typescript", ...DECORATORS];
-  if (file && /\.d\.[cm]?ts$/.test(file)) return [[["typescript", { dts: true }], ...DECORATORS]];
+  if (file && /\.d\.[cm]?ts$/.test(file))
+    return [[["typescript", { dts: true }], ...DECORATORS]];
   if (file && /\.[cm]?ts$/.test(file)) return [ts];
   if (file && /\.tsx$/.test(file)) return [[...ts, "jsx"]];
   if (file && /\.[cm]?jsx?$/.test(file)) return [["jsx", ...DECORATORS]];
@@ -496,7 +598,11 @@ function parseCode(source: string, file?: string): Parsed {
   throw new Error(`can't parse: ${first!.message}`);
 }
 
-const isNode = (v: unknown): v is AstNode => !!v && typeof v === "object" && typeof (v as AstNode).type === "string" && typeof (v as AstNode).start === "number";
+const isNode = (v: unknown): v is AstNode =>
+  !!v &&
+  typeof v === "object" &&
+  typeof (v as AstNode).type === "string" &&
+  typeof (v as AstNode).start === "number";
 
 /** Child nodes in source order; comments attached to a node aren't nodes. */
 function children(node: AstNode): AstNode[] {
@@ -518,7 +624,10 @@ function walkAst(node: AstNode, visit: (n: AstNode) => boolean | void): void {
 /** The source's comments from parsing — [start, text]; a shebang is a comment too. */
 export function commentsOf(source: string, file?: string): [number, string][] {
   const ast = parseCode(source, file);
-  const out: [number, string][] = ast.comments.map((c) => [c.start, source.slice(c.start, c.end)]);
+  const out: [number, string][] = ast.comments.map((c) => [
+    c.start,
+    source.slice(c.start, c.end),
+  ]);
   const bang = ast.program.interpreter;
   if (bang) out.unshift([bang.start, source.slice(bang.start, bang.end)]);
   return out;
@@ -551,7 +660,10 @@ export function stringsOf(source: string, file?: string): string[] {
 /** The callee's name: `f(…)` and `x.f(…)` — `f`; computed — null. */
 function calleeName(call: AstNode): string | null {
   const callee = call.callee as AstNode;
-  const id = callee.type === "MemberExpression" && !callee.computed ? (callee.property as AstNode) : callee;
+  const id =
+    callee.type === "MemberExpression" && !callee.computed
+      ? (callee.property as AstNode)
+      : callee;
   return id.type === "Identifier" ? (id.name as string) : null;
 }
 
@@ -566,7 +678,14 @@ function optionValues(call: AstNode, key: string): AstNode[] {
     for (const p of a.properties as AstNode[]) {
       if (p.type !== "ObjectProperty" || p.computed) continue;
       const k = p.key as AstNode;
-      if ((k.type === "Identifier" ? k.name : k.type === "StringLiteral" ? k.value : null) === key) out.push(p.value as AstNode);
+      if (
+        (k.type === "Identifier"
+          ? k.name
+          : k.type === "StringLiteral"
+            ? k.value
+            : null) === key
+      )
+        out.push(p.value as AstNode);
     }
   }
   return out;
@@ -586,7 +705,13 @@ function optionsOf(call: AstNode, key: string): string[] {
 const HARNESS_NAMES: Record<string, (call: AstNode) => string | null> = {
   invariant: (n) => optionsOf(n, "registry")[0] ?? null,
   examples: (n) => optionsOf(n, "rule")[0] ?? null,
-  deadCode: (n) => optionsOf(n, "rule")[0] ?? (optionValues(n, "production").some((v) => v.type === "BooleanLiteral" && v.value === true) ? "production" : null),
+  deadCode: (n) =>
+    optionsOf(n, "rule")[0] ??
+    (optionValues(n, "production").some(
+      (v) => v.type === "BooleanLiteral" && v.value === true,
+    )
+      ? "production"
+      : null),
   architecture: () => null,
 };
 
@@ -624,8 +749,24 @@ function staticString(n: AstNode | undefined): string | null {
 const KIND = /^x?(describe|it|test|suite|context)$/;
 const DESCRIBE_KINDS = new Set(["describe", "suite", "context"]);
 const MODS_OK = new Set([
-  "skip", "only", "todo", "each", "for", "concurrent", "sequential", "fails",
-  "runIf", "skipIf", "if", "todoIf", "failing", "serial", "parallel", "fixme", "fail", "shuffle",
+  "skip",
+  "only",
+  "todo",
+  "each",
+  "for",
+  "concurrent",
+  "sequential",
+  "fails",
+  "runIf",
+  "skipIf",
+  "if",
+  "todoIf",
+  "failing",
+  "serial",
+  "parallel",
+  "fixme",
+  "fail",
+  "shuffle",
 ]);
 // modifiers with two calls: `it.each(table)(name, …)`, `it.each\`table\`(name, …)`, `it.skipIf(condition)(name, …)`,
 // bun:test's `describe.if(condition)(name, …)` and `test.todoIf(condition)(name, …)`
@@ -635,13 +776,19 @@ const CURRIED = ["each", "for", "runIf", "skipIf", "if", "todoIf"];
 function testCallee(n: unknown): { kind: string; curried: boolean } | null {
   const names: string[] = [];
   let c = n as AstNode;
-  while (isNode(c) && c.type === "MemberExpression" && !c.computed && (c.property as AstNode).type === "Identifier") {
+  while (
+    isNode(c) &&
+    c.type === "MemberExpression" &&
+    !c.computed &&
+    (c.property as AstNode).type === "Identifier"
+  ) {
     names.unshift((c.property as AstNode).name as string);
     c = c.object as AstNode;
   }
   if (!isNode(c) || c.type !== "Identifier") return null;
   names.unshift(c.name as string);
-  const at = names[0] === "test" && names.length > 1 && KIND.test(names[1]!) ? 1 : 0;
+  const at =
+    names[0] === "test" && names.length > 1 && KIND.test(names[1]!) ? 1 : 0;
   const kind = KIND.exec(names[at]!)?.[1];
   const mods = names.slice(at + 1);
   if (!kind || !mods.every((x) => MODS_OK.has(x))) return null;
@@ -654,12 +801,18 @@ function testCall(call: AstNode): { kind: string; args: AstNode[] } | null {
   const direct = testCallee(call.callee);
   if (direct) return direct.curried ? null : { kind: direct.kind, args };
   const callee = call.callee as AstNode;
-  const inner = callee.type === "CallExpression" ? callee.callee : callee.type === "TaggedTemplateExpression" ? callee.tag : null;
+  const inner =
+    callee.type === "CallExpression"
+      ? callee.callee
+      : callee.type === "TaggedTemplateExpression"
+        ? callee.tag
+        : null;
   const curried = testCallee(inner);
   return curried?.curried ? { kind: curried.kind, args } : null;
 }
 
-const isFunction = (n: AstNode): boolean => n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression";
+const isFunction = (n: AstNode): boolean =>
+  n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression";
 
 /**
  * Prose from the source's JSDoc — what isn't visible from the names. Keys are the JSON of the name chain, as for a
@@ -692,7 +845,8 @@ export function jsdocText(comment: string): string {
     .map((l) => l.replace(/^\s*(?:\*(?= |$))? ?/, "").trimEnd());
   const tag = lines.findIndex((l) => /^@\w/.test(l));
   const out: string[] = [];
-  for (const l of tag >= 0 ? lines.slice(0, tag) : lines) if (l || out[out.length - 1]) out.push(l);
+  for (const l of tag >= 0 ? lines.slice(0, tag) : lines)
+    if (l || out[out.length - 1]) out.push(l);
   while (out.length && !out[out.length - 1]) out.pop();
   return out.join("\n");
 }
@@ -703,16 +857,23 @@ export function jsdocText(comment: string): string {
  * group. The first JSDoc of a group before any code is a candidate for the file's prose. `//` and a block comment with
  * a single asterisk aren't prose.
  */
-function jsdocs(source: string, ast: Parsed): { at: Map<number, string>; head: { at: number; text: string } | null } {
+function jsdocs(
+  source: string,
+  ast: Parsed,
+): { at: Map<number, string>; head: { at: number; text: string } | null } {
   const at = new Map<number, string>();
   let head: { at: number; text: string } | null = null;
-  const isDoc = (c: AstComment) => source.startsWith("/**", c.start) && !source.startsWith("/**/", c.start);
+  const isDoc = (c: AstComment) =>
+    source.startsWith("/**", c.start) && !source.startsWith("/**/", c.start);
   const codeFrom = ast.program.interpreter?.end ?? 0;
   commentGroups(source, ast).forEach(({ group, after }, i) => {
-    const docs = group.filter(isDoc).map((c) => jsdocText(source.slice(c.start, c.end)));
+    const docs = group
+      .filter(isDoc)
+      .map((c) => jsdocText(source.slice(c.start, c.end)));
     if (!docs.length) return;
     at.set(after, docs[docs.length - 1]!);
-    if (i === 0 && !source.slice(codeFrom, group[0]!.start).trim()) head = { at: docs.length > 1 ? -1 : after, text: docs[0]! };
+    if (i === 0 && !source.slice(codeFrom, group[0]!.start).trim())
+      head = { at: docs.length > 1 ? -1 : after, text: docs[0]! };
   });
   return { at, head };
 }
@@ -721,12 +882,19 @@ function jsdocs(source: string, ast: Parsed): { at: Map<number, string>; head: {
  * Groups of consecutive comments with only whitespace between them and `after` — the start of the code after the
  * group: what the group stands before (JSDoc prose, the existing-behavior mark).
  */
-function commentGroups(source: string, ast: Parsed): { group: AstComment[]; after: number }[] {
+function commentGroups(
+  source: string,
+  ast: Parsed,
+): { group: AstComment[]; after: number }[] {
   const out: { group: AstComment[]; after: number }[] = [];
   const comments = ast.comments;
-  for (let i = 0; i < comments.length; ) {
+  for (let i = 0; i < comments.length;) {
     let j = i;
-    while (j + 1 < comments.length && !source.slice(comments[j]!.end, comments[j + 1]!.start).trim()) j++;
+    while (
+      j + 1 < comments.length &&
+      !source.slice(comments[j]!.end, comments[j + 1]!.start).trim()
+    )
+      j++;
     let after = comments[j]!.end;
     while (after < source.length && /\s/.test(source[after]!)) after++;
     out.push({ group: comments.slice(i, j + 1), after });
@@ -746,7 +914,13 @@ function existingMarks(source: string, ast: Parsed): Map<number, Existing> {
         .split("\n")
         .forEach((l, i) => {
           const m = EXISTING.exec(l.replace(/^\s*(?:\/\/+|\/\*+|\*+)?\s*/, ""));
-          if (m && !out.has(after)) out.set(after, { line: first + i, issue: m[1] ? Number(m[1]) : null, reason: m[2]!, attached: false });
+          if (m && !out.has(after))
+            out.set(after, {
+              line: first + i,
+              issue: m[1] ? Number(m[1]) : null,
+              reason: m[2]!,
+              attached: false,
+            });
         });
     }
   }
@@ -768,7 +942,16 @@ export function parseJs(file: string, source: string): Test[] {
  * existing-behavior mark before a call (`Existing`) — on its test or on every test of its describe, the nearest one
  * wins; `existing` — every mark of the file, `attached` or not. Can't parse — an error.
  */
-export function scanJs(file: string, source: string): { tests: Test[]; docs: Docs; unnamed: Unnamed[]; checks: HarnessCall[]; existing: Existing[] } {
+export function scanJs(
+  file: string,
+  source: string,
+): {
+  tests: Test[];
+  docs: Docs;
+  unnamed: Unnamed[];
+  checks: HarnessCall[];
+  existing: Existing[];
+} {
   const ast = parseCode(source, file);
   const doc = jsdocs(source, ast);
   const marks = existingMarks(source, ast);
@@ -778,48 +961,68 @@ export function scanJs(file: string, source: string): { tests: Test[]; docs: Doc
   const docs: Docs = { file: "", describes: new Map(), tests: new Map() };
   const calls = new Set<number>(); // starts of test calls: JSDoc before them isn't the file's prose
 
-  const addDoc = (m: Map<string, string>, chain: string[], text: string | undefined): void => {
+  const addDoc = (
+    m: Map<string, string>,
+    chain: string[],
+    text: string | undefined,
+  ): void => {
     if (!text) return;
     const k = JSON.stringify(chain);
     const prev = m.get(k);
     m.set(k, prev && prev !== text ? prev + "\n\n" + text : text);
   };
 
-  const visit = (chain: string[], outer?: Existing) => (n: AstNode): boolean => {
-    if (n.type !== "CallExpression") return true;
-    const call = testCall(n);
-    if (!call) {
-      const name = calleeName(n);
-      if (name !== null && Object.hasOwn(HARNESS_NAMES, name)) checks.push({ call: name, describes: chain, value: HARNESS_NAMES[name]!(n) });
-      return true;
-    }
-    calls.add(n.start);
-    const [first, ...rest] = call.args;
-    const name = staticString(first);
-    if (name === null) {
-      // Playwright's `test.fail()`, `test.skip(condition, "reason")` aren't tests: there's no callback
-      if (!first || !rest.some(isFunction)) return true;
-      const text = source.slice(first.start, first.end).replace(/\s+/g, " ");
-      unnamed.push({ line: first.loc.start.line, kind: call.kind, name: text.length > 60 ? text.slice(0, 59) + "…" : text, doc: doc.at.get(n.start) ?? "" });
+  const visit =
+    (chain: string[], outer?: Existing) =>
+    (n: AstNode): boolean => {
+      if (n.type !== "CallExpression") return true;
+      const call = testCall(n);
+      if (!call) {
+        const name = calleeName(n);
+        if (name !== null && Object.hasOwn(HARNESS_NAMES, name))
+          checks.push({
+            call: name,
+            describes: chain,
+            value: HARNESS_NAMES[name]!(n),
+          });
+        return true;
+      }
+      calls.add(n.start);
+      const [first, ...rest] = call.args;
+      const name = staticString(first);
+      if (name === null) {
+        // Playwright's `test.fail()`, `test.skip(condition, "reason")` aren't tests: there's no callback
+        if (!first || !rest.some(isFunction)) return true;
+        const text = source.slice(first.start, first.end).replace(/\s+/g, " ");
+        unnamed.push({
+          line: first.loc.start.line,
+          kind: call.kind,
+          name: text.length > 60 ? text.slice(0, 59) + "…" : text,
+          doc: doc.at.get(n.start) ?? "",
+        });
+        return false;
+      }
+      const inner = [...chain, name];
+      const mark = marks.get(n.start);
+      if (mark) mark.attached = true;
+      const existing = mark ?? outer;
+      if (DESCRIBE_KINDS.has(call.kind)) {
+        addDoc(docs.describes, inner, doc.at.get(n.start));
+      } else {
+        // the body is the rest of the call's arguments: a renamed test with the same check is recognized by it
+        const t = makeTest(file, chain, name);
+        t.body = source.slice(first!.end, n.end - 1).replace(/\s+/g, "");
+        if (existing) t.existing = existing;
+        out.push(t);
+        addDoc(docs.tests, inner, doc.at.get(n.start));
+      }
+      for (const a of rest)
+        walkAst(
+          a,
+          visit(DESCRIBE_KINDS.has(call.kind) ? inner : chain, existing),
+        );
       return false;
-    }
-    const inner = [...chain, name];
-    const mark = marks.get(n.start);
-    if (mark) mark.attached = true;
-    const existing = mark ?? outer;
-    if (DESCRIBE_KINDS.has(call.kind)) {
-      addDoc(docs.describes, inner, doc.at.get(n.start));
-    } else {
-      // the body is the rest of the call's arguments: a renamed test with the same check is recognized by it
-      const t = makeTest(file, chain, name);
-      t.body = source.slice(first!.end, n.end - 1).replace(/\s+/g, "");
-      if (existing) t.existing = existing;
-      out.push(t);
-      addDoc(docs.tests, inner, doc.at.get(n.start));
-    }
-    for (const a of rest) walkAst(a, visit(DESCRIBE_KINDS.has(call.kind) ? inner : chain, existing));
-    return false;
-  };
+    };
   walkAst(ast.program, visit([]));
   if (doc.head && !calls.has(doc.head.at)) docs.file = doc.head.text;
   return { tests: out, docs, unnamed, checks, existing: [...marks.values()] };

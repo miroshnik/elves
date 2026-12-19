@@ -3,7 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "bun:test";
 
-import { codeOnly, invariant, source, sources } from "../../../skills/spec/scripts/harness.ts";
+import {
+  codeOnly,
+  invariant,
+  source,
+  sources,
+} from "../../../skills/spec/scripts/harness.ts";
 import type { SourceFile } from "../../../skills/spec/scripts/harness.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -33,7 +38,10 @@ const IMPORT =
   /^[ \t]*(?:import|export)\s+[\w$*\s{},]*?\bfrom\s*["']([^"']+)["']|^[ \t]*import\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\brequire\s*\(\s*["']([^"']+)["']\s*\)/gm;
 
 /** Импорты чужих скиллов: скилл → места `файл:строка`; импорт мимо каталога скиллов — `outside`. Комментарии не в счёт. */
-function importsOf(skill: Skill): { deps: Map<string, string[]>; outside: string[] } {
+function importsOf(skill: Skill): {
+  deps: Map<string, string[]>;
+  outside: string[];
+} {
   const deps = new Map<string, string[]>();
   const outside: string[] = [];
   for (const f of skill.files) {
@@ -44,9 +52,12 @@ function importsOf(skill: Skill): { deps: Map<string, string[]>; outside: string
       const spec = (m[1] ?? m[2] ?? m[3] ?? m[4])!;
       if (!spec.startsWith(".")) continue;
       const at = `${f.file}:${code.slice(0, m.index).split("\n").length}`;
-      const [top, name] = path.posix.normalize(path.posix.join(path.posix.dirname(f.file), spec)).split("/");
+      const [top, name] = path.posix
+        .normalize(path.posix.join(path.posix.dirname(f.file), spec))
+        .split("/");
       if (top !== "skills" || !name) outside.push(`${at} — ${spec}`);
-      else if (name !== skill.name) deps.set(name, [...(deps.get(name) ?? []), at]);
+      else if (name !== skill.name)
+        deps.set(name, [...(deps.get(name) ?? []), at]);
     }
   }
   return { deps, outside };
@@ -55,15 +66,30 @@ function importsOf(skill: Skill): { deps: Map<string, string[]>; outside: string
 /** Скрипты скилла импортируют ровно его зависимости из списка; нарушения — с местом импорта. */
 function check(skill: Skill): void {
   const allowed = DEPENDS[skill.name];
-  if (!allowed) throw new Error(`скилла ${skill.name} нет в списке зависимостей (DEPENDS в skill-imports.test.ts) — добавь строку: от каких скиллов он зависит`);
+  if (!allowed)
+    throw new Error(
+      `скилла ${skill.name} нет в списке зависимостей (DEPENDS в skill-imports.test.ts) — добавь строку: от каких скиллов он зависит`,
+    );
   const { deps, outside } = importsOf(skill);
-  const errors = outside.map((o) => `${o}: импорт вне каталога скиллов — у поставленного скилла этого файла нет`);
+  const errors = outside.map(
+    (o) =>
+      `${o}: импорт вне каталога скиллов — у поставленного скилла этого файла нет`,
+  );
   for (const [dep, at] of deps) {
     if (allowed.includes(dep)) continue;
     const list = allowed.length ? allowed.join(", ") : "ни одного";
-    errors.push(...at.map((a) => `${a}: импорт скилла ${dep}, а зависимости ${skill.name} — ${list}: без ${dep} ${skill.name} упадёт на загрузке`));
+    errors.push(
+      ...at.map(
+        (a) =>
+          `${a}: импорт скилла ${dep}, а зависимости ${skill.name} — ${list}: без ${dep} ${skill.name} упадёт на загрузке`,
+      ),
+    );
   }
-  for (const dep of allowed) if (!deps.has(dep)) errors.push(`${skill.name}: в списке зависимость ${dep}, а импорта нет — убери её из DEPENDS`);
+  for (const dep of allowed)
+    if (!deps.has(dep))
+      errors.push(
+        `${skill.name}: в списке зависимость ${dep}, а импорта нет — убери её из DEPENDS`,
+      );
   if (errors.length) throw new Error(errors.join("\n"));
 }
 
@@ -79,10 +105,16 @@ function statement(skill: Skill): string {
 
 const SKILLS = readdirSync(path.join(ROOT, "skills"), { withFileTypes: true })
   .filter((e) => e.isDirectory())
-  .map((e): Skill => ({ name: e.name, files: sources(ROOT, [`skills/${e.name}`]) }));
+  .map((e): Skill => ({
+    name: e.name,
+    files: sources(ROOT, [`skills/${e.name}`]),
+  }));
 
 /** Скилл-нарушитель из текста, без файлов на диске. */
-const fake = (name: string, ...files: [string, string][]): Skill => ({ name, files: files.map(([f, text]) => source(f, text)) });
+const fake = (name: string, ...files: [string, string][]): Skill => ({
+  name,
+  files: files.map(([f, text]) => source(f, text)),
+});
 
 describe("Скрипт скилла импортирует другой скилл только по списку зависимостей стандарта", () => {
   invariant(it, {
@@ -92,25 +124,67 @@ describe("Скрипт скилла импортирует другой скил
     name: statement,
     check,
     violator: [
-      { name: "`github` импортирует `est`", item: fake("github", ["skills/github/scripts/github.ts", 'import { sessionPin } from "../../est/scripts/est.ts";\n']) },
-      { name: "в списке у `est` зависимость `github`, а импорта нет", item: fake("est", ["skills/est/scripts/est.ts", "export const x = 1;\n"]) },
-      { name: "скрипт скилла импортирует файл вне каталога скиллов", item: fake("slot", ["skills/slot/scripts/slot.ts", 'import { run } from "../../../tests/lib/cli.ts";\n']) },
-      { name: "скилла нет в списке зависимостей", item: fake("x", ["skills/x/scripts/x.ts", "export const x = 1;\n"]) },
+      {
+        name: "`github` импортирует `est`",
+        item: fake("github", [
+          "skills/github/scripts/github.ts",
+          'import { sessionPin } from "../../est/scripts/est.ts";\n',
+        ]),
+      },
+      {
+        name: "в списке у `est` зависимость `github`, а импорта нет",
+        item: fake("est", [
+          "skills/est/scripts/est.ts",
+          "export const x = 1;\n",
+        ]),
+      },
+      {
+        name: "скрипт скилла импортирует файл вне каталога скиллов",
+        item: fake("slot", [
+          "skills/slot/scripts/slot.ts",
+          'import { run } from "../../../tests/lib/cli.ts";\n',
+        ]),
+      },
+      {
+        name: "скилла нет в списке зависимостей",
+        item: fake("x", ["skills/x/scripts/x.ts", "export const x = 1;\n"]),
+      },
     ],
     // реестр — каталоги skills/: скилл, у которого запрос потерял файлы, был бы «без импортов» молча
     includes: ["est", "github", "spec"],
   });
 
   describe("примеры", () => {
-    const deps = (...files: [string, string][]) => [...importsOf(fake("github", ...files)).deps.keys()];
+    const deps = (...files: [string, string][]) => [
+      ...importsOf(fake("github", ...files)).deps.keys(),
+    ];
 
     it("`import type`, `export … from`, `import()` и `require()` чужого скилла — его импорт", () => {
       const at = "skills/github/scripts/a.ts";
-      expect(deps([at, 'import type { Row } from "../../est/scripts/est.ts";\n'])).toEqual(["est"]);
-      expect(deps([at, 'export { proxyPort } from "../../task-env/scripts/task-env.ts";\n'])).toEqual(["task-env"]);
-      expect(deps([at, 'const m = await import("../../spec/scripts/speclib.ts");\n'])).toEqual(["spec"]);
-      expect(deps([at, 'const k = require("../../spec/scripts/knip-hints.cjs");\n'])).toEqual(["spec"]);
-      expect(deps([at, 'import {\n  a,\n  b,\n} from "../../est/scripts/est.ts";\n'])).toEqual(["est"]);
+      expect(
+        deps([at, 'import type { Row } from "../../est/scripts/est.ts";\n']),
+      ).toEqual(["est"]);
+      expect(
+        deps([
+          at,
+          'export { proxyPort } from "../../task-env/scripts/task-env.ts";\n',
+        ]),
+      ).toEqual(["task-env"]);
+      expect(
+        deps([
+          at,
+          'const m = await import("../../spec/scripts/speclib.ts");\n',
+        ]),
+      ).toEqual(["spec"]);
+      expect(
+        deps([at, 'const k = require("../../spec/scripts/knip-hints.cjs");\n']),
+      ).toEqual(["spec"]);
+      expect(
+        deps([
+          at,
+          'import {\n  a,\n  b,\n} from "../../est/scripts/est.ts";\n',
+        ]),
+      ).toEqual(["est"]);
     });
 
     it("файл своего скилла, комментарий и путь к соседнему скрипту для запуска процессом — не импорт другого скилла", () => {
@@ -125,8 +199,11 @@ describe("Скрипт скилла импортирует другой скил
     });
 
     it("место нарушения — файл и строка импорта", () => {
-      const text = 'import a from "./a.ts";\n\nimport { b } from "../../est/scripts/est.ts";\n';
-      expect(() => check(fake("github", ["skills/github/scripts/github.ts", text]))).toThrow("skills/github/scripts/github.ts:3: импорт скилла est");
+      const text =
+        'import a from "./a.ts";\n\nimport { b } from "../../est/scripts/est.ts";\n';
+      expect(() =>
+        check(fake("github", ["skills/github/scripts/github.ts", text])),
+      ).toThrow("skills/github/scripts/github.ts:3: импорт скилла est");
     });
   });
 });

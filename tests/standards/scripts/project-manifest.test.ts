@@ -4,7 +4,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import type { ManifestRead } from "../../../skills/github/scripts/locale.ts";
-import { codeOnly, invariant, source, sources } from "../../../skills/spec/scripts/harness.ts";
+import {
+  codeOnly,
+  invariant,
+  source,
+  sources,
+} from "../../../skills/spec/scripts/harness.ts";
 import type { SourceFile } from "../../../skills/spec/scripts/harness.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir, writeTree } from "../../lib/spec.ts";
@@ -36,7 +41,12 @@ async function readers(): Promise<Reader[]> {
       continue;
     }
     for (const f of files) {
-      if (!/^export function manifestOf\(/m.test(readFileSync(path.join(dir, f), "utf8"))) continue;
+      if (
+        !/^export function manifestOf\(/m.test(
+          readFileSync(path.join(dir, f), "utf8"),
+        )
+      )
+        continue;
       const mod = await import(pathToFileURL(path.join(dir, f)).href);
       out.push({ file: `skills/${skill}/scripts/${f}`, read: mod.manifestOf });
     }
@@ -56,14 +66,30 @@ interface Row {
 /** Таблица правила: что лежит в корне и что в манифесте. */
 const TABLE: Row[] = [
   { files: {}, want: "нет файла · {}", why: "манифеста нет" },
-  { files: { [NEW]: '{"language":"en","batch":true}' }, want: `${NEW} · {"language":"en","batch":true}`, why: "манифест установки" },
+  {
+    files: { [NEW]: '{"language":"en","batch":true}' },
+    want: `${NEW} · {"language":"en","batch":true}`,
+    why: "манифест установки",
+  },
   { files: { [NEW]: "{" }, want: `${NEW} · {} · ошибка`, why: "не JSON" },
-  { files: { [NEW]: "null" }, want: `${NEW} · {} · ошибка`, why: "JSON, но не объект" },
-  { files: { [NEW]: "[1]" }, want: `${NEW} · {} · ошибка`, why: "массив — не объект" },
+  {
+    files: { [NEW]: "null" },
+    want: `${NEW} · {} · ошибка`,
+    why: "JSON, но не объект",
+  },
+  {
+    files: { [NEW]: "[1]" },
+    want: `${NEW} · {} · ошибка`,
+    why: "массив — не объект",
+  },
 ];
 
-const label = (row: Row) => Object.keys(row.files).map((f) => `${f} ${row.files[f]}`).join(" + ") || "пусто";
-const show = (r: ManifestRead) => `${r.file ?? "нет файла"} · ${JSON.stringify(r.fields)}${r.error ? " · ошибка" : ""}`;
+const label = (row: Row) =>
+  Object.keys(row.files)
+    .map((f) => `${f} ${row.files[f]}`)
+    .join(" + ") || "пусто";
+const show = (r: ManifestRead) =>
+  `${r.file ?? "нет файла"} · ${JSON.stringify(r.fields)}${r.error ? " · ошибка" : ""}`;
 
 const fixtures = tmpDir();
 afterAll(() => fixtures.cleanup());
@@ -79,12 +105,15 @@ const roots = TABLE.map((row, i) => {
 function mismatches(read: Read): string[] {
   return TABLE.flatMap((row, i) => {
     const got = show(read(roots[i]!));
-    return got === row.want ? [] : [`${label(row)}: ${got}, а по правилу — ${row.want} (${row.why})`];
+    return got === row.want
+      ? []
+      : [`${label(row)}: ${got}, а по правилу — ${row.want} (${row.why})`];
   });
 }
 
 // копии до стандарта: batchProject github (#648) не называл ошибку, readManifest установщика отдавал JSON как есть
-const parse = (root: string, file: string) => JSON.parse(readFileSync(path.join(root, file), "utf8"));
+const parse = (root: string, file: string) =>
+  JSON.parse(readFileSync(path.join(root, file), "utf8"));
 const newOnly: Read = (root) => {
   if (!existsSync(path.join(root, NEW))) return { file: null, fields: {} };
   try {
@@ -113,16 +142,39 @@ describe("Манифест проекта читает одна функция: 
     name: (r) => `${r.file}: манифест проекта — по таблице правила`,
     check: (r) => {
       const wrong = mismatches(r.read);
-      if (wrong.length) throw new Error(`${r.file}: manifestOf расходится с правилом:\n${wrong.join("\n")}`);
+      if (wrong.length)
+        throw new Error(
+          `${r.file}: manifestOf расходится с правилом:\n${wrong.join("\n")}`,
+        );
     },
     violator: [
-      { name: "batchProject до стандарта: битый и не объект — без ошибки", item: { file: "skills/github/scripts/github.ts batchProject", read: newOnly } },
-      { name: "readManifest установщика до стандарта: JSON как есть, без ошибки", item: { file: "bin/elves.ts readManifest", read: asIs } },
+      {
+        name: "batchProject до стандарта: битый и не объект — без ошибки",
+        item: {
+          file: "skills/github/scripts/github.ts batchProject",
+          read: newOnly,
+        },
+      },
+      {
+        name: "readManifest установщика до стандарта: JSON как есть, без ошибки",
+        item: { file: "bin/elves.ts readManifest", read: asIs },
+      },
     ],
   });
 
   it("таблица ловит расхождения копий до стандарта: не объект и битый файл у batchProject и readManifest", () => {
-    expect([...mismatches(newOnly), ...mismatches(asIs)].map((m) => m.slice(0, m.indexOf(": ")))).toEqual([`${NEW} {`, `${NEW} null`, `${NEW} [1]`, `${NEW} {`, `${NEW} null`, `${NEW} [1]`]);
+    expect(
+      [...mismatches(newOnly), ...mismatches(asIs)].map((m) =>
+        m.slice(0, m.indexOf(": ")),
+      ),
+    ).toEqual([
+      `${NEW} {`,
+      `${NEW} null`,
+      `${NEW} [1]`,
+      `${NEW} {`,
+      `${NEW} null`,
+      `${NEW} [1]`,
+    ]);
   });
 });
 
@@ -135,13 +187,16 @@ const NAMES = /["'`/]elves\.json["'`]|\bMANIFESTS?\b/;
  */
 function outsideReader(f: SourceFile): string {
   let code = codeOnly(f.text, f.file);
-  for (let from = 0; ; ) {
+  for (let from = 0; ;) {
     const start = code.slice(from).search(/^export function manifestOf\(/m);
     if (start < 0) return code;
     const at = from + start;
     const end = at + code.slice(at).search(/^\}$/m) + 1;
     if (end <= at) return code;
-    code = code.slice(0, at) + code.slice(at, end).replace(/[^\n]/g, " ") + code.slice(end);
+    code =
+      code.slice(0, at) +
+      code.slice(at, end).replace(/[^\n]/g, " ") +
+      code.slice(end);
     from = end;
   }
 }
@@ -160,18 +215,28 @@ function declarations(code: string): { line: number; text: string }[] {
 }
 
 /** Объявления, которые называют файл манифеста и зовут JSON.parse, — свой разбор манифеста. */
-const ownParses = (f: SourceFile) => declarations(outsideReader(f)).filter((d) => NAMES.test(d.text) && /\bJSON\.parse\(/.test(d.text));
+const ownParses = (f: SourceFile) =>
+  declarations(outsideReader(f)).filter(
+    (d) => NAMES.test(d.text) && /\bJSON\.parse\(/.test(d.text),
+  );
 
 describe("Скрипт флоу не разбирает манифест мимо manifestOf", () => {
   invariant(it, {
     registry: "скрипты флоу, которые называют файл манифеста",
-    items: sources(ROOT, ["bin", "skills"]).filter((f) => /elves\.json|MANIFEST/.test(f.text) && NAMES.test(codeOnly(f.text, f.file))),
+    items: sources(ROOT, ["bin", "skills"]).filter(
+      (f) =>
+        /elves\.json|MANIFEST/.test(f.text) &&
+        NAMES.test(codeOnly(f.text, f.file)),
+    ),
     key: (f) => f.file,
     includes: [OWNER, COPY, "bin/elves.ts"],
     name: (f) => `${f.file}: манифест разбирает только manifestOf`,
     check: (f) => {
       const own = ownParses(f);
-      if (own.length) throw new Error(`свой разбор манифеста — возьми ответ у manifestOf (locale.ts скилла github):\n${own.map((d) => `${f.file}:${d.line}: ${d.text.split("\n")[0]!.trim()}`).join("\n")}`);
+      if (own.length)
+        throw new Error(
+          `свой разбор манифеста — возьми ответ у manifestOf (locale.ts скилла github):\n${own.map((d) => `${f.file}:${d.line}: ${d.text.split("\n")[0]!.trim()}`).join("\n")}`,
+        );
     },
     violator: [
       {

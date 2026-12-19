@@ -14,14 +14,30 @@ import {
   releaseTransition,
   worktreeRemovable,
 } from "../../../skills/github/scripts/queue.ts";
-import type { Fix, FixFacts, IntoReleaseFacts, ReleaseFacts, ReleaseState, ReleaseTransition } from "../../../skills/github/scripts/queue.ts";
+import type {
+  Fix,
+  FixFacts,
+  IntoReleaseFacts,
+  ReleaseFacts,
+  ReleaseState,
+  ReleaseTransition,
+} from "../../../skills/github/scripts/queue.ts";
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
 
 /** Состояния выпуска по-русски — для названий тестов. */
-const STATE: Record<ReleaseState, string> = { none: "нет", open: "открыт", red: "красный", merged: "влит" };
+const STATE: Record<ReleaseState, string> = {
+  none: "нет",
+  open: "открыт",
+  red: "красный",
+  merged: "влит",
+};
 
 /** Факты выпуска: PR выпуска нет, в пачку влит PR задачи — выпускать есть что; случай меняет только то, что делает его состояние. */
-const facts = (more: Partial<ReleaseFacts> = {}): ReleaseFacts => ({ pr: null, merged: 1, ...more });
+const facts = (more: Partial<ReleaseFacts> = {}): ReleaseFacts => ({
+  pr: null,
+  merged: 1,
+  ...more,
+});
 const OPEN = { merged: false, red: false, premerge: false };
 const RED = { merged: false, red: true, premerge: false };
 /** CI выпуска зелёный, `pr premerge` на его голове — ❌ (#884). */
@@ -32,7 +48,10 @@ const MERGED = { merged: true, red: false, premerge: false };
  * Случай перехода выпуска — факты до события и после: `batch release` читает «до» как `from`, «после» — как `to`. Ключ —
  * исходное состояние и событие; переход таблицы без случая здесь — красный тест.
  */
-const CASES: Record<string, { name: string; before: ReleaseFacts; after: ReleaseFacts }> = {
+const CASES: Record<
+  string,
+  { name: string; before: ReleaseFacts; after: ReleaseFacts }
+> = {
   "none opened": {
     name: "batch release открыл PR выпуска — влитое в пачку уходит в main одним PR: один полный CI и один деплой на пачку (#649)",
     before: facts(),
@@ -69,14 +88,22 @@ describe("Каждый переход выпуска пачки — факты �
   invariant<ReleaseTransition>(it, {
     registry: "переходы выпуска пачки (queue.ts)",
     items: RELEASE_TRANSITIONS,
-    name: (t) => `«${STATE[t.from]}» → «${STATE[t.to]}» по ${t.event}: ${CASES[`${t.from} ${t.event}`]?.name ?? "случая нет"}`,
+    name: (t) =>
+      `«${STATE[t.from]}» → «${STATE[t.to]}» по ${t.event}: ${CASES[`${t.from} ${t.event}`]?.name ?? "случая нет"}`,
     key: (t) => `${t.from} ${t.event}`,
     check: (t) => {
       const c = CASES[`${t.from} ${t.event}`];
       if (!c) throw new Error(`${t.from} ${t.event}: нет случая в CASES`);
-      expect({ before: releaseStateOf(c.before), after: releaseStateOf(c.after), table: releaseTransition(t.from, t.event) }).toEqual({ before: t.from, after: t.to, table: t.to });
+      expect({
+        before: releaseStateOf(c.before),
+        after: releaseStateOf(c.after),
+        table: releaseTransition(t.from, t.event),
+      }).toEqual({ before: t.from, after: t.to, table: t.to });
     },
-    violator: { name: "переход, которого факты не дают", item: { from: "red", event: "merged", to: "merged", by: "dispatcher" } },
+    violator: {
+      name: "переход, которого факты не дают",
+      item: { from: "red", event: "merged", to: "merged", by: "dispatcher" },
+    },
   });
 
   it("событие, которого нет у состояния, выпуск не двигает", () => {
@@ -85,7 +112,13 @@ describe("Каждый переход выпуска пачки — факты �
   });
 
   it("у каждого состояния выпуска есть переход в него и из него", () => {
-    expect(RELEASE_STATES.filter((s) => !RELEASE_TRANSITIONS.some((t) => t.from === s) || !RELEASE_TRANSITIONS.some((t) => t.to === s))).toEqual([]);
+    expect(
+      RELEASE_STATES.filter(
+        (s) =>
+          !RELEASE_TRANSITIONS.some((t) => t.from === s) ||
+          !RELEASE_TRANSITIONS.some((t) => t.to === s),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -124,7 +157,9 @@ describe("Починку красного выпуска выбирает мод
   });
 
   it("открытый PR починки важнее названной виновной: её исполнитель уже чинит", () => {
-    expect(redFix({ fixing: true, guilty: true, bisects: false, bisectable: true })).toBe("wait");
+    expect(
+      redFix({ fixing: true, guilty: true, bisects: false, bisectable: true }),
+    ).toBe("wait");
   });
 
   /**
@@ -133,9 +168,30 @@ describe("Починку красного выпуска выбирает мод
    * диспетчер по строкам ❌ `pr premerge` или владелец, и у очереди тоже.
    */
   it("красный только по pr premerge — бисекта нет: метки виновную не назвали — диспетчер по строкам ❌ или владелец", () => {
-    expect(redFix({ fixing: false, guilty: false, bisects: false, bisectable: false })).toBe("owner");
-    expect(redFix({ fixing: false, guilty: false, bisects: true, bisectable: false })).toBe("owner");
-    expect(redFix({ fixing: false, guilty: true, bisects: false, bisectable: false })).toBe("guilty");
+    expect(
+      redFix({
+        fixing: false,
+        guilty: false,
+        bisects: false,
+        bisectable: false,
+      }),
+    ).toBe("owner");
+    expect(
+      redFix({
+        fixing: false,
+        guilty: false,
+        bisects: true,
+        bisectable: false,
+      }),
+    ).toBe("owner");
+    expect(
+      redFix({
+        fixing: false,
+        guilty: true,
+        bisects: false,
+        bisectable: false,
+      }),
+    ).toBe("guilty");
   });
 });
 
@@ -147,7 +203,13 @@ describe("Починку красного выпуска выбирает мод
  */
 describe("PR в пачку при открытом выпуске — починка или ждёт выпуска", () => {
   /** PR задачи выпуска; выпуск зелёный, починок после открытия не влито. */
-  const PR: IntoReleaseFacts = { ofRelease: true, red: false, premerge: false, running: false, fixMerged: false };
+  const PR: IntoReleaseFacts = {
+    ofRelease: true,
+    red: false,
+    premerge: false,
+    running: false,
+    fixMerged: false,
+  };
 
   it("PR в пачку при открытом выпуске проходит починкой, пока выпуск красный или его прогон идёт заново после влитой починки; остальное ждёт выпуска", () => {
     // красный по чекам или по pr premerge на голове — починка его задачи проходит (#650, #884)
@@ -160,7 +222,12 @@ describe("PR в пачку при открытом выпуске — почин
     expect(fixGoesIn(PR)).toBe(false);
     expect(fixGoesIn({ ...PR, fixMerged: true })).toBe(false);
     // задача не из выпуска ждёт при любом выпуске — её место в следующей пачке
-    for (const f of [{ red: true }, { premerge: true }, { running: true, fixMerged: true }]) expect(fixGoesIn({ ...PR, ...f, ofRelease: false })).toBe(false);
+    for (const f of [
+      { red: true },
+      { premerge: true },
+      { running: true, fixMerged: true },
+    ])
+      expect(fixGoesIn({ ...PR, ...f, ofRelease: false })).toBe(false);
   });
 });
 
@@ -172,9 +239,17 @@ describe("Сценарии выпуска пачки на модели", () => {
   it("Выпуск без PR и без влитых задач отказывает", () => {
     expect(releaseRun(facts({ merged: 0 }))).toBeNull();
     // влитое есть — PR открывается, шаги — открытого
-    expect(releaseRun(facts())).toEqual({ from: "none", to: "open", next: "checks" });
+    expect(releaseRun(facts())).toEqual({
+      from: "none",
+      to: "open",
+      next: "checks",
+    });
     // PR выпуска есть — его состояние, отказа нет: влитое в пачку уже в нём
-    expect(releaseRun(facts({ pr: OPEN, merged: 0 }))).toEqual({ from: "open", to: "open", next: "checks" });
+    expect(releaseRun(facts({ pr: OPEN, merged: 0 }))).toEqual({
+      from: "open",
+      to: "open",
+      next: "checks",
+    });
   });
 
   /**
@@ -183,11 +258,21 @@ describe("Сценарии выпуска пачки на модели", () => {
    * в github-task), повтор без нового влитого тело не правит.
    */
   it("Открытый выпуск пересобирает тело и печатает свои шаги", () => {
-    expect(releaseRun(facts({ pr: OPEN }))).toEqual({ from: "open", to: "open", next: "checks" });
+    expect(releaseRun(facts({ pr: OPEN }))).toEqual({
+      from: "open",
+      to: "open",
+      next: "checks",
+    });
     // открыт только что — те же шаги: проверки, pr premerge, мерж
-    expect(releaseRun(facts())!.next).toBe(releaseRun(facts({ pr: OPEN }))!.next);
+    expect(releaseRun(facts())!.next).toBe(
+      releaseRun(facts({ pr: OPEN }))!.next,
+    );
     // шаги открытого ведут к мержу; красный — переход GitHub, не шаг диспетчера
-    expect(RELEASE_TRANSITIONS.filter((t) => t.from === "open" && t.step).map((t) => t.to)).toEqual(["merged"]);
+    expect(
+      RELEASE_TRANSITIONS.filter((t) => t.from === "open" && t.step).map(
+        (t) => t.to,
+      ),
+    ).toEqual(["merged"]);
   });
 
   /**
@@ -196,12 +281,27 @@ describe("Сценарии выпуска пачки на модели", () => {
    * «без однозначной метки бисект по границам задач называет первую красную» в github-task).
    */
   it("Красный выпуск называет виновную задачу и её починку", () => {
-    expect(releaseRun(facts({ pr: RED }))).toEqual({ from: "red", to: "red", next: "fix" });
+    expect(releaseRun(facts({ pr: RED }))).toEqual({
+      from: "red",
+      to: "red",
+      next: "fix",
+    });
     // batch release бисектит: виновная названа — её починка, нет — диспетчер по логам или владелец
-    expect(redFix({ fixing: false, guilty: true, bisects: true, bisectable: true })).toBe("guilty");
-    expect(redFix({ fixing: false, guilty: false, bisects: true, bisectable: true })).toBe("owner");
+    expect(
+      redFix({ fixing: false, guilty: true, bisects: true, bisectable: true }),
+    ).toBe("guilty");
+    expect(
+      redFix({ fixing: false, guilty: false, bisects: true, bisectable: true }),
+    ).toBe("owner");
     // очередь — только по меткам: не названа — batch release
-    expect(redFix({ fixing: false, guilty: false, bisects: false, bisectable: true })).toBe("bisect");
+    expect(
+      redFix({
+        fixing: false,
+        guilty: false,
+        bisects: false,
+        bisectable: true,
+      }),
+    ).toBe("bisect");
     // починка влита — выпуск снова открыт, его шаги
     expect(releaseRun(facts({ pr: OPEN, merged: 2 }))!.next).toBe("checks");
   });
@@ -212,9 +312,17 @@ describe("Сценарии выпуска пачки на модели", () => {
    * виновной задачи проходит в пачку» в github-task).
    */
   it("Выпуск с зелёным CI и ❌ pr premerge — красный: шаг — починка, а после неё — тот же PR", () => {
-    expect(releaseRun(facts({ pr: PREMERGE_RED }))).toEqual({ from: "red", to: "red", next: "fix" });
+    expect(releaseRun(facts({ pr: PREMERGE_RED }))).toEqual({
+      from: "red",
+      to: "red",
+      next: "fix",
+    });
     // починка влита в пачку — голова выпуска сдвинулась, ❌ был у прежней головы: снова открыт, второго PR нет
-    expect(releaseRun(facts({ pr: OPEN, merged: 2 }))).toEqual({ from: "open", to: "open", next: "checks" });
+    expect(releaseRun(facts({ pr: OPEN, merged: 2 }))).toEqual({
+      from: "open",
+      to: "open",
+      next: "checks",
+    });
   });
 
   /**
@@ -223,29 +331,60 @@ describe("Сценарии выпуска пачки на модели", () => {
    * в github-task).
    */
   it("Влитый выпуск убирает worktree исполнителей и печатает шаги закрытия", () => {
-    expect(releaseRun(facts({ pr: MERGED }))).toEqual({ from: "merged", to: "merged", next: "close" });
+    expect(releaseRun(facts({ pr: MERGED }))).toEqual({
+      from: "merged",
+      to: "merged",
+      next: "close",
+    });
     // задачу выпуска закрыл его мерж, её хвост — у диспетчера: worktree ответившего исполнителя убирается, живого — нет
     const quiet = { lock: null, guest: null, moved: null };
     expect(worktreeRemovable(executorOf(quiet).state, false)).toBe(true);
-    expect(worktreeRemovable(executorOf({ ...quiet, lock: "claude agent agent-a1b2 (pid 4242)" }).state, false)).toBe(false);
+    expect(
+      worktreeRemovable(
+        executorOf({ ...quiet, lock: "claude agent agent-a1b2 (pid 4242)" })
+          .state,
+        false,
+      ),
+    ).toBe(false);
     // открытая задача — живого PR в пачку — держит свой worktree и после выпуска
     expect(worktreeRemovable(executorOf(quiet).state, true)).toBe(false);
   });
 
   it("Строка `Next:` выпуска выводится из таблицы переходов", () => {
     /** Выпуск в каждом состоянии — его факты. */
-    const BY_STATE: Record<ReleaseState, ReleaseFacts> = { none: facts(), open: facts({ pr: OPEN }), red: facts({ pr: RED }), merged: facts({ pr: MERGED }) };
-    for (const [state, f] of Object.entries(BY_STATE) as [ReleaseState, ReleaseFacts][]) {
+    const BY_STATE: Record<ReleaseState, ReleaseFacts> = {
+      none: facts(),
+      open: facts({ pr: OPEN }),
+      red: facts({ pr: RED }),
+      merged: facts({ pr: MERGED }),
+    };
+    for (const [state, f] of Object.entries(BY_STATE) as [
+      ReleaseState,
+      ReleaseFacts,
+    ][]) {
       const run = releaseRun(f)!;
       // batch release делает свой переход (by «batch release»), шаг — первого перехода с шагом из состояния, где он оставил выпуск
-      const own = RELEASE_TRANSITIONS.find((t) => t.from === state && t.by === "batch release")?.to ?? state;
-      const step = RELEASE_TRANSITIONS.find((t) => t.from === own && t.step)?.step;
-      expect({ state, to: run.to, next: run.next }).toEqual({ state, to: own, next: step! });
+      const own =
+        RELEASE_TRANSITIONS.find(
+          (t) => t.from === state && t.by === "batch release",
+        )?.to ?? state;
+      const step = RELEASE_TRANSITIONS.find(
+        (t) => t.from === own && t.step,
+      )?.step;
+      expect({ state, to: run.to, next: run.next }).toEqual({
+        state,
+        to: own,
+        next: step!,
+      });
       expect(releaseStateStep(run.to)).toBe(run.next);
     }
     // «нет» шага не даёт: batch release открывает выпуск сам
     expect(releaseStateStep("none")).toBeNull();
     // каждый шаг выпуска — шаг какого-то перехода, лишних нет
-    expect(RELEASE_STEPS.filter((s) => !RELEASE_TRANSITIONS.some((t) => t.step === s))).toEqual([]);
+    expect(
+      RELEASE_STEPS.filter(
+        (s) => !RELEASE_TRANSITIONS.some((t) => t.step === s),
+      ),
+    ).toEqual([]);
   });
 });

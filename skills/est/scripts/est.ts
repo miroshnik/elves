@@ -14,14 +14,31 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { linkedProjects, LINKED_PROJECTS, mainProject } from "../../github/scripts/board.ts";
+import {
+  linkedProjects,
+  LINKED_PROJECTS,
+  mainProject,
+} from "../../github/scripts/board.ts";
 import { BYPASSES } from "../../github/scripts/bypasses.ts";
-import { readyCommand, SandboxRefusal, sandboxLine, sandboxRefusal } from "../../github/scripts/command.ts";
+import {
+  readyCommand,
+  SandboxRefusal,
+  sandboxLine,
+  sandboxRefusal,
+} from "../../github/scripts/command.ts";
 import locale from "../../github/scripts/locale.ts";
 import type { Names, Plural } from "../../github/scripts/locale.ts";
 
@@ -32,7 +49,8 @@ const HOME = os.homedir();
 // The skill's personal state (repository registry, cache) lives in an agent-neutral directory:
 // $ELVES_CONFIG_DIR, otherwise ~/.config/elves — one expression in all scripts (the Elves config-dir standard):
 // github pins a task to a session in the same directory.
-export const EST_DIR = process.env.ELVES_CONFIG_DIR || path.join(HOME, ".config", "elves");
+export const EST_DIR =
+  process.env.ELVES_CONFIG_DIR || path.join(HOME, ".config", "elves");
 export const REGISTRY_PATH = path.join(EST_DIR, "repos.json");
 const CACHE_DIR = path.join(EST_DIR, "cache");
 // The actual's source: local Claude Code transcripts (~/.claude/projects). Other agents' sessions (#836) and Claude
@@ -67,17 +85,35 @@ const projectNames = (): Names => locale.names(locale.projectLanguage());
 /** Field name in output: as in the project; no field — in the project language. */
 function fieldShown(meta: Meta, key: string): string {
   const n = projectNames();
-  const byKey: Record<string, string> = { [FIELD_FACT]: n.fields.actual, [FIELD_TOK]: n.fields.tokens, [FIELD_STATUS]: "Status" };
+  const byKey: Record<string, string> = {
+    [FIELD_FACT]: n.fields.actual,
+    [FIELD_TOK]: n.fields.tokens,
+    [FIELD_STATUS]: "Status",
+  };
   return meta.fields[key]?.name ?? byKey[key] ?? key;
 }
 
 // Task types = conventional commit types + research (a spike without code). The same words are
 // branch prefixes: <type>/<issue>-<slug> (an area prefix is allowed: <area>/<type>/<issue>-<slug>).
-export const EST_TYPES = ["feat", "fix", "docs", "refactor", "perf", "test", "chore", "ci", "build", "research"] as const;
+export const EST_TYPES = [
+  "feat",
+  "fix",
+  "docs",
+  "refactor",
+  "perf",
+  "test",
+  "chore",
+  "ci",
+  "build",
+  "research",
+] as const;
 // the same copy — TASK_TYPES and TASK_BRANCH_RE in skills/github/scripts/github.ts and skills/task-env/scripts/task-env.ts:
 // no shared module: github and task-env import no other skill (tests/standards/scripts/skill-imports); the standard
 // tests/standards/scripts/task-branch keeps the parsing identical
-const BRANCH_CONV_RE = new RegExp("^(?:[\\p{L}\\p{N}_.-]+/)?(" + EST_TYPES.join("|") + ")/(\\d{1,6})-", "iu");
+const BRANCH_CONV_RE = new RegExp(
+  "^(?:[\\p{L}\\p{N}_.-]+/)?(" + EST_TYPES.join("|") + ")/(\\d{1,6})-",
+  "iu",
+);
 const PR_PAGE = 50;
 const PR_MAX = 500;
 const ISSUES_MAX = 500; // how many closed issues the index of closing commits keeps
@@ -92,7 +128,15 @@ const SESSION_CACHE_V = 26; // transcript cache format version (changed — repa
 const PROJECT_META_TTL = 86400; // a day: reread the cache of project/field ids
 const OPEN_PRS_TTL = 3600; // an hour: the list of open PRs (their branches are someone else's)
 // Long-lived branches: "neutral" — by themselves they don't link a task, but inside an anchor window they count.
-const BASE_BRANCHES = new Set(["main", "master", "develop", "dev", "staging", "production", "release"]);
+const BASE_BRANCHES = new Set([
+  "main",
+  "master",
+  "develop",
+  "dev",
+  "staging",
+  "production",
+  "release",
+]);
 
 // Repository registry — the personal file <state directory>/repos.json (not part of the skill's repo).
 // Format: {"owner/repo": {"paths": ["/abs/path/to/checkout", ...]}}
@@ -113,7 +157,10 @@ export class EstError extends Error {}
 /** The number exists, but not as an issue (usually it's a PR). */
 export class NotAnIssue extends EstError {}
 
-const errIs = (e: unknown, text: string) => String((e as Error).message ?? e).toLowerCase().includes(text.toLowerCase());
+const errIs = (e: unknown, text: string) =>
+  String((e as Error).message ?? e)
+    .toLowerCase()
+    .includes(text.toLowerCase());
 
 function die(msg: string, code = 1): never {
   console.error(`error: ${msg}`);
@@ -150,8 +197,16 @@ export function plural(n: number, one: string, other: string): string {
 
 export function parseSince(s: string): number {
   const m = /^(\d+)([dhwm])$/.exec(s.trim());
-  if (!m) throw new EstError(`invalid period «${s}», expected like 90d / 12w / 6m / 48h`);
-  const secs: Record<string, number> = { h: 3600, d: 86400, w: 7 * 86400, m: 30 * 86400 };
+  if (!m)
+    throw new EstError(
+      `invalid period «${s}», expected like 90d / 12w / 6m / 48h`,
+    );
+  const secs: Record<string, number> = {
+    h: 3600,
+    d: 86400,
+    w: 7 * 86400,
+    m: 30 * 86400,
+  };
   return parseInt(m[1]!, 10) * secs[m[2]!]!;
 }
 
@@ -181,7 +236,13 @@ export function pyDumps(v: unknown): string {
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "null";
   if (typeof v === "string") return JSON.stringify(v);
   if (Array.isArray(v)) return "[" + v.map(pyDumps).join(", ") + "]";
-  return "{" + Object.entries(v as Record<string, unknown>).map(([k, x]) => JSON.stringify(k) + ": " + pyDumps(x)).join(", ") + "}";
+  return (
+    "{" +
+    Object.entries(v as Record<string, unknown>)
+      .map(([k, x]) => JSON.stringify(k) + ": " + pyDumps(x))
+      .join(", ") +
+    "}"
+  );
 }
 
 export function loadJson<T>(file: string, dflt: T): T {
@@ -204,7 +265,8 @@ function mtimeOf(file: string): number {
   return statSync(file).mtimeMs / 1000;
 }
 
-const sameMtime = (a: unknown, b: number) => typeof a === "number" && Math.abs(a - b) < 1e-3;
+const sameMtime = (a: unknown, b: number) =>
+  typeof a === "number" && Math.abs(a - b) < 1e-3;
 
 /** *.jsonl recursively (like glob **\/*.jsonl), sorted. */
 function walkJsonl(dir: string): string[] {
@@ -234,7 +296,8 @@ function walkJsonl(dir: string): string[] {
 
 const uniqSortedNums = (xs: number[]) => [...new Set(xs)].sort((a, b) => a - b);
 const uniqSortedStrs = (xs: string[]) => [...new Set(xs)].sort();
-const pad = (s: string, n: number, right = false) => (right ? s.padStart(n) : s.padEnd(n));
+const pad = (s: string, n: number, right = false) =>
+  right ? s.padStart(n) : s.padEnd(n);
 
 // ----------------------------------------------------------------------------
 // gh
@@ -244,14 +307,17 @@ const pad = (s: string, n: number, right = false) => (right ? s.padStart(n) : s.
 export class NetworkError extends EstError {}
 
 /** A network or GitHub server failure (timeout, dropped connection, 5xx) — not a request error: a retry may succeed. */
-const NETWORK_FAILURE = /dial tcp|i\/o timeout|timed out|TLS handshake|connection reset|connection refused|broken pipe|unexpected EOF|no such host|network is unreachable|stream error|Client\.Timeout|deadline exceeded|HTTP 5\d\d|status code: 5\d\d/i;
+const NETWORK_FAILURE =
+  /dial tcp|i\/o timeout|timed out|TLS handshake|connection reset|connection refused|broken pipe|unexpected EOF|no such host|network is unreachable|stream error|Client\.Timeout|deadline exceeded|HTTP 5\d\d|status code: 5\d\d/i;
 /** The request didn't reach GitHub: the connection wasn't established. */
 const NOT_SENT = /dial tcp|TLS handshake|no such host|network is unreachable/i;
 
 /** Pauses before gh call retries on a network failure, ms: `ELVES_GH_RETRY_MS`, comma-separated, else 2, 5, 15 s. */
 function retryPauses(): number[] {
   const env = process.env.ELVES_GH_RETRY_MS;
-  return env === undefined ? [2000, 5000, 15000] : env.split(",").filter(Boolean).map(Number);
+  return env === undefined
+    ? [2000, 5000, 15000]
+    : env.split(",").filter(Boolean).map(Number);
 }
 
 /**
@@ -262,9 +328,16 @@ function run(cmd: string[], stdin?: string, idempotent = true): string {
   const pauses = cmd[0] === "gh" ? retryPauses() : [];
   const what = `command ${cmd.slice(0, 3).join(" ")}…`;
   for (let attempt = 0; ; attempt++) {
-    const r = spawnSync(cmd[0]!, cmd.slice(1), { input: stdin, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    const r = spawnSync(cmd[0]!, cmd.slice(1), {
+      input: stdin,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+    });
     if (r.error) {
-      if ((r.error as NodeJS.ErrnoException).code === "ENOENT") throw new EstError(`command '${cmd[0]}' not found; the gh CLI must be installed`);
+      if ((r.error as NodeJS.ErrnoException).code === "ENOENT")
+        throw new EstError(
+          `command '${cmd[0]}' not found; the gh CLI must be installed`,
+        );
       throw new EstError(`${what}: ${r.error.message}`);
     }
     if (r.status === 0) return r.stdout;
@@ -273,16 +346,28 @@ function run(cmd: string[], stdin?: string, idempotent = true): string {
     const refusal = cmd[0] === "gh" ? sandboxRefusal(err) : null;
     if (refusal) throw refusal;
     const failed = `${what} exited with code ${r.status}: ${err.slice(0, 500)}`;
-    if (!pauses.length || !NETWORK_FAILURE.test(err)) throw new EstError(failed);
-    if (!idempotent && !NOT_SENT.test(err)) throw new EstError(`${failed} — network failure, but the request may have reached GitHub: no retry, so as not to post it twice; check and retry`);
-    if (attempt >= pauses.length) throw new NetworkError(`${failed} — network failure, retries: ${pauses.length}`);
-    console.error(`network failure, retry in ${pauses[attempt]! / 1000} s: ${what}`);
+    if (!pauses.length || !NETWORK_FAILURE.test(err))
+      throw new EstError(failed);
+    if (!idempotent && !NOT_SENT.test(err))
+      throw new EstError(
+        `${failed} — network failure, but the request may have reached GitHub: no retry, so as not to post it twice; check and retry`,
+      );
+    if (attempt >= pauses.length)
+      throw new NetworkError(
+        `${failed} — network failure, retries: ${pauses.length}`,
+      );
+    console.error(
+      `network failure, retry in ${pauses[attempt]! / 1000} s: ${what}`,
+    );
     Bun.sleepSync(pauses[attempt]!);
   }
 }
 
 function ghGraphql(query: string, variables: Record<string, unknown>): Any {
-  const out = run(["gh", "api", "graphql", "--input", "-"], JSON.stringify({ query, variables }));
+  const out = run(
+    ["gh", "api", "graphql", "--input", "-"],
+    JSON.stringify({ query, variables }),
+  );
   const data = JSON.parse(out);
   if (data.errors && data.errors.length) {
     const msgs = data.errors.map((e: Any) => e.message ?? "").join("; ");
@@ -314,14 +399,16 @@ function loadRegistry(): Registry {
     console.error(`created the registry ${REGISTRY_PATH}`);
   }
   const reg = loadJson<unknown>(REGISTRY_PATH, null);
-  if (!reg || typeof reg !== "object" || Array.isArray(reg)) throw new EstError(`the registry ${REGISTRY_PATH} is corrupted`);
+  if (!reg || typeof reg !== "object" || Array.isArray(reg))
+    throw new EstError(`the registry ${REGISTRY_PATH} is corrupted`);
   return reg as Registry;
 }
 
 // The checkout's GitHub repository by its origin — a copy of originRepo from skills/github/scripts/github.ts and skills/task-env/scripts/task-env.ts:
 // no shared module: github and task-env import no other skill (tests/standards/scripts/skill-imports); the
 // tests/standards/scripts/origin-repo standard keeps the parsing identical
-const ORIGIN_RE = /^(?:[a-z][a-z\d+.-]*:\/\/(?:[^@/\s]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^@/\s:]+@)?(?:ssh\.)?github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
+const ORIGIN_RE =
+  /^(?:[a-z][a-z\d+.-]*:\/\/(?:[^@/\s]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^@/\s:]+@)?(?:ssh\.)?github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
 
 /** `owner/repo` of a GitHub origin URL (host github.com or ssh.github.com, any case, with a port), otherwise null. */
 export function originRepo(url: string): string | null {
@@ -330,18 +417,27 @@ export function originRepo(url: string): string | null {
 }
 
 function detectRepo(): string {
-  const r = spawnSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" });
+  const r = spawnSync("git", ["remote", "get-url", "origin"], {
+    encoding: "utf8",
+  });
   if (r.error) throw new EstError("git not found; pass --repo owner/repo");
-  if (r.status !== 0) throw new EstError("couldn't determine the repository from git remote origin; pass --repo owner/repo");
+  if (r.status !== 0)
+    throw new EstError(
+      "couldn't determine the repository from git remote origin; pass --repo owner/repo",
+    );
   const url = r.stdout.trim();
   const repo = originRepo(url);
-  if (!repo) throw new EstError(`couldn't parse the remote «${url}»; pass --repo owner/repo`);
+  if (!repo)
+    throw new EstError(
+      `couldn't parse the remote «${url}»; pass --repo owner/repo`,
+    );
   return repo;
 }
 
 function resolveRepo(arg?: string): string {
   const repo = arg || detectRepo();
-  if (!/^[\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+$/u.test(repo)) throw new EstError(`invalid --repo format «${repo}», expected owner/repo`);
+  if (!/^[\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+$/u.test(repo))
+    throw new EstError(`invalid --repo format «${repo}», expected owner/repo`);
   return repo;
 }
 
@@ -352,7 +448,8 @@ function repoInfo(full: string): Any {
   if (!repoInfos.has(key)) {
     const info = ghRest(`repos/${full}`);
     repoInfos.set(key, info);
-    if (typeof info?.full_name === "string") repoInfos.set(info.full_name.toLowerCase(), info);
+    if (typeof info?.full_name === "string")
+      repoInfos.set(info.full_name.toLowerCase(), info);
   }
   return repoInfos.get(key);
 }
@@ -457,7 +554,10 @@ interface Meta {
   number: number;
   title: string;
   /** Fields by key (FIELD_*): id, name in the project, options. */
-  fields: Record<string, { id: string; name: string; options: Record<string, string> }>;
+  fields: Record<
+    string,
+    { id: string; name: string; options: Record<string, string> }
+  >;
   fetched_at: number;
 }
 
@@ -546,9 +646,16 @@ function packPr(p: Any): PR {
     changedFiles: p.changedFiles || 0,
     mergeCommit: p.mergeCommit?.oid ?? null,
     closing: (p.closingIssuesReferences?.nodes ?? []).map((n: Any) => n.number),
-    commits: (p.commits?.nodes ?? []).map((c: Any) => ({ oid: c.commit.oid, at: parseTs(c.commit.authoredDate) })),
+    commits: (p.commits?.nodes ?? []).map((c: Any) => ({
+      oid: c.commit.oid,
+      at: parseTs(c.commit.authoredDate),
+    })),
     commits_total: p.commits?.totalCount ?? 0,
-    files: (p.files?.nodes ?? []).map((f: Any) => ({ path: f.path, a: f.additions, d: f.deletions })),
+    files: (p.files?.nodes ?? []).map((f: Any) => ({
+      path: f.path,
+      a: f.additions,
+      d: f.deletions,
+    })),
   };
 }
 
@@ -583,7 +690,11 @@ class Repo implements FactRepo {
     this.paths = cfg.paths ?? [];
     // directories of other registry repositories: guest sessions are looked up there (a task started
     // from another repository's directory)
-    this.otherPaths = uniqSortedStrs(Object.entries(registry).filter(([k]) => k !== full).flatMap(([, c]) => c.paths ?? [])).filter((x) => !this.paths.includes(x));
+    this.otherPaths = uniqSortedStrs(
+      Object.entries(registry)
+        .filter(([k]) => k !== full)
+        .flatMap(([, c]) => c.paths ?? []),
+    ).filter((x) => !this.paths.includes(x));
     this.cacheDir = path.join(CACHE_DIR, full.replace("/", "__"));
   }
 
@@ -597,14 +708,25 @@ class Repo implements FactRepo {
   board(force = false): Meta | null {
     if (this.meta_ !== undefined && !force) return this.meta_;
     const linked = `query($o:String!,$r:String!){ repository(owner:$o,name:$r){ ${LINKED_PROJECTS} } }`;
-    const main = mainProject({ name: this.name, linked: linkedProjects(ghGraphql(linked, { o: this.owner, r: this.name }).repository.projectsV2) });
+    const main = mainProject({
+      name: this.name,
+      linked: linkedProjects(
+        ghGraphql(linked, { o: this.owner, r: this.name }).repository
+          .projectsV2,
+      ),
+    });
     if (!main) {
       this.meta_ = null;
       return null;
     }
     const file = path.join(this.cacheDir, "project.json");
     const cached = force ? null : loadJson<Meta | null>(file, null);
-    if (cached && cached.id === main.id && cached.fields?.[FIELD_FACT]?.name && nowTs() - (cached.fetched_at || 0) < PROJECT_META_TTL) {
+    if (
+      cached &&
+      cached.id === main.id &&
+      cached.fields?.[FIELD_FACT]?.name &&
+      nowTs() - (cached.fetched_at || 0) < PROJECT_META_TTL
+    ) {
       this.meta_ = cached;
       return cached;
     }
@@ -613,7 +735,8 @@ class Repo implements FactRepo {
             ... on ProjectV2Field{ id name dataType }
             ... on ProjectV2SingleSelectField{ id name dataType options{ id name } } } } } } }`;
     const pv: Any = ghGraphql(q, { id: main.id })?.node ?? null;
-    if (!pv) throw new EstError(`project «${main.title}» (${main.url}) not found`);
+    if (!pv)
+      throw new EstError(`project «${main.title}» (${main.url}) not found`);
     const fields: Meta["fields"] = {};
     for (const f of pv.fields.nodes) {
       const key = fieldKey(f.name);
@@ -623,9 +746,20 @@ class Repo implements FactRepo {
         fields[key] = { id: f.id, name: f.name, options };
       }
     }
-    const missing = [FIELD_FACT, FIELD_STATUS].filter((k) => !fields[k]).map((k) => fieldShown({ fields } as Meta, k));
-    if (missing.length) throw new EstError(`project «${main.title}» (${main.url}) has no fields: ${missing.join(", ")}`);
-    const meta: Meta = { id: pv.id, number: pv.number, title: pv.title, fields, fetched_at: nowTs() };
+    const missing = [FIELD_FACT, FIELD_STATUS]
+      .filter((k) => !fields[k])
+      .map((k) => fieldShown({ fields } as Meta, k));
+    if (missing.length)
+      throw new EstError(
+        `project «${main.title}» (${main.url}) has no fields: ${missing.join(", ")}`,
+      );
+    const meta: Meta = {
+      id: pv.id,
+      number: pv.number,
+      title: pv.title,
+      fields,
+      fetched_at: nowTs(),
+    };
     saveJson(file, meta);
     this.meta_ = meta;
     return meta;
@@ -634,13 +768,17 @@ class Repo implements FactRepo {
   /** The board, which must be there: the fields are written only where it is. */
   projectMeta(force = false): Meta {
     const meta = this.board(force);
-    if (!meta) throw new EstError(`repository ${this.full} has no board: no open project linked to it`);
+    if (!meta)
+      throw new EstError(
+        `repository ${this.full} has no board: no open project linked to it`,
+      );
     return meta;
   }
 
   /** Task rows, once per run: with a board — its items, without one — the repository's issues (#847). */
   taskRows(): Row[] {
-    if (this.rows_ === null) this.rows_ = this.board() ? this.projectItems() : this.repoIssues();
+    if (this.rows_ === null)
+      this.rows_ = this.board() ? this.projectItems() : this.repoIssues();
     return this.rows_;
   }
 
@@ -650,7 +788,8 @@ class Repo implements FactRepo {
       this.recorded_ = new Map();
       for (const r of this.taskRows()) {
         const iv = r.fact_marker?.iv;
-        if (iv && typeof iv === "object" && !Array.isArray(iv)) this.recorded_.set(r.number, iv);
+        if (iv && typeof iv === "object" && !Array.isArray(iv))
+          this.recorded_.set(r.number, iv);
       }
     }
     return this.recorded_;
@@ -701,7 +840,8 @@ class Repo implements FactRepo {
     const rows: Row[] = [];
     let cursor: string | null = null;
     for (;;) {
-      const conn: Any = ghGraphql(q, { o: this.owner, r: this.name, c: cursor }).repository.issues;
+      const conn: Any = ghGraphql(q, { o: this.owner, r: this.name, c: cursor })
+        .repository.issues;
       for (const c of conn.nodes) {
         const row = issueRow(c, null);
         const h = row.fact_marker?.h;
@@ -721,22 +861,30 @@ class Repo implements FactRepo {
     const file = path.join(this.cacheDir, "prs.json");
     const cache = loadJson<Any>(file, { prs: {} });
     let prs = new Map<number, PR>();
-    for (const [k, v] of Object.entries(cache.prs ?? {})) prs.set(Number(k), v as PR);
+    for (const [k, v] of Object.entries(cache.prs ?? {}))
+      prs.set(Number(k), v as PR);
     if ([...prs.values()].some((v) => !("baseRefName" in v))) prs = new Map(); // old cache format — reread
     this.defaultBranch = cache.default_branch ?? null;
-    const knownMax = prs.size ? Math.max(...[...prs.values()].map((v) => v.updatedAt || 0)) : 0;
+    const knownMax = prs.size
+      ? Math.max(...[...prs.values()].map((v) => v.updatedAt || 0))
+      : 0;
     const q = `query($o:String!,$r:String!,$c:String){ repository(owner:$o,name:$r){ defaultBranchRef{name} pullRequests(first:${PR_PAGE},after:$c,states:[MERGED],orderBy:{field:UPDATED_AT,direction:DESC}){ pageInfo{hasNextPage endCursor} nodes{ ${PR_FIELDS} } } } }`;
     let cursor: string | null = null;
     let fetched = 0;
     let stop = false;
     while (!stop && fetched < PR_MAX) {
       const data = ghGraphql(q, { o: this.owner, r: this.name, c: cursor });
-      this.defaultBranch = data.repository.defaultBranchRef?.name || this.defaultBranch;
+      this.defaultBranch =
+        data.repository.defaultBranchRef?.name || this.defaultBranch;
       const conn = data.repository.pullRequests;
       for (const p of conn.nodes) {
         const packed = packPr(p);
         fetched++;
-        if (prs.size && (packed.updatedAt || 0) <= knownMax && prs.has(packed.number)) {
+        if (
+          prs.size &&
+          (packed.updatedAt || 0) <= knownMax &&
+          prs.has(packed.number)
+        ) {
           stop = true;
           break;
         }
@@ -771,7 +919,11 @@ class Repo implements FactRepo {
     try {
       data = ghGraphql(q, { o: this.owner, r: this.name, n: number });
     } catch (e) {
-      if (e instanceof EstError && errIs(e, "Could not resolve to a PullRequest")) return null;
+      if (
+        e instanceof EstError &&
+        errIs(e, "Could not resolve to a PullRequest")
+      )
+        return null;
       throw e;
     }
     const p = data.repository.pullRequest;
@@ -800,7 +952,10 @@ class Repo implements FactRepo {
     const data = ghGraphql(q, { o: this.owner, r: this.name });
     const items: OpenPrs["items"] = {};
     for (const p of data.repository.pullRequests.nodes) {
-      items[String(p.number)] = { headRefName: p.headRefName || "", closing: p.closingIssuesReferences.nodes.map((n: Any) => n.number) };
+      items[String(p.number)] = {
+        headRefName: p.headRefName || "",
+        closing: p.closingIssuesReferences.nodes.map((n: Any) => n.number),
+      };
     }
     this.open_ = { at: now, items };
     this.savePrs(cache);
@@ -822,9 +977,13 @@ class Repo implements FactRepo {
     if (this.closers_ !== null) return this.closers_;
     const file = path.join(this.cacheDir, "closers.json");
     const cache = loadJson<Any>(file, { issues: {} });
-    const issues: Record<string, { updatedAt: number; closers: Any[] }> = { ...(cache.issues ?? {}) };
+    const issues: Record<string, { updatedAt: number; closers: Any[] }> = {
+      ...(cache.issues ?? {}),
+    };
     const vals = Object.values(issues);
-    const knownMax = vals.length ? Math.max(...vals.map((v) => v.updatedAt || 0)) : 0;
+    const knownMax = vals.length
+      ? Math.max(...vals.map((v) => v.updatedAt || 0))
+      : 0;
     const q = `query($o:String!,$r:String!,$c:String){ repository(owner:$o,name:$r){
           issues(states:[CLOSED],first:100,after:$c,orderBy:{field:UPDATED_AT,direction:DESC}){
             pageInfo{hasNextPage endCursor} nodes{ number updatedAt
@@ -834,7 +993,8 @@ class Repo implements FactRepo {
     let fetched = 0;
     let stop = false;
     while (!stop && fetched < ISSUES_MAX) {
-      const conn: Any = ghGraphql(q, { o: this.owner, r: this.name, c: cursor }).repository.issues;
+      const conn: Any = ghGraphql(q, { o: this.owner, r: this.name, c: cursor })
+        .repository.issues;
       for (const n of conn.nodes) {
         fetched++;
         const upd = parseTs(n.updatedAt) || 0;
@@ -846,8 +1006,17 @@ class Repo implements FactRepo {
         const closers: Any[] = [];
         for (const t of n.timelineItems.nodes) {
           const c = t?.closer ?? {};
-          if (c.__typename === "Commit") closers.push({ type: "commit", oid: c.oid, at: parseTs(c.authoredDate) });
-          else if (c.__typename === "PullRequest" && (c.repository?.nameWithOwner ?? this.full) === this.full) closers.push({ type: "pr", number: c.number });
+          if (c.__typename === "Commit")
+            closers.push({
+              type: "commit",
+              oid: c.oid,
+              at: parseTs(c.authoredDate),
+            });
+          else if (
+            c.__typename === "PullRequest" &&
+            (c.repository?.nameWithOwner ?? this.full) === this.full
+          )
+            closers.push({ type: "pr", number: c.number });
         }
         issues[key] = { updatedAt: upd, closers };
       }
@@ -883,11 +1052,15 @@ class Repo implements FactRepo {
       data = ghRest(`repos/${this.full}/commits/${oid}`);
     } catch (e) {
       if (!(e instanceof EstError)) throw e;
-      console.error(`warning: diff of commit ${oid.slice(0, 7)} not fetched: ${e.message}`);
+      console.error(
+        `warning: diff of commit ${oid.slice(0, 7)} not fetched: ${e.message}`,
+      );
       return null;
     }
     let n = 0;
-    for (const f of data.files ?? []) if (!DIFF_EXCLUDE.test(f.filename || "")) n += (f.additions || 0) + (f.deletions || 0);
+    for (const f of data.files ?? [])
+      if (!DIFF_EXCLUDE.test(f.filename || ""))
+        n += (f.additions || 0) + (f.deletions || 0);
     cache[oid] = n;
     saveJson(file, cache);
     return n;
@@ -919,9 +1092,14 @@ class Repo implements FactRepo {
 // Markers in comments
 // ----------------------------------------------------------------------------
 
-export function parseMarker(body: string | null | undefined, kind: string): Any | null {
+export function parseMarker(
+  body: string | null | undefined,
+  kind: string,
+): Any | null {
   if (!body) return null;
-  const m = new RegExp("<!--\\s*" + kind + "\\s+(\\{[\\s\\S]*?\\})\\s*-->").exec(body);
+  const m = new RegExp(
+    "<!--\\s*" + kind + "\\s+(\\{[\\s\\S]*?\\})\\s*-->",
+  ).exec(body);
   if (!m) return null;
   try {
     return JSON.parse(m[1]!);
@@ -939,26 +1117,68 @@ const encodePath = (p: string) => p.replace(/[^A-Za-z0-9]/g, "-");
 const HASH_RE = /(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])/g;
 // "#N" — boundaries like \w in Python (letters and digits of any alphabet)
 const ISSUE_REF_RE = /(?<![\p{L}\p{N}_/])#(\d{1,6})(?![\p{L}\p{N}_])/gu;
-const ISSUE_URL_RE = /github\.com\/([\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+)\/issues\/(\d{1,6})(?!\d)/gu; // issue URL with the repo
+const ISSUE_URL_RE =
+  /github\.com\/([\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+)\/issues\/(\d{1,6})(?!\d)/gu; // issue URL with the repo
 // Not human prompts: notifications, service insertions, automatic routines (scheduled-task).
-const SKIP_PROMPT_PREFIXES = ["<task-notification", "<\\task-notification", "<local-command", "<command-", "<system-reminder", "<\\system-reminder", "<bash-", "<scheduled-task", "<\\scheduled-task"];
+const SKIP_PROMPT_PREFIXES = [
+  "<task-notification",
+  "<\\task-notification",
+  "<local-command",
+  "<command-",
+  "<system-reminder",
+  "<\\system-reminder",
+  "<bash-",
+  "<scheduled-task",
+  "<\\scheduled-task",
+];
 
-const refsIn = (txt: string) => uniqSortedNums([...txt.matchAll(ISSUE_REF_RE)].map((m) => parseInt(m[1]!, 10)));
-const urlsIn = (txt: string) => uniqSortedStrs([...txt.matchAll(ISSUE_URL_RE)].map((m) => `${m[1]}#${parseInt(m[2]!, 10)}`));
+const refsIn = (txt: string) =>
+  uniqSortedNums(
+    [...txt.matchAll(ISSUE_REF_RE)].map((m) => parseInt(m[1]!, 10)),
+  );
+const urlsIn = (txt: string) =>
+  uniqSortedStrs(
+    [...txt.matchAll(ISSUE_URL_RE)].map(
+      (m) => `${m[1]}#${parseInt(m[2]!, 10)}`,
+    ),
+  );
 
 // Subagent assignment: a number or link right after the word "task" (`subagentPrompt.task` in any dictionary language:
 // "Task #42") or at the very start is the task; after "epic" (`subagentPrompt.epic`, with any ending) and "PR" it isn't
 const ISSUE_ALT = String.raw`#(\d{1,6})(?![\p{L}\p{N}_])|(?:https?:\/\/)?github\.com\/([\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+)\/issues\/(\d{1,6})(?!\d)`;
-const TASK_WORDS = locale.every((n) => n.subagentPrompt.task).map(locale.escapeRe).join("|");
-const EPIC_WORDS = locale.every((n) => n.subagentPrompt.epic).map((w) => `${locale.escapeRe(w)}\\p{L}*`).join("|");
-const TASK_WORD_RE = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:${TASK_WORDS})\s+(?:${ISSUE_ALT})`, "iu");
+const TASK_WORDS = locale
+  .every((n) => n.subagentPrompt.task)
+  .map(locale.escapeRe)
+  .join("|");
+const EPIC_WORDS = locale
+  .every((n) => n.subagentPrompt.epic)
+  .map((w) => `${locale.escapeRe(w)}\\p{L}*`)
+  .join("|");
+const TASK_WORD_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_])(?:${TASK_WORDS})\s+(?:${ISSUE_ALT})`,
+  "iu",
+);
 const TASK_LEAD_RE = new RegExp(String.raw`^\s*(?:${ISSUE_ALT})`, "u");
-const NOT_TASK_RE = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:${EPIC_WORDS}|PR)\s*[:—-]?\s*(?:${ISSUE_ALT})`, "giu");
+const NOT_TASK_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_])(?:${EPIC_WORDS}|PR)\s*[:—-]?\s*(?:${ISSUE_ALT})`,
+  "giu",
+);
 // The repository after the task in a dispatcher executor's assignment — "Task #42 in o/r: …", "Task #42 «title» in o/r
 // (epic #40): …" (`queue` of the github skill): the word before it is the one `queue.prompt` has in every dictionary
 // language; the repository is followed by the epic or the colon. Each repository has its own numbers (#824).
-const REPO_WORDS = locale.every((n) => /#\{number\}\s+(\p{L}+)\s+\{repo\}/u.exec(n.queue.prompt)?.[1] ?? "").filter(Boolean).map(locale.escapeRe).join("|");
-const TASK_REPO_RE = REPO_WORDS ? new RegExp(String.raw`^(?:\s+«[^\n]*?»)?\s+(?:${REPO_WORDS})\s+([\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+)(?=\s*[(:])`, "iu") : null;
+const REPO_WORDS = locale
+  .every(
+    (n) => /#\{number\}\s+(\p{L}+)\s+\{repo\}/u.exec(n.queue.prompt)?.[1] ?? "",
+  )
+  .filter(Boolean)
+  .map(locale.escapeRe)
+  .join("|");
+const TASK_REPO_RE = REPO_WORDS
+  ? new RegExp(
+      String.raw`^(?:\s+«[^\n]*?»)?\s+(?:${REPO_WORDS})\s+([\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+)(?=\s*[(:])`,
+      "iu",
+    )
+  : null;
 
 /**
  * The task from a subagent assignment: "Task #42 (epic #40). …" — 42, "#42 (epic #40): …" — 42, an issue link or the
@@ -978,7 +1198,12 @@ function taskHintIn(txt: string): string {
   const rest = txt.replace(NOT_TASK_RE, " ");
   const nums = refsIn(rest);
   const urls = urlsIn(rest);
-  if (urls.length === 1 && (!nums.length || (nums.length === 1 && nums[0] === parseInt(urls[0]!.split("#")[1]!, 10)))) return urls[0]!;
+  if (
+    urls.length === 1 &&
+    (!nums.length ||
+      (nums.length === 1 && nums[0] === parseInt(urls[0]!.split("#")[1]!, 10)))
+  )
+    return urls[0]!;
   if (nums.length === 1 && !urls.length) return String(nums[0]);
   return "";
 }
@@ -991,7 +1216,8 @@ function textOfContent(c: unknown): string {
       if (b && typeof b === "object") {
         const o = b as Any;
         if (o.type === "text") parts.push(o.text || "");
-        else if (typeof o.content === "string" || Array.isArray(o.content)) parts.push(textOfContent(o.content));
+        else if (typeof o.content === "string" || Array.isArray(o.content))
+          parts.push(textOfContent(o.content));
       } else if (typeof b === "string") parts.push(b);
     }
     return parts.join("\n");
@@ -1011,9 +1237,19 @@ function promptText(c: unknown): string {
 function isHumanPrompt(r: Any): boolean {
   if (r.type !== "user" || r.isSidechain || r.isMeta) return false;
   const origin = r.origin;
-  if (origin && typeof origin === "object" && origin.kind && origin.kind !== "human") return false;
+  if (
+    origin &&
+    typeof origin === "object" &&
+    origin.kind &&
+    origin.kind !== "human"
+  )
+    return false;
   const c = r.message?.content;
-  if (Array.isArray(c) && c.some((b: Any) => b && typeof b === "object" && b.type === "tool_result")) return false;
+  if (
+    Array.isArray(c) &&
+    c.some((b: Any) => b && typeof b === "object" && b.type === "tool_result")
+  )
+    return false;
   const txt = promptText(c).replace(/^\s+/, "");
   if (!txt) return false;
   return !SKIP_PROMPT_PREFIXES.some((p) => txt.startsWith(p));
@@ -1047,7 +1283,30 @@ interface Acc {
 /** A commit hash from a tool's output: [ts, hash, scope?] — scope as on a record (Session.ev), absent — the session's. */
 type Hash = [number, string, number?];
 
-const newAcc = (): Acc => ({ cwd: null, cwds: [], n_human: 0, ev: [], prlinks: [], commits: [], listed: [], first_refs: null, first_urls: [], usage: [], kinds: [], mids: new Map(), title: "", titles: [], topCwds: new Set(), checkouts: new Map(), switched: new Map(), written: [], wtDirs: [], wtBranches: [], calls: [], perm: null });
+const newAcc = (): Acc => ({
+  cwd: null,
+  cwds: [],
+  n_human: 0,
+  ev: [],
+  prlinks: [],
+  commits: [],
+  listed: [],
+  first_refs: null,
+  first_urls: [],
+  usage: [],
+  kinds: [],
+  mids: new Map(),
+  title: "",
+  titles: [],
+  topCwds: new Set(),
+  checkouts: new Map(),
+  switched: new Map(),
+  written: [],
+  wtDirs: [],
+  wtBranches: [],
+  calls: [],
+  perm: null,
+});
 
 interface Checkout {
   root: string;
@@ -1076,7 +1335,10 @@ function gitCheckout(dir: string): Checkout | null {
     if (gitDir !== null) {
       try {
         const head = readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
-        return { root: d, branch: /^ref:\s*refs\/heads\/(.+)$/.exec(head)?.[1] ?? "HEAD" };
+        return {
+          root: d,
+          branch: /^ref:\s*refs\/heads\/(.+)$/.exec(head)?.[1] ?? "HEAD",
+        };
       } catch {
         return null;
       }
@@ -1086,7 +1348,8 @@ function gitCheckout(dir: string): Checkout | null {
 }
 
 /** A subagent's record in its own worktree: its directory isn't one of the session's. */
-const inOwnWorktree = (r: Any, acc: Acc, subagent: boolean) => subagent && !!r.cwd && !acc.topCwds.has(r.cwd);
+const inOwnWorktree = (r: Any, acc: Acc, subagent: boolean) =>
+  subagent && !!r.cwd && !acc.topCwds.has(r.cwd);
 
 /**
  * A record's branch. A subagent working in its own worktree — the branch of that worktree: Claude Code writes into a
@@ -1125,10 +1388,17 @@ function finishWorktrees(acc: Acc): void {
     const c = gitCheckout(d);
     if (c) roots.add(c.root);
   }
-  const branchesOf = (d: string, c: Checkout | null) => [...(c ? [c.branch] : []), ...(acc.switched.get(d) ?? [])].filter((b) => b && b !== "HEAD");
+  const branchesOf = (d: string, c: Checkout | null) =>
+    [...(c ? [c.branch] : []), ...(acc.switched.get(d) ?? [])].filter(
+      (b) => b && b !== "HEAD",
+    );
   const foreign = new Set<string>();
-  for (const [d, c] of acc.checkouts) if (!(c && roots.has(c.root))) for (const b of branchesOf(d, c)) foreign.add(b);
-  if (foreign.size) for (const i of acc.written) if (foreign.has(acc.ev[i]![1])) acc.ev[i]![1] = "";
+  for (const [d, c] of acc.checkouts)
+    if (!(c && roots.has(c.root)))
+      for (const b of branchesOf(d, c)) foreign.add(b);
+  if (foreign.size)
+    for (const i of acc.written)
+      if (foreign.has(acc.ev[i]![1])) acc.ev[i]![1] = "";
   const keys: string[] = [];
   const scopes = acc.wtDirs.map((d) => {
     const c = acc.checkouts.get(d) ?? null;
@@ -1203,7 +1473,8 @@ const GH_WATCH_RE = /\bgh\s+pr\s+checks\b[^;&|\n]*--watch\b/;
 // `bun --filter web test`; no npm, pnpm or Yarn, epic #906), the tools themselves (`bun test` — the package script
 // form above; no Vitest or Jest), a command under slot (its script with a quoted command, slot.sh sourced) — reading
 // slot's files isn't a check
-const CHECKS_RE = /(?:^|[\s;&|(])(?:bun(?:\s+--?[\w-]+(?:[= ][^\s;&|-][^\s;&|]*)?){0,3}\s+(?:run\s+)?(?:typecheck|lint|test(?::[\w.-]+)?|e2e(?::[\w.-]+)?)(?![\w:-])|(?:bunx\s+)?(?:tsc|eslint)(?![\w.-])|playwright\s+test\b|(?:\.|source)\s+\S*\/slot\.sh\b|slot\s+['"])|\/slot\.ts['"]?\s+['"]/;
+const CHECKS_RE =
+  /(?:^|[\s;&|(])(?:bun(?:\s+--?[\w-]+(?:[= ][^\s;&|-][^\s;&|]*)?){0,3}\s+(?:run\s+)?(?:typecheck|lint|test(?::[\w.-]+)?|e2e(?::[\w.-]+)?)(?![\w:-])|(?:bunx\s+)?(?:tsc|eslint)(?![\w.-])|playwright\s+test\b|(?:\.|source)\s+\S*\/slot\.sh\b|slot\s+['"])|\/slot\.ts['"]?\s+['"]/;
 
 /** The command without heredoc bodies: a file written by `cat <<EOF` or a `python3 - <<EOF` script isn't run by the shell. */
 function withoutHeredocs(cmd: string): string {
@@ -1249,20 +1520,37 @@ const RUNNER = String.raw`(?:(?:bun|bunx|node|tsx|bash|sh|zsh)(?:\s+-{1,2}[\w-]+
  * What a tool call is: the first row that matches wins, none — work. A row matches by the tool's name (`tool`) or by
  * one of the simple commands of the call's shell command (`cmd`, commandSegments). A new flow command — a row here.
  */
-const CALL_RULES: ({ tool: RegExp; kind: CallKind } | { cmd: RegExp; kind: CallKind })[] = [
-  { tool: /^(?:ToolSearch|TodoWrite|Task\w*|Agent|Skill|SendMessage|SubagentHandback|Monitor|ScheduleWakeup|BashOutput|KillShell|AskUserQuestion|EnterPlanMode|ExitPlanMode|EnterWorktree|ExitWorktree|ListSkills|SearchSkills|ListPlugins|SearchPlugins|update_plan)$/, kind: "harness" },
+const CALL_RULES: (
+  { tool: RegExp; kind: CallKind } | { cmd: RegExp; kind: CallKind }
+)[] = [
+  {
+    tool: /^(?:ToolSearch|TodoWrite|Task\w*|Agent|Skill|SendMessage|SubagentHandback|Monitor|ScheduleWakeup|BashOutput|KillShell|AskUserQuestion|EnterPlanMode|ExitPlanMode|EnterWorktree|ExitWorktree|ListSkills|SearchSkills|ListPlugins|SearchPlugins|update_plan)$/,
+    kind: "harness",
+  },
   { tool: /^mcp__ccd_/, kind: "harness" }, // the desktop app: the session's name and archive, the plan, the PR monitor
   { cmd: CHECKS_RE, kind: "checks" }, // before the flow's scripts: a check under slot is a check
-  { cmd: new RegExp(String.raw`^${RUNNER}skills\/(?:${FLOW_SKILLS.join("|")})\/scripts\/`), kind: "flow" }, // wait-ci too
+  {
+    cmd: new RegExp(
+      String.raw`^${RUNNER}skills\/(?:${FLOW_SKILLS.join("|")})\/scripts\/`,
+    ),
+    kind: "flow",
+  }, // wait-ci too
   { cmd: new RegExp(String.raw`^${RUNNER}bin\/elves\.ts\b`), kind: "flow" }, // the installer from a clone
-  { cmd: /^(?:bunx\s+(?:-\S+\s+)*@miroshnik\/elves|elves)(?:@\S*)?(?:\s|$)/, kind: "flow" }, // check, update
+  {
+    cmd: /^(?:bunx\s+(?:-\S+\s+)*@miroshnik\/elves|elves)(?:@\S*)?(?:\s|$)/,
+    kind: "flow",
+  }, // check, update
   { cmd: /^gh(?:\s|$)/, kind: "flow" },
-  { cmd: /^git(?:\s+-[Cc]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+(?:grep|blame)\b/, kind: "work" }, // searching the code
+  {
+    cmd: /^git(?:\s+-[Cc]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+(?:grep|blame)\b/,
+    kind: "work",
+  }, // searching the code
   { cmd: /^git(?:\s|$)/, kind: "flow" },
 ];
 
 // words before a command that don't change what it runs: `VAR=…`, shell keywords, `time`, `timeout 60`, `env`, `nohup`
-const LEAD_RE = /^(?:[A-Za-z_]\w*=(?:'[^']*'|"(?:[^"\\]|\\.)*"|\S*)|(?:if|then|else|elif|do|while|until|!|\{|time|env|command|exec|nohup)(?=\s|$)|timeout\s+(?:-\S+\s+)*\S+)\s*/;
+const LEAD_RE =
+  /^(?:[A-Za-z_]\w*=(?:'[^']*'|"(?:[^"\\]|\\.)*"|\S*)|(?:if|then|else|elif|do|while|until|!|\{|time|env|command|exec|nohup)(?=\s|$)|timeout\s+(?:-\S+\s+)*\S+)\s*/;
 
 /**
  * A shell command's simple commands: split by `&&`, `||`, `;`, `|`, `&`, a newline, a parenthesis, `$(` and a backtick
@@ -1294,7 +1582,8 @@ export function commandSegments(command: string): string[] {
   return segs
     .map((s) => {
       let x = s.trim();
-      for (let m = LEAD_RE.exec(x); m?.[0]; m = LEAD_RE.exec(x)) x = x.slice(m[0].length);
+      for (let m = LEAD_RE.exec(x); m?.[0]; m = LEAD_RE.exec(x))
+        x = x.slice(m[0].length);
       return x;
     })
     .filter(Boolean);
@@ -1302,8 +1591,11 @@ export function commandSegments(command: string): string[] {
 
 /** The kind of a tool call by its tool's name and its shell command, if it has one (CALL_RULES). */
 export function callKind(tool: string, command?: unknown): CallKind {
-  const segs = typeof command === "string" && command ? commandSegments(command) : [];
-  for (const r of CALL_RULES) if ("tool" in r ? r.tool.test(tool) : segs.some((s) => r.cmd.test(s))) return r.kind;
+  const segs =
+    typeof command === "string" && command ? commandSegments(command) : [];
+  for (const r of CALL_RULES)
+    if ("tool" in r ? r.tool.test(tool) : segs.some((s) => r.cmd.test(s)))
+      return r.kind;
   return "work";
 }
 
@@ -1320,12 +1612,18 @@ export function turnKinds(mask: number | undefined): CallKind[] {
 }
 
 /** Turns by kind, zero. */
-const noKinds = (): Record<CallKind, number> => ({ work: 0, flow: 0, harness: 0, checks: 0 });
+const noKinds = (): Record<CallKind, number> => ({
+  work: 0,
+  flow: 0,
+  harness: 0,
+  checks: 0,
+});
 
 /** Seconds a command waited in the machine queue: the `slot: waited 1 min 5 s` lines of its output, summed. */
 export function slotWaitIn(txt: string): number {
   let s = 0;
-  for (const m of txt.matchAll(/slot: waited (?:(\d+) min )?(\d+) s/g)) s += Number(m[1] ?? 0) * 60 + Number(m[2]);
+  for (const m of txt.matchAll(/slot: waited (?:(\d+) min )?(\d+) s/g))
+    s += Number(m[1] ?? 0) * 60 + Number(m[2]);
   return s;
 }
 
@@ -1333,13 +1631,16 @@ export function slotWaitIn(txt: string): number {
 function outputSlotWait(file: string | null): number {
   if (!file) return 0;
   try {
-    return statSync(file).size < 5e6 ? slotWaitIn(readFileSync(file, "utf8")) : 0;
+    return statSync(file).size < 5e6
+      ? slotWaitIn(readFileSync(file, "utf8"))
+      : 0;
   } catch {
     return 0;
   }
 }
 
-const tagIn = (txt: string, tag: string) => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(txt)?.[1]?.trim() || null;
+const tagIn = (txt: string, tag: string) =>
+  new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(txt)?.[1]?.trim() || null;
 
 /**
  * The user's own permission decision in the dialog (not by the settings' rules or the classifier): the call waited for
@@ -1347,7 +1648,9 @@ const tagIn = (txt: string, tag: string) => new RegExp(`<${tag}>([^<]*)</${tag}>
  */
 const askedUser = (r: Any) => {
   const s = r.permissionDecision?.source;
-  return typeof s === "string" && s.startsWith("user") && s !== "user_permanent";
+  return (
+    typeof s === "string" && s.startsWith("user") && s !== "user_permanent"
+  );
 };
 
 /** Tools whose call is a question to the user: the result is their answer. */
@@ -1362,9 +1665,15 @@ const ASK_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
  * answer) and the text of a continuation.
  */
 function isInput(r: Any, subagent: boolean, first: boolean): boolean {
-  const kind = r.origin && typeof r.origin === "object" ? r.origin.kind : undefined;
+  const kind =
+    r.origin && typeof r.origin === "object" ? r.origin.kind : undefined;
   const txt = promptText(r.message?.content).trimStart();
-  if (kind === "task-notification" || txt.startsWith("<task-notification") || txt.startsWith("<\\task-notification")) return false;
+  if (
+    kind === "task-notification" ||
+    txt.startsWith("<task-notification") ||
+    txt.startsWith("<\\task-notification")
+  )
+    return false;
   if (kind === "peer" && r.origin.handback) return false;
   if (txt.startsWith("[Request interrupted by user")) return false;
   if (!subagent) return true;
@@ -1376,13 +1685,86 @@ function isInput(r: Any, subagent: boolean, first: boolean): boolean {
 // branches, log, fetch, PRs and issues via the API). The canon says to look at neighbors before work and after a
 // merge, and a fresh hash of someone else's PR in such output close in time to its commit is a false anchor (#134).
 // `gh pr view` isn't a listing: SKILL.md advises printing your PR's commits with it before `est fact`, it's an anchor.
-const LIST_GIT = new Set(["worktree", "branch", "log", "show", "status", "fetch", "switch", "checkout", "rev-parse", "rev-list", "reflog", "for-each-ref", "show-ref", "cherry", "describe", "diff", "ls-remote", "remote", "name-rev", "merge-base", "shortlog", "blame", "ls-files", "ls-tree", "cat-file"]);
-const LIST_GH = new Set(["issue", "run", "project", "label", "search", "pr list", "pr checks", "pr status", "pr diff", "repo view", "api"]);
+const LIST_GIT = new Set([
+  "worktree",
+  "branch",
+  "log",
+  "show",
+  "status",
+  "fetch",
+  "switch",
+  "checkout",
+  "rev-parse",
+  "rev-list",
+  "reflog",
+  "for-each-ref",
+  "show-ref",
+  "cherry",
+  "describe",
+  "diff",
+  "ls-remote",
+  "remote",
+  "name-rev",
+  "merge-base",
+  "shortlog",
+  "blame",
+  "ls-files",
+  "ls-tree",
+  "cat-file",
+]);
+const LIST_GH = new Set([
+  "issue",
+  "run",
+  "project",
+  "label",
+  "search",
+  "pr list",
+  "pr checks",
+  "pr status",
+  "pr diff",
+  "repo view",
+  "api",
+]);
 // a shell around a listing: makes no commits; everything else (a script, bun, make…) may commit — not a listing
-const LIST_SHELL = new Set(["cd", "pwd", "echo", "printf", "true", "set", "export", "read", "head", "tail", "grep", "rg", "sed", "awk", "cut", "tr", "sort", "uniq", "wc", "cat", "ls", "column", "jq", "date"]);
+const LIST_SHELL = new Set([
+  "cd",
+  "pwd",
+  "echo",
+  "printf",
+  "true",
+  "set",
+  "export",
+  "read",
+  "head",
+  "tail",
+  "grep",
+  "rg",
+  "sed",
+  "awk",
+  "cut",
+  "tr",
+  "sort",
+  "uniq",
+  "wc",
+  "cat",
+  "ls",
+  "column",
+  "jq",
+  "date",
+]);
 // shell keywords (#142): before a command they're stripped, and the command itself is checked (an `if`/`while`
 // condition too); a `for … in …` and `case … in` header isn't a command; closing ones are skipped
-const SHELL_PREFIX = new Set(["do", "then", "else", "elif", "if", "while", "until", "!", "{"]);
+const SHELL_PREFIX = new Set([
+  "do",
+  "then",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{",
+]);
 const SHELL_SKIP = new Set(["for", "case", "done", "fi", "esac", "}"]);
 
 /**
@@ -1392,22 +1774,35 @@ const SHELL_SKIP = new Set(["for", "case", "done", "fi", "esac", "}"]);
 function gitListingOnly(cmd: string): boolean {
   if (/\bmutation\b/.test(cmd)) return false; // a GraphQL mutation may create a commit (createCommitOnBranch)
   let quotedSub = false;
-  const bare = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (q) => ((quotedSub ||= q[0] === '"' && /\$\(|`/.test(q)), "''"));
+  const bare = cmd.replace(
+    /"(?:[^"\\]|\\.)*"|'[^']*'/g,
+    (q) => ((quotedSub ||= q[0] === '"' && /\$\(|`/.test(q)), "''"),
+  );
   if (quotedSub) return false; // "$(…)" — a command inside quotes is invisible to the parsing
   let list = false;
-  const segs = bare.replace(/\d*[<>]+&?\s*[^\s;&|()]*/g, " ").replace(/\$\(|`/g, ";").split(/&&|\|\||[;|&\n()]/);
+  const segs = bare
+    .replace(/\d*[<>]+&?\s*[^\s;&|()]*/g, " ")
+    .replace(/\$\(|`/g, ";")
+    .split(/&&|\|\||[;|&\n()]/);
   for (const seg of segs) {
     const w = seg.trim().split(/\s+/).filter(Boolean);
-    while (w.length && (SHELL_PREFIX.has(w[0]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]!))) w.shift(); // VAR=… before the command
+    while (
+      w.length &&
+      (SHELL_PREFIX.has(w[0]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]!))
+    )
+      w.shift(); // VAR=… before the command
     if (!w.length || SHELL_SKIP.has(w[0]!)) continue;
     if (w[0] === "git") {
       let i = 1;
-      while (i < w.length && w[i]!.startsWith("-")) i += w[i] === "-C" || w[i] === "-c" ? 2 : 1;
+      while (i < w.length && w[i]!.startsWith("-"))
+        i += w[i] === "-C" || w[i] === "-c" ? 2 : 1;
       if (!LIST_GIT.has(w[i] ?? "")) return false;
       list = true;
     } else if (w[0] === "gh") {
-      if (!LIST_GH.has(w[1] ?? "") && !LIST_GH.has(`${w[1]} ${w[2]}`)) return false;
-      if (w[1] === "api" && w.some((x) => /^(-X|--method)/.test(x))) return false; // PUT contents — a commit
+      if (!LIST_GH.has(w[1] ?? "") && !LIST_GH.has(`${w[1]} ${w[2]}`))
+        return false;
+      if (w[1] === "api" && w.some((x) => /^(-X|--method)/.test(x)))
+        return false; // PUT contents — a commit
       list = true;
     } else if (!LIST_SHELL.has(w[0]!)) return false;
   }
@@ -1423,8 +1818,10 @@ function gitListingOnly(cmd: string): boolean {
 function finishCommits(acc: Acc): void {
   const key = (c: Hash) => `${c[2] ?? 0}:${c[1].slice(0, 7)}`;
   const own = new Map<string, string[]>();
-  for (const c of acc.commits) own.set(key(c), [...(own.get(key(c)) ?? []), c[1]]);
-  for (const c of acc.listed) if (hashMatches(c[1], own.get(key(c)) ?? [])) acc.commits.push(c);
+  for (const c of acc.commits)
+    own.set(key(c), [...(own.get(key(c)) ?? []), c[1]]);
+  for (const c of acc.listed)
+    if (hashMatches(c[1], own.get(key(c)) ?? [])) acc.commits.push(c);
   acc.commits.sort(byTs);
 }
 
@@ -1449,17 +1846,30 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
   let lastTs: number | null = null;
   // tool calls: id → start, the wait kind (waitKind), the tool, whether it went to the background; a background
   // command's task id → its call id (the notification may name only the task)
-  const calls = new Map<string, { at: number; kind: number; name: string; bg: boolean }>();
+  const calls = new Map<
+    string,
+    { at: number; kind: number; name: string; bg: boolean }
+  >();
   const bgTask = new Map<string, string>();
   let firstUser = true; // a subagent's first user record is the assignment
   /** A background command's notification ends its call: the wait call — from the launch to it. */
   const notified = (txt: string, at: number) => {
     for (const part of txt.split("<task-notification>").slice(1)) {
-      const id = tagIn(part, "tool-use-id") ?? bgTask.get(tagIn(part, "task-id") ?? "") ?? null;
+      const id =
+        tagIn(part, "tool-use-id") ??
+        bgTask.get(tagIn(part, "task-id") ?? "") ??
+        null;
       const call = id ? calls.get(id) : undefined;
       if (!call) continue;
       calls.delete(id!);
-      if (call.kind) acc.calls.push([call.at, at, call.kind, agent, outputSlotWait(tagIn(part, "output-file"))]);
+      if (call.kind)
+        acc.calls.push([
+          call.at,
+          at,
+          call.kind,
+          agent,
+          outputSlotWait(tagIn(part, "output-file")),
+        ]);
     }
   };
   for (const r of jsonlRecords(file)) {
@@ -1473,7 +1883,11 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
       // rename (the first one — from the session start); Claude Code writes it without a time
       // Claude Code repeats the record during the session — only a change of name opens a period
       const title = String(r.customTitle || "");
-      const prev = pending.length ? pending[pending.length - 1] : acc.titles.length ? acc.titles[acc.titles.length - 1]![1] : null;
+      const prev = pending.length
+        ? pending[pending.length - 1]
+        : acc.titles.length
+          ? acc.titles[acc.titles.length - 1]![1]
+          : null;
       acc.title = title;
       if (title === prev) continue;
       if (ts !== null) acc.titles.push([ts, title]);
@@ -1488,13 +1902,26 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
     if (t === "pr-link") {
       const pr = r.prNumber;
       // a PR number without a repository is ambiguous: each repository has its own numbers
-      const prRepo = String(r.prRepository || /github\.com\/([^/\s]+\/[^/\s]+)\/pull\//.exec(String(r.prUrl ?? ""))?.[1] || "");
-      if (ts && Number.isInteger(pr)) acc.prlinks.push(prRepo ? [ts, pr, prRepo] : [ts, pr]);
+      const prRepo = String(
+        r.prRepository ||
+          /github\.com\/([^/\s]+\/[^/\s]+)\/pull\//.exec(
+            String(r.prUrl ?? ""),
+          )?.[1] ||
+          "",
+      );
+      if (ts && Number.isInteger(pr))
+        acc.prlinks.push(prRepo ? [ts, pr, prRepo] : [ts, pr]);
       continue;
     }
     // a background command's notification enters the session's queue when the command ends — the end of its call; the
     // session may take it later or absorb it mid-turn without a record of its own
-    if (t === "queue-operation" && r.operation === "enqueue" && ts !== null && typeof r.content === "string") notified(r.content, ts);
+    if (
+      t === "queue-operation" &&
+      r.operation === "enqueue" &&
+      ts !== null &&
+      typeof r.content === "string"
+    )
+      notified(r.content, ts);
     if (t !== "user" && t !== "assistant") continue;
     if (ts === null) continue;
     const human = !subagent && isHumanPrompt(r);
@@ -1506,10 +1933,20 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
     // answered (AskUserQuestion)
     let input = human ? INPUT_HUMAN : 0;
     if (t === "user") {
-      const results = Array.isArray(content) ? content.filter((b: Any) => b && typeof b === "object" && b.type === "tool_result") : [];
+      const results = Array.isArray(content)
+        ? content.filter(
+            (b: Any) => b && typeof b === "object" && b.type === "tool_result",
+          )
+        : [];
       if (results.length) {
         acc.perm = !!acc.perm || !!r.permissionDecision;
-        if (askedUser(r) || results.some((b: Any) => ASK_TOOLS.has(calls.get(b.tool_use_id)?.name ?? ""))) input = INPUT_OTHER;
+        if (
+          askedUser(r) ||
+          results.some((b: Any) =>
+            ASK_TOOLS.has(calls.get(b.tool_use_id)?.name ?? ""),
+          )
+        )
+          input = INPUT_OTHER;
       } else {
         if (!human && isInput(r, subagent, firstUser)) input = INPUT_OTHER;
         notified(textOfContent(content), ts);
@@ -1536,7 +1973,13 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
       if (seen !== undefined && u && typeof u === "object") {
         const row = acc.usage[seen]!;
         row[2] = Math.max(row[2], Math.trunc(u.output_tokens || 0));
-      } else if (u && typeof u === "object" && mid && model && model !== "<synthetic>") {
+      } else if (
+        u &&
+        typeof u === "object" &&
+        mid &&
+        model &&
+        model !== "<synthetic>"
+      ) {
         acc.mids.set(mid, acc.usage.length);
         const cc = u.cache_creation ?? {};
         const cw = Math.trunc(u.cache_creation_input_tokens || 0);
@@ -1544,15 +1987,31 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
         let cw5 = Math.trunc(cc.ephemeral_5m_input_tokens || 0);
         if (cw1 + cw5 === 0) cw5 = cw;
         uidx = acc.usage.length;
-        acc.usage.push([mid.slice(-12), Math.trunc(u.input_tokens || 0), Math.trunc(u.output_tokens || 0), cw5, cw1, Math.trunc(u.cache_read_input_tokens || 0)]);
+        acc.usage.push([
+          mid.slice(-12),
+          Math.trunc(u.input_tokens || 0),
+          Math.trunc(u.output_tokens || 0),
+          cw5,
+          cw1,
+          Math.trunc(u.cache_read_input_tokens || 0),
+        ]);
         acc.kinds.push(0);
       }
     }
-    const kindRow = t === "assistant" && msg.id ? acc.mids.get(msg.id) : undefined; // the response's usage row: its calls' kinds
+    const kindRow =
+      t === "assistant" && msg.id ? acc.mids.get(msg.id) : undefined; // the response's usage row: its calls' kinds
     const ownWt = inOwnWorktree(r, acc, subagent);
     const scope = ownWt ? wtScope(acc, r.cwd) : 0;
     if (!ownWt) acc.written.push(acc.ev.length);
-    acc.ev.push([ts, recordBranch(r, acc, subagent), input, hint, uidx, agent, ...(scope ? [scope] : [])]);
+    acc.ev.push([
+      ts,
+      recordBranch(r, acc, subagent),
+      input,
+      hint,
+      uidx,
+      agent,
+      ...(scope ? [scope] : []),
+    ]);
     if (human && acc.first_refs === null) {
       const txt = promptText(content);
       acc.first_refs = refsIn(txt);
@@ -1562,11 +2021,25 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
     for (const b of content) {
       if (!b || typeof b !== "object") continue;
       if (t === "assistant" && b.type === "tool_use") {
-        const cmd = b.input && typeof b.input === "object" ? b.input.command : null;
-        if (typeof cmd === "string" && cmd.includes("git commit")) commitToolIds.add(b.id);
-        if (typeof cmd === "string" && gitListingOnly(cmd)) listingToolIds.add(b.id);
-        if (b.id) calls.set(b.id, { at: ts, kind: typeof cmd === "string" ? waitKind(cmd) : 0, name: String(b.name ?? ""), bg: !!(b.input && typeof b.input === "object" && b.input.run_in_background) });
-        if (kindRow !== undefined) acc.kinds[kindRow]! |= kindBit(callKind(String(b.name ?? ""), cmd));
+        const cmd =
+          b.input && typeof b.input === "object" ? b.input.command : null;
+        if (typeof cmd === "string" && cmd.includes("git commit"))
+          commitToolIds.add(b.id);
+        if (typeof cmd === "string" && gitListingOnly(cmd))
+          listingToolIds.add(b.id);
+        if (b.id)
+          calls.set(b.id, {
+            at: ts,
+            kind: typeof cmd === "string" ? waitKind(cmd) : 0,
+            name: String(b.name ?? ""),
+            bg: !!(
+              b.input &&
+              typeof b.input === "object" &&
+              b.input.run_in_background
+            ),
+          });
+        if (kindRow !== undefined)
+          acc.kinds[kindRow]! |= kindBit(callKind(String(b.name ?? ""), cmd));
       } else if (t === "user" && b.type === "tool_result") {
         // Hashes are taken from ANY tool_result, not only after `git commit`: a commit is often made by
         // a script (checks + commit + push), and the hash surfaces in its output. False anchors (old
@@ -1574,18 +2047,34 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
         // commit's authoredDate; fresh foreign ones from a git listing (neighbor worktrees) — by finishCommits.
         let txt = textOfContent(b.content);
         const tur = r.toolUseResult;
-        if (tur && typeof tur === "object") txt += "\n" + String(tur.stdout ?? "") + "\n" + String(tur.stderr ?? "");
+        if (tur && typeof tur === "object")
+          txt +=
+            "\n" + String(tur.stdout ?? "") + "\n" + String(tur.stderr ?? "");
         // a wait call ends with its result; a command that went to the background — with its notification (notified)
         const call = calls.get(b.tool_use_id);
-        const bgId = tur && typeof tur === "object" && tur.backgroundTaskId ? String(tur.backgroundTaskId) : null;
+        const bgId =
+          tur && typeof tur === "object" && tur.backgroundTaskId
+            ? String(tur.backgroundTaskId)
+            : null;
         if (call && (call.bg || bgId)) {
           if (bgId) bgTask.set(bgId, b.tool_use_id);
         } else if (call) {
           calls.delete(b.tool_use_id);
-          if (call.kind) acc.calls.push([call.at, ts, call.kind, agent, slotWaitIn(txt)]);
+          if (call.kind)
+            acc.calls.push([call.at, ts, call.kind, agent, slotWaitIn(txt)]);
         }
-        if (!commitToolIds.has(b.tool_use_id) && !txt.includes("git") && txt.length > 20000) continue; // huge output without git — don't spend time on it
-        collectHashes(listingToolIds.has(b.tool_use_id) ? acc.listed : acc.commits, ts, txt, scope);
+        if (
+          !commitToolIds.has(b.tool_use_id) &&
+          !txt.includes("git") &&
+          txt.length > 20000
+        )
+          continue; // huge output without git — don't spend time on it
+        collectHashes(
+          listingToolIds.has(b.tool_use_id) ? acc.listed : acc.commits,
+          ts,
+          txt,
+          scope,
+        );
         if (ownWt) {
           const set = acc.switched.get(r.cwd) ?? new Set<string>();
           for (const br of gitBranchesIn(txt)) set.add(br);
@@ -1595,7 +2084,8 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
     }
   }
   // a rename at the very end: there are no records after it
-  for (const title of pending) acc.titles.push([lastTs === null ? 0 : lastTs + 1, title]);
+  for (const title of pending)
+    acc.titles.push([lastTs === null ? 0 : lastTs + 1, title]);
 }
 
 /** A session's subagent transcripts: <dir>/<sid>/subagents/**\/*.jsonl. */
@@ -1654,10 +2144,14 @@ export function parseSessionFile(file: string): Session {
 }
 
 /** The kinds of the session's responses' calls (Session.call_kinds): absent — no response with calls. */
-const kindsOf = (acc: Acc): Pick<Session, "call_kinds"> => (acc.kinds.some(Boolean) ? { call_kinds: acc.kinds } : {});
+const kindsOf = (acc: Acc): Pick<Session, "call_kinds"> =>
+  acc.kinds.some(Boolean) ? { call_kinds: acc.kinds } : {};
 
 /** The session's wait calls (by start) and whether its tool results tell a wait for the user's approval apart. */
-const callsOf = (acc: Acc): Pick<Session, "calls" | "perm"> => ({ ...(acc.calls.length ? { calls: acc.calls.sort(byTs) } : {}), ...(acc.perm !== null ? { perm: acc.perm } : {}) });
+const callsOf = (acc: Acc): Pick<Session, "calls" | "perm"> => ({
+  ...(acc.calls.length ? { calls: acc.calls.sort(byTs) } : {}),
+  ...(acc.perm !== null ? { perm: acc.perm } : {}),
+});
 
 /**
  * Branches git switched to in this output, in order: `Switched to branch 'x'`, a commit line `[x abc1234]` or the
@@ -1665,7 +2159,8 @@ const callsOf = (acc: Acc): Pick<Session, "calls" | "perm"> => ({ ...(acc.calls.
  * skills/github/scripts/github.ts).
  */
 function gitBranchesIn(txt: string): string[] {
-  const re = /Switched to (?:a new )?branch '([^']+)'|^\[([^\s\]]+)(?: \(root-commit\))? [0-9a-f]{7,40}\]|^\+ branch \S+ → (\S+)/gm;
+  const re =
+    /Switched to (?:a new )?branch '([^']+)'|^\[([^\s\]]+)(?: \(root-commit\))? [0-9a-f]{7,40}\]|^\+ branch \S+ → (\S+)/gm;
   return [...txt.matchAll(re)].map((m) => (m[1] ?? m[2] ?? m[3])!);
 }
 
@@ -1677,7 +2172,10 @@ export const sidKey = (sid: string) => sid.slice(0, 8);
  * its id>`. Parallel subagents of one session work at the same time, so double counting is within one agent (#490);
  * a marker written before that has one key for the whole session.
  */
-export function agentKey(s: Pick<Session, "sid" | "agents">, agent: number): string {
+export function agentKey(
+  s: Pick<Session, "sid" | "agents">,
+  agent: number,
+): string {
   if (!agent) return sidKey(s.sid);
   return `${sidKey(s.sid)}:${(s.agents?.[agent - 1] ?? String(agent)).slice(-8)}`;
 }
@@ -1693,7 +2191,9 @@ export function inRepo(s: Session, paths: string[]): boolean {
 
 function cwdMatches(cwd: string | null | undefined, paths: string[]): boolean {
   if (!cwd) return true; // unknown — don't discard
-  return paths.some((p) => cwd === p || cwd.startsWith(p.replace(/\/+$/, "") + "/"));
+  return paths.some(
+    (p) => cwd === p || cwd.startsWith(p.replace(/\/+$/, "") + "/"),
+  );
 }
 
 /** Session mtime including subagents (their files are appended later than the top level). */
@@ -1714,13 +2214,22 @@ function transcriptFiles(repo: Repo): string[] {
 }
 
 /** Claude Code transcripts by work directory: ~/.claude/projects/<path-with-dashes>*\/*.jsonl. */
-function transcriptFilesIn(paths: string[], projectsDir = PROJECTS_DIR): string[] {
+function transcriptFilesIn(
+  paths: string[],
+  projectsDir = PROJECTS_DIR,
+): string[] {
   const encs = paths.map(encodePath);
-  return transcriptFilesWhere((d) => encs.some((e) => d.startsWith(e)), projectsDir);
+  return transcriptFilesWhere(
+    (d) => encs.some((e) => d.startsWith(e)),
+    projectsDir,
+  );
 }
 
 /** Claude Code transcripts in ~/.claude/projects directories whose name fits match. */
-function transcriptFilesWhere(match: (dir: string) => boolean, projectsDir = PROJECTS_DIR): string[] {
+function transcriptFilesWhere(
+  match: (dir: string) => boolean,
+  projectsDir = PROJECTS_DIR,
+): string[] {
   let dirs: string[];
   try {
     dirs = readdirSync(projectsDir).filter(match);
@@ -1735,7 +2244,8 @@ function transcriptFilesWhere(match: (dir: string) => boolean, projectsDir = PRO
     } catch {
       continue;
     }
-    for (const fn of names) if (fn.endsWith(".jsonl")) files.push(path.join(projectsDir, d, fn));
+    for (const fn of names)
+      if (fn.endsWith(".jsonl")) files.push(path.join(projectsDir, d, fn));
   }
   return uniqSortedStrs(files);
 }
@@ -1751,7 +2261,11 @@ const isScratchDir = (dir: string) => dir.includes("-scratch-workspaces-");
  * Repository name `owner/name` in text: in a URL, a pr-link, `git push` output (`…/owner/name.git`), but not as part
  * of another name.
  */
-const slugRe = (slug: string) => new RegExp(`(?<![\\w.-])${reEscape(slug)}(?![\\w-]|\\.(?!git\\b)[\\w-])`, "i");
+const slugRe = (slug: string) =>
+  new RegExp(
+    `(?<![\\w.-])${reEscape(slug)}(?![\\w-]|\\.(?!git\\b)[\\w-])`,
+    "i",
+  );
 
 /**
  * Guest sessions: transcripts from other registry repositories' directories and the app's temp folders in which (or
@@ -1760,13 +2274,25 @@ const slugRe = (slug: string) => new RegExp(`(?<![\\w.-])${reEscape(slug)}(?![\\
  * on its task there: a commit, push, PR and issue URL name it. The index is by mtime (indexFile), the text is read
  * once.
  */
-export function guestTranscripts(slug: string, ownPaths: string[], otherPaths: string[], projectsDir = PROJECTS_DIR, indexFile?: string): string[] {
+export function guestTranscripts(
+  slug: string,
+  ownPaths: string[],
+  otherPaths: string[],
+  projectsDir = PROJECTS_DIR,
+  indexFile?: string,
+): string[] {
   const own = new Set(transcriptFilesIn(ownPaths, projectsDir));
   const re = slugRe(slug);
-  const idx = indexFile ? loadJson<Record<string, { mtime: number; hit: boolean }>>(indexFile, {}) : {};
+  const idx = indexFile
+    ? loadJson<Record<string, { mtime: number; hit: boolean }>>(indexFile, {})
+    : {};
   let changed = false;
   const out: string[] = [];
-  for (const f of uniqSortedStrs(transcriptFilesIn(otherPaths, projectsDir).concat(transcriptFilesWhere(isScratchDir, projectsDir)))) {
+  for (const f of uniqSortedStrs(
+    transcriptFilesIn(otherPaths, projectsDir).concat(
+      transcriptFilesWhere(isScratchDir, projectsDir),
+    ),
+  )) {
     if (own.has(f)) continue;
     let m: number;
     try {
@@ -1797,7 +2323,9 @@ export function guestTranscripts(slug: string, ownPaths: string[], otherPaths: s
  * The session pin: `owner/repo#N` — the task, anything else — not a pin. github has the same parse: it imports no other
  * skill (tests/standards/scripts/skill-imports, tests/standards/scripts/session-pin).
  */
-export function sessionPin(text: string): { slug: string; number: number } | null {
+export function sessionPin(
+  text: string,
+): { slug: string; number: number } | null {
   const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(text.trim());
   return m ? { slug: m[1]!, number: Number(m[2]) } : null;
 }
@@ -1832,10 +2360,22 @@ export function loadPins(dir = PINS_DIR): Map<string, string> {
  * session by id, and the id is its transcript's file name. A session started outside registry directories is found
  * too.
  */
-export function pinnedTranscripts(slug: string, pins: Map<string, string>, projectsDir = PROJECTS_DIR): string[] {
+export function pinnedTranscripts(
+  slug: string,
+  pins: Map<string, string>,
+  projectsDir = PROJECTS_DIR,
+): string[] {
   const prefix = slug.toLowerCase() + "#";
-  const sids = new Set([...pins].filter(([, task]) => task.toLowerCase().startsWith(prefix)).map(([sid]) => sid));
-  return sids.size ? transcriptFilesWhere(() => true, projectsDir).filter((f) => sids.has(path.basename(f, ".jsonl"))) : [];
+  const sids = new Set(
+    [...pins]
+      .filter(([, task]) => task.toLowerCase().startsWith(prefix))
+      .map(([sid]) => sid),
+  );
+  return sids.size
+    ? transcriptFilesWhere(() => true, projectsDir).filter((f) =>
+        sids.has(path.basename(f, ".jsonl")),
+      )
+    : [];
 }
 
 /**
@@ -1843,7 +2383,12 @@ export function pinnedTranscripts(slug: string, pins: Map<string, string>, proje
  * pinned one isn't discarded as a routine (few prompts, no PR or commits) and isn't marked a guest: `task status` named
  * its task.
  */
-export function selectSessions(parsed: Record<string, Session>, paths: string[], guests: Set<string>, pinned: Set<string>): Session[] {
+export function selectSessions(
+  parsed: Record<string, Session>,
+  paths: string[],
+  guests: Set<string>,
+  pinned: Set<string>,
+): Session[] {
   const sessions: Session[] = [];
   for (const [f, s] of Object.entries(parsed)) {
     if (!s.ev.length) continue;
@@ -1860,7 +2405,11 @@ export function selectSessions(parsed: Record<string, Session>, paths: string[],
  * PRs, which the actual discards as routines — and those pinned to its tasks. No guests: their work is in their own
  * repository, here it's only a mention.
  */
-export function selectPeriodSessions(parsed: Record<string, Session>, paths: string[], pinned: Set<string>): Session[] {
+export function selectPeriodSessions(
+  parsed: Record<string, Session>,
+  paths: string[],
+  pinned: Set<string>,
+): Session[] {
   return Object.entries(parsed)
     .filter(([f, s]) => s.ev.length && (pinned.has(f) || inRepo(s, paths)))
     .map(([, s]) => s);
@@ -1875,14 +2424,27 @@ interface Parsed {
 
 /** Transcript parsing with an mtime cache (incremental). */
 function loadSessions(repo: Repo): Parsed {
-  if (!repo.paths.length) throw new EstError(`no local paths for ${repo.full} in ${REGISTRY_PATH} — nowhere to look for transcripts`);
+  if (!repo.paths.length)
+    throw new EstError(
+      `no local paths for ${repo.full} in ${REGISTRY_PATH} — nowhere to look for transcripts`,
+    );
   const file = path.join(repo.cacheDir, "sessions.json");
   const cache = loadJson<Record<string, Session>>(file, {});
   const out: Record<string, Session> = {};
   let changed = false;
-  const guests = new Set(guestTranscripts(repo.full, repo.paths, repo.otherPaths, PROJECTS_DIR, path.join(repo.cacheDir, "guest-index.json")));
+  const guests = new Set(
+    guestTranscripts(
+      repo.full,
+      repo.paths,
+      repo.otherPaths,
+      PROJECTS_DIR,
+      path.join(repo.cacheDir, "guest-index.json"),
+    ),
+  );
   const pinned = new Set(pinnedTranscripts(repo.full, repo.pins()));
-  const files = uniqSortedStrs(transcriptFiles(repo).concat([...guests], [...pinned]));
+  const files = uniqSortedStrs(
+    transcriptFiles(repo).concat([...guests], [...pinned]),
+  );
   for (const f of files) {
     let mtime: number;
     try {
@@ -1907,7 +2469,9 @@ function loadSessions(repo: Repo): Parsed {
     out[f] = s;
     changed = true;
   }
-  const same = Object.keys(cache).length === Object.keys(out).length && Object.keys(cache).every((k) => k in out);
+  const same =
+    Object.keys(cache).length === Object.keys(out).length &&
+    Object.keys(cache).every((k) => k in out);
   if (changed || !same) saveJson(file, out);
   return { all: out, guests, pinned };
 }
@@ -1917,12 +2481,15 @@ function loadSessions(repo: Repo): Parsed {
 // ----------------------------------------------------------------------------
 
 /** Task branch by the canon — `[<area>/]<type>/<N>-<slug>`: type (lowercase) and number, otherwise null. */
-export function taskBranch(branch: string | null | undefined): { type: string; issue: number } | null {
+export function taskBranch(
+  branch: string | null | undefined,
+): { type: string; issue: number } | null {
   const m = BRANCH_CONV_RE.exec(branch || "");
   return m ? { type: m[1]!.toLowerCase(), issue: parseInt(m[2]!, 10) } : null;
 }
 
-const branchTokens = (branch: string | null | undefined) => (branch || "").split(/[/_\-.]+/).filter(Boolean);
+const branchTokens = (branch: string | null | undefined) =>
+  (branch || "").split(/[/_\-.]+/).filter(Boolean);
 const isDigits = (s: string) => /^\d+$/.test(s);
 
 /**
@@ -1930,7 +2497,10 @@ const isDigits = (s: string) => /^\d+$/.test(s);
  * isn't the number. Otherwise — the number as a separate token (issue-N-…, /N-…, -N-…), neighboring tokens not purely
  * numeric (so that dates like 2026-09-16 aren't caught).
  */
-export function branchHasIssue(branch: string | null | undefined, n: number): boolean {
+export function branchHasIssue(
+  branch: string | null | undefined,
+  n: number,
+): boolean {
   const conv = taskBranch(branch);
   if (conv) return conv.issue === n;
   const toks = branchTokens(branch);
@@ -1939,10 +2509,12 @@ export function branchHasIssue(branch: string | null | undefined, n: number): bo
     const t = toks[i]!;
     const prev = i > 0 ? toks[i - 1]! : "";
     const nxt = i + 1 < toks.length ? toks[i + 1]! : "";
-    if ([`issue${sn}`, `issues${sn}`, `gh${sn}`].includes(t.toLowerCase())) return true;
+    if ([`issue${sn}`, `issues${sn}`, `gh${sn}`].includes(t.toLowerCase()))
+      return true;
     if (t === sn) {
       if (isDigits(prev) || isDigits(nxt)) continue;
-      if (n < 10 && !["issue", "issues", "gh"].includes(prev.toLowerCase())) continue; // single-digit numbers — only with an explicit issue-N
+      if (n < 10 && !["issue", "issues", "gh"].includes(prev.toLowerCase()))
+        continue; // single-digit numbers — only with an explicit issue-N
       return true;
     }
   }
@@ -1953,7 +2525,9 @@ export function branchHasIssue(branch: string | null | undefined, n: number): bo
  * Task number from a branch: <type>/N-slug (convention) or issue-N / issues/N.
  * Bare numbers elsewhere (release/2026-09) aren't counted as a number.
  */
-export function branchIssueNumber(branch: string | null | undefined): number | null {
+export function branchIssueNumber(
+  branch: string | null | undefined,
+): number | null {
   const conv = taskBranch(branch);
   if (conv) return conv.issue;
   const m2 = /(?:^|[/_-])issues?[/_-]?(\d{1,6})(?:$|[/_-])/i.exec(branch || "");
@@ -1966,8 +2540,11 @@ export function branchType(branch: string | null | undefined): string | null {
 }
 
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const words = (pick: (n: Names) => string) => locale.every(pick).flatMap((s) => s.split(" "));
-const CLOSING_WORDS = words((n) => n.est.closingWords).map(locale.escapeRe).join("|");
+const words = (pick: (n: Names) => string) =>
+  locale.every(pick).flatMap((s) => s.split(" "));
+const CLOSING_WORDS = words((n) => n.est.closingWords)
+  .map(locale.escapeRe)
+  .join("|");
 
 function closingRe(repo: Pick<Repo, "owner" | "name">, n: number): RegExp {
   return new RegExp(
@@ -1996,7 +2573,8 @@ function fetchIssue(repo: Repo, number: number): Any {
   try {
     data = ghGraphql(q, { o: repo.owner, r: repo.name, n: number });
   } catch (e) {
-    if (e instanceof EstError && errIs(e, "Could not resolve to an Issue")) throw new NotAnIssue(`#${number} is not an issue in ${repo.full}`);
+    if (e instanceof EstError && errIs(e, "Could not resolve to an Issue"))
+      throw new NotAnIssue(`#${number} is not an issue in ${repo.full}`);
     throw e;
   }
   const issue = data.repository.issue;
@@ -2008,7 +2586,8 @@ function fetchIssue(repo: Repo, number: number): Any {
 
 /** The issue's item in the project; not in the project — null. */
 function issueItemId(issue: Any, meta: Meta): string | null {
-  for (const it of issue.projectItems?.nodes ?? []) if (it.project.id === meta.id) return it.id;
+  for (const it of issue.projectItems?.nodes ?? [])
+    if (it.project.id === meta.id) return it.id;
   return null;
 }
 
@@ -2018,29 +2597,42 @@ type Closer = { oid: string; at: number | null };
 type LinkRepo = Pick<Repo, "full" | "owner" | "name" | "prs" | "pr">;
 
 /** Issue → PRs (strong and weak links) and closing commits. */
-export function resolveLinks(repo: LinkRepo, issue: Any): [PR[], Closer[], boolean] {
+export function resolveLinks(
+  repo: LinkRepo,
+  issue: Any,
+): [PR[], Closer[], boolean] {
   const n: number = issue.number;
-  const same = (o: Any) => (o?.repository?.nameWithOwner ?? repo.full) === repo.full;
+  const same = (o: Any) =>
+    (o?.repository?.nameWithOwner ?? repo.full) === repo.full;
   const strong = new Map<number, string>();
   const weak = new Map<number, string>();
   let closers: Closer[] = [];
-  const add = (d: Map<number, string>, num: number | undefined, why: string) => {
+  const add = (
+    d: Map<number, string>,
+    num: number | undefined,
+    why: string,
+  ) => {
     if (num && num !== n && !d.has(num)) d.set(num, why);
   };
 
-  for (const p of issue.closedByPullRequestsReferences.nodes) if (same(p)) add(strong, p.number, "closed the issue");
+  for (const p of issue.closedByPullRequestsReferences.nodes)
+    if (same(p)) add(strong, p.number, "closed the issue");
   for (const t of issue.timelineItems.nodes) {
     const tn = t.__typename;
     if (tn === "CrossReferencedEvent") {
       const s = t.source ?? {};
-      if (s.__typename === "PullRequest" && same(s)) add(weak, s.number, "mention");
+      if (s.__typename === "PullRequest" && same(s))
+        add(weak, s.number, "mention");
     } else if (tn === "ConnectedEvent") {
       const s = t.subject ?? {};
-      if (s.__typename === "PullRequest" && same(s)) add(strong, s.number, "linked by hand");
+      if (s.__typename === "PullRequest" && same(s))
+        add(strong, s.number, "linked by hand");
     } else if (tn === "ClosedEvent") {
       const c = t.closer ?? {};
-      if (c.__typename === "PullRequest" && same(c)) add(strong, c.number, "closed the issue");
-      else if (c.__typename === "Commit") closers.push({ oid: c.oid, at: parseTs(c.authoredDate) });
+      if (c.__typename === "PullRequest" && same(c))
+        add(strong, c.number, "closed the issue");
+      else if (c.__typename === "Commit")
+        closers.push({ oid: c.oid, at: parseTs(c.authoredDate) });
     }
   }
 
@@ -2050,10 +2642,13 @@ export function resolveLinks(repo: LinkRepo, issue: Any): [PR[], Closer[], boole
   const closerOids = new Set(closers.map((c) => c.oid));
   for (const [num, p] of prs) {
     if (p.closing.includes(n)) add(strong, num, "closingIssuesReferences");
-    else if (p.mergeCommit && closerOids.has(p.mergeCommit)) add(strong, num, "the merge commit closed the issue");
-    else if (p.commits.some((c) => closerOids.has(c.oid))) add(strong, num, "a PR commit closed the issue");
+    else if (p.mergeCommit && closerOids.has(p.mergeCommit))
+      add(strong, num, "the merge commit closed the issue");
+    else if (p.commits.some((c) => closerOids.has(c.oid)))
+      add(strong, num, "a PR commit closed the issue");
     else if (crx.test(p.body)) add(strong, num, `Closes #${n} in the PR body`);
-    else if (branchHasIssue(p.headRefName, n)) add(strong, num, "number in the branch");
+    else if (branchHasIssue(p.headRefName, n))
+      add(strong, num, "number in the branch");
     else if (mention.test(p.body)) add(weak, num, "mention in the PR body");
   }
   for (const num of strong.keys()) weak.delete(num);
@@ -2086,7 +2681,9 @@ export function resolveLinks(repo: LinkRepo, issue: Any): [PR[], Closer[], boole
 
 function diffSize(pr: PR): number {
   if (pr.files.length && pr.files.length >= Math.min(pr.changedFiles, 100)) {
-    return pr.files.filter((f) => !DIFF_EXCLUDE.test(f.path)).reduce((s, f) => s + f.a + f.d, 0);
+    return pr.files
+      .filter((f) => !DIFF_EXCLUDE.test(f.path))
+      .reduce((s, f) => s + f.a + f.d, 0);
   }
   return pr.additions + pr.deletions;
 }
@@ -2094,7 +2691,9 @@ function diffSize(pr: PR): number {
 const ANCHOR_TOLERANCE = 30 * 60; // a hash in tool output must be close in time to the commit's authoredDate
 
 /** Index: the first 7 chars of an oid → [(oid, pr_number, authoredDate)] for prefix checks. */
-function oidIndex(prs: Map<number, PR>): Map<string, [string, number, number | null][]> {
+function oidIndex(
+  prs: Map<number, PR>,
+): Map<string, [string, number, number | null][]> {
   const idx = new Map<string, [string, number, number | null][]>();
   for (const [num, p] of prs) {
     for (const c of p.commits) {
@@ -2106,7 +2705,8 @@ function oidIndex(prs: Map<number, PR>): Map<string, [string, number, number | n
   return idx;
 }
 
-const near = (ts: number, at: number | null) => at === null || at === undefined || Math.abs(ts - at) <= ANCHOR_TOLERANCE;
+const near = (ts: number, at: number | null) =>
+  at === null || at === undefined || Math.abs(ts - at) <= ANCHOR_TOLERANCE;
 
 /** Short hash h is a prefix of one of oids (or vice versa). */
 export function hashMatches(h: string, oids: Iterable<string>): boolean {
@@ -2194,18 +2794,30 @@ export interface Waits {
  * inside a wait call of that agent (CI, checks — whole, however long). A longer pause outside a wait — the machine
  * asleep mid-call, a background process killed days later — isn't counted.
  */
-export function agentTime(s: Pick<Session, "ev" | "calls">, i: number, j: number, gap: number): boolean {
+export function agentTime(
+  s: Pick<Session, "ev" | "calls">,
+  i: number,
+  j: number,
+  gap: number,
+): boolean {
   const ev = s.ev;
   if (j < 0 || ev[i]![2]) return false;
   const a = ev[j]![0] as number;
   const b = ev[i]![0] as number;
   if (b - a <= gap) return true;
   const k = ev[i]![5] ?? 0;
-  return (s.calls ?? []).some((c) => c[3] === k && c[0] <= a + 1 && b <= c[1] + 1);
+  return (s.calls ?? []).some(
+    (c) => c[3] === k && c[0] <= a + 1 && b <= c[1] + 1,
+  );
 }
 
 /** The split of the time `all` (merged intervals) worth h hours by the wait calls' intervals of each kind and the queue. */
-export function splitWaits(all: [number, number][], byKind: [number, number][][], queue: [number, number][], h: number): Waits | null {
+export function splitWaits(
+  all: [number, number][],
+  byKind: [number, number][][],
+  queue: [number, number][],
+  h: number,
+): Waits | null {
   const total = ivTotal(all);
   if (total <= 0 || h <= 0) return null;
   const min = (sec: number) => round1((sec / total) * h * 60); // seconds of the union → minutes of the actual (with shares)
@@ -2215,9 +2827,19 @@ export function splitWaits(all: [number, number][], byKind: [number, number][][]
     taken = mergeIntervals([...taken, ...x]);
     return x;
   });
-  const [ci, merged, checks] = own.map((x) => min(ivTotal(x))) as [number, number, number];
+  const [ci, merged, checks] = own.map((x) => min(ivTotal(x))) as [
+    number,
+    number,
+    number,
+  ];
   const slot = min(ivTotal(intersectIntervals(queue, own[2]!)));
-  return { ci, merged, checks, slot, rest: Math.max(0, round1(h * 60 - ci - merged - checks)) };
+  return {
+    ci,
+    merged,
+    checks,
+    slot,
+    rest: Math.max(0, round1(h * 60 - ci - merged - checks)),
+  };
 }
 
 type Anchor = [number, string, string, number, number]; // (ts, own|foreign, pr|commit, share, scope)
@@ -2248,7 +2870,10 @@ const TTL_1H = 3600;
  * requests: a request goes after the agent's record before the turn (a tool result, a prompt), and the cache's TTL
  * runs from the previous request. Index in ev of such a turn's first record → the rewritten tokens.
  */
-export function cacheRewrites(s: Pick<Session, "ev" | "usage">, prev = prevOfSameAgent(s.ev)): Map<number, number> {
+export function cacheRewrites(
+  s: Pick<Session, "ev" | "usage">,
+  prev = prevOfSameAgent(s.ev),
+): Map<number, number> {
   const out = new Map<number, number>();
   const lastReq = new Map<number, number>(); // agent → its previous turn's request
   s.ev.forEach((e, i) => {
@@ -2283,7 +2908,13 @@ interface Win {
   scope: number;
 }
 
-export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closers: Closer[], gapMin = 30): Fact {
+export function computeFact(
+  repo: FactRepo,
+  number: number,
+  prObjs: PR[],
+  closers: Closer[],
+  gapMin = 30,
+): Fact {
   const prsAll = repo.prs();
   const openPrs = repo.openPrs().items;
   const cidx = repo.closers();
@@ -2296,7 +2927,10 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
 
   // --- the task's "units" (PR, closing commit) and their share: one PR/commit for k tasks → 1/k ----------
   const issuesOfPr = (num: number) => {
-    const s = new Set<number>([...(prsAll.get(num)?.closing ?? []), ...(cidx.pr[String(num)] ?? [])]);
+    const s = new Set<number>([
+      ...(prsAll.get(num)?.closing ?? []),
+      ...(cidx.pr[String(num)] ?? []),
+    ]);
     s.add(number);
     return s;
   };
@@ -2305,28 +2939,47 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     s.add(number);
     return s;
   };
-  const others = (s: Set<number>) => [...s].filter((x) => x !== number).sort((a, b) => a - b);
+  const others = (s: Set<number>) =>
+    [...s].filter((x) => x !== number).sort((a, b) => a - b);
 
   const shared: Shared[] = [];
   const prW = new Map<number, number>();
   for (const p of prObjs) {
     const iss = issuesOfPr(p.number);
     prW.set(p.number, 1.0 / iss.size);
-    if (iss.size > 1) shared.push({ unit: `PR #${p.number}`, with: others(iss), k: iss.size });
+    if (iss.size > 1)
+      shared.push({ unit: `PR #${p.number}`, with: others(iss), k: iss.size });
   }
   const ourBranches = new Map<string, number>(); // branch → share
   for (const p of prObjs) {
-    if (p.headRefName) ourBranches.set(p.headRefName, Math.max(ourBranches.get(p.headRefName) ?? 0, prW.get(p.number)!));
+    if (p.headRefName)
+      ourBranches.set(
+        p.headRefName,
+        Math.max(ourBranches.get(p.headRefName) ?? 0, prW.get(p.number)!),
+      );
   }
   for (const p of Object.values(openPrs)) {
-    if (p.closing.includes(number) && p.headRefName && !ourBranches.has(p.headRefName)) ourBranches.set(p.headRefName, 1.0);
+    if (
+      p.closing.includes(number) &&
+      p.headRefName &&
+      !ourBranches.has(p.headRefName)
+    )
+      ourBranches.set(p.headRefName, 1.0);
   }
   const ourOid = new Map<string, [number | null, number]>(); // oid → (authoredDate, share)
-  for (const p of prObjs) for (const c of p.commits) ourOid.set(c.oid, [c.at, prW.get(p.number)!]);
+  for (const p of prObjs)
+    for (const c of p.commits) ourOid.set(c.oid, [c.at, prW.get(p.number)!]);
   for (const c of closers) {
     const iss = issuesOfOid(c.oid);
     ourOid.set(c.oid, [c.at, 1.0 / iss.size]);
-    if (iss.size > 1) shared.push({ unit: locale.fill(projectNames().est.fact.commitUnit, { oid: c.oid.slice(0, 7) }), with: others(iss), k: iss.size });
+    if (iss.size > 1)
+      shared.push({
+        unit: locale.fill(projectNames().est.fact.commitUnit, {
+          oid: c.oid.slice(0, 7),
+        }),
+        with: others(iss),
+        k: iss.size,
+      });
   }
 
   const idx = oidIndex(prsAll); // commits of merged PRs (foreign anchors)
@@ -2341,19 +2994,22 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
   const branch2prs = new Map<string, Set<number>>();
   for (const [num, p] of prsAll) {
     if (p.headRefName) {
-      if (!branch2prs.has(p.headRefName)) branch2prs.set(p.headRefName, new Set());
+      if (!branch2prs.has(p.headRefName))
+        branch2prs.set(p.headRefName, new Set());
       branch2prs.get(p.headRefName)!.add(num);
     }
   }
   for (const [num, p] of Object.entries(openPrs)) {
     if (p.headRefName && !p.closing.includes(number)) {
-      if (!branch2prs.has(p.headRefName)) branch2prs.set(p.headRefName, new Set());
+      if (!branch2prs.has(p.headRefName))
+        branch2prs.set(p.headRefName, new Set());
       branch2prs.get(p.headRefName)!.add(-Number(num)); // an open PR: definitely not ours
     }
   }
 
   const isNeutral = (b: string) => b === "" || b === "HEAD" || neutral.has(b);
-  const isOurBranch = (b: string) => !!b && !isNeutral(b) && (ourBranches.has(b) || branchHasIssue(b, number));
+  const isOurBranch = (b: string) =>
+    !!b && !isNeutral(b) && (ourBranches.has(b) || branchHasIssue(b, number));
   const branchW = (b: string) => ourBranches.get(b) ?? 1.0;
   const isForeignBranch = (b: string) => {
     if (!b || isNeutral(b) || isOurBranch(b)) return false;
@@ -2368,9 +3024,19 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
    * (git commit output can also contain foreign hashes — from git log, rebase etc.).
    */
   const hashClass = (h: string, ts: number): [string, number] => {
-    for (const [oid, [at, w]] of ourOid) if ((oid.startsWith(h) || h.startsWith(oid)) && near(ts, at)) return ["own", w];
-    for (const [oid, num, at] of idx.get(h.slice(0, 7)) ?? []) if ((oid.startsWith(h) || h.startsWith(oid)) && !ourPrs.has(num) && near(ts, at)) return ["foreign", 0.0];
-    for (const [oid, at] of foreignClosers.get(h.slice(0, 7)) ?? []) if ((oid.startsWith(h) || h.startsWith(oid)) && near(ts, at)) return ["foreign", 0.0];
+    for (const [oid, [at, w]] of ourOid)
+      if ((oid.startsWith(h) || h.startsWith(oid)) && near(ts, at))
+        return ["own", w];
+    for (const [oid, num, at] of idx.get(h.slice(0, 7)) ?? [])
+      if (
+        (oid.startsWith(h) || h.startsWith(oid)) &&
+        !ourPrs.has(num) &&
+        near(ts, at)
+      )
+        return ["foreign", 0.0];
+    for (const [oid, at] of foreignClosers.get(h.slice(0, 7)) ?? [])
+      if ((oid.startsWith(h) || h.startsWith(oid)) && near(ts, at))
+        return ["foreign", 0.0];
     return ["neutral", 0.0];
   };
 
@@ -2411,10 +3077,17 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
   const ourKey = `${repo.full}#${number}`;
   const isOurKey = (k: string) => k.toLowerCase() === ourKey.toLowerCase();
   const hintOf = (e: Any[]): string => (e.length > 3 ? e[3] : "");
-  const cmpAnchor = (a: Anchor, b: Anchor) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0) || a[3] - b[3];
+  const cmpAnchor = (a: Anchor, b: Anchor) =>
+    a[0] - b[0] ||
+    (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) ||
+    (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0) ||
+    a[3] - b[3];
 
   const sameRepo = (r: string) => r.toLowerCase() === repo.full.toLowerCase();
-  const urlRefs = (urls: string[]) => urls.filter((u) => u.startsWith(repo.full + "#")).map((u) => parseInt(u.split("#")[1]!, 10));
+  const urlRefs = (urls: string[]) =>
+    urls
+      .filter((u) => u.startsWith(repo.full + "#"))
+      .map((u) => parseInt(u.split("#")[1]!, 10));
 
   for (const s of sessions) {
     const ev = s.ev;
@@ -2431,14 +3104,19 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     const guest = !!s.guest;
     // a subagent's task: with a repository — ours only if it's our repository (#824); without one — a task of the
     // session's repository: a guest's isn't ours, like its pr-link without a repository
-    const ourHint = (h: string) => isOurKey(h) || (!guest && h === String(number));
+    const ourHint = (h: string) =>
+      isOurKey(h) || (!guest && h === String(number));
     const pinnedElsewhere = pin !== undefined && !isOurKey(pin);
     if (pinnedElsewhere && !ev.some((e) => ourHint(hintOf(e)))) continue;
     const pinned = pin !== undefined;
-    const ourBr = (b: string) => (guest ? !!b && ourBranches.has(b) : isOurBranch(b));
+    const ourBr = (b: string) =>
+      guest ? !!b && ourBranches.has(b) : isOurBranch(b);
     const foreignBr = (b: string) => {
       if (!guest) return isForeignBranch(b);
-      const nums = b && !isNeutral(b) && !ourBranches.has(b) ? branch2prs.get(b) : undefined;
+      const nums =
+        b && !isNeutral(b) && !ourBranches.has(b)
+          ? branch2prs.get(b)
+          : undefined;
       return !!nums?.size && ![...nums].some((x) => ourPrs.has(x));
     };
     // a guest's pr-link without a repository is ambiguous; with our repository — ours, with another — neither ours nor
@@ -2447,8 +3125,13 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     // the app binds to the session a PR its subagent opened from its own worktree too: a PR from the branch of a
     // subagent's worktree is that worktree's anchor, like its commits (#508)
     const prScope = (pr: number) => {
-      const head = prObjs.find((p) => p.number === pr)?.headRefName ?? prsAll.get(pr)?.headRefName ?? openPrs[String(pr)]?.headRefName;
-      return head ? (s.wt_branches ?? []).findIndex((bs) => bs.includes(head)) + 1 : 0;
+      const head =
+        prObjs.find((p) => p.number === pr)?.headRefName ??
+        prsAll.get(pr)?.headRefName ??
+        openPrs[String(pr)]?.headRefName;
+      return head
+        ? (s.wt_branches ?? []).findIndex((bs) => bs.includes(head)) + 1
+        : 0;
     };
     const anchors: Anchor[] = [];
     // a PR of our repository that isn't the task's is a foreign anchor: every PR of the repository is known here
@@ -2460,7 +3143,13 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
       // was renamed for)
       const mergedAt = prsAll.get(pr)?.mergedAt ?? null;
       if (mergedAt !== null && ts > mergedAt) continue;
-      anchors.push([ts, own ? "own" : "foreign", "pr", prW.get(pr) ?? 0.0, prScope(pr)]);
+      anchors.push([
+        ts,
+        own ? "own" : "foreign",
+        "pr",
+        prW.get(pr) ?? 0.0,
+        prScope(pr),
+      ]);
     }
     for (const [ts, h, scope] of s.commits) {
       const [cls, w] = hashClass(h, ts);
@@ -2481,7 +3170,9 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     }
     for (const [, pr] of links) seenPrs.add(pr);
     for (const e of ev) if (e[1]) seenBranches.add(e[1]);
-    const foreignTs = anchors.filter((a) => a[1] === "foreign").map((a) => a[0]);
+    const foreignTs = anchors
+      .filter((a) => a[1] === "foreign")
+      .map((a) => a[0]);
 
     // windows by anchors: from the previous foreign anchor to our own; inside a window only records
     // on the anchor's branch or on a neutral branch (HEAD/empty/main…) count — foreign branches don't.
@@ -2489,7 +3180,10 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     // A commit in the output of a subagent in its own worktree and a PR from its branch open a window only for that
     // worktree's records, the branch and the tail are theirs too (#508): its checkout is a separate one, its branch and
     // commits tell about its records, not the session's.
-    const renames = [...(s.title_hist ?? [])].map((t) => t[0]).sort((x, y) => x - y).slice(1); // the first one — from the session start
+    const renames = [...(s.title_hist ?? [])]
+      .map((t) => t[0])
+      .sort((x, y) => x - y)
+      .slice(1); // the first one — from the session start
     const scopeOf = (e: Any[]): number => e[6] ?? 0;
     const windows: Win[] = [];
     let prevForeign = -1e18;
@@ -2515,23 +3209,48 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
           end = e[0];
         }
       }
-      windows.push({ a: start, z: end, zOpen: false, br: brAt, w, rule: "anchor", scope });
+      windows.push({
+        a: start,
+        z: end,
+        zOpen: false,
+        br: brAt,
+        w,
+        rule: "anchor",
+        scope,
+      });
     }
     // The task is named in the session name or in the first prompt. A name applies from the moment of the rename
     // (the first one — from the session start): a session renamed for each next task gives the records of a
     // numberless branch to the task under whose name they were made, not to the last one. A name without a
     // number — the first prompt decides; no name — the first prompt for the whole session.
-    const promptRefs = new Set<number>([...s.first_refs, ...urlRefs(s.first_urls ?? [])]);
-    const titleRefs = (title: string) => new Set<number>([...refsIn(title), ...urlRefs(urlsIn(title))]);
-    let hist: [number, Set<number>][] = [...(s.title_hist ?? [])].sort((x, y) => x[0] - y[0]).map(([t, title]) => [t, titleRefs(title)]);
+    const promptRefs = new Set<number>([
+      ...s.first_refs,
+      ...urlRefs(s.first_urls ?? []),
+    ]);
+    const titleRefs = (title: string) =>
+      new Set<number>([...refsIn(title), ...urlRefs(urlsIn(title))]);
+    let hist: [number, Set<number>][] = [...(s.title_hist ?? [])]
+      .sort((x, y) => x[0] - y[0])
+      .map(([t, title]) => [t, titleRefs(title)]);
     if (!hist.length && s.title) hist = [[-1e18, titleRefs(s.title)]];
-    const segs: { a: number; z: number; refs: Set<number>; rule: string }[] = hist.length
-      ? hist.map(([t, refs], k) => ({ a: k ? t : -1e18, z: k + 1 < hist.length ? hist[k + 1]![0] : 1e18, refs: refs.size ? refs : promptRefs, rule: refs.size ? "title" : "prompt" }))
-      : [{ a: -1e18, z: 1e18, refs: promptRefs, rule: "prompt" }];
+    const segs: { a: number; z: number; refs: Set<number>; rule: string }[] =
+      hist.length
+        ? hist.map(([t, refs], k) => ({
+            a: k ? t : -1e18,
+            z: k + 1 < hist.length ? hist[k + 1]![0] : 1e18,
+            refs: refs.size ? refs : promptRefs,
+            rule: refs.size ? "title" : "prompt",
+          }))
+        : [{ a: -1e18, z: 1e18, refs: promptRefs, rule: "prompt" }];
     for (const seg of segs) {
       if (!(seg.refs.size === 1 && seg.refs.has(number))) continue;
       // in the period — a PR of another repository: "#N" in the name is the number of its task, not ours
-      if (s.prlinks.some(([t, , r]) => !!r && !sameRepo(r) && t >= seg.a && t < seg.z)) continue;
+      if (
+        s.prlinks.some(
+          ([t, , r]) => !!r && !sameRepo(r) && t >= seg.a && t < seg.z,
+        )
+      )
+        continue;
       // to the end of the period, the first foreign anchor in it or the first switch to a branch that is neither ours
       // nor neutral (the period's starting branch is allowed if it isn't foreign — the task was done on it)
       const later = foreignTs.filter((t) => t >= seg.a);
@@ -2550,7 +3269,15 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
         }
         startBranch = b;
       }
-      windows.push({ a: seg.a, z: end, zOpen, br: null, w: 1.0, rule: seg.rule, scope: 0 });
+      windows.push({
+        a: seg.a,
+        z: end,
+        zOpen,
+        br: null,
+        w: 1.0,
+        rule: seg.rule,
+        scope: 0,
+      });
     }
 
     const attributed: number[] = []; // share (0 — not our record)
@@ -2585,7 +3312,13 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
         w = branchW(b);
         rules["branch"] = (rules["branch"] ?? 0) + 1;
       } else if (windows.length && !foreignBr(b)) {
-        const ws = windows.filter((x) => x.a <= ts && (x.zOpen ? ts < x.z : ts <= x.z) && (x.br === null || b === x.br || isNeutral(b)) && (!x.scope || scopeOf(e) === x.scope));
+        const ws = windows.filter(
+          (x) =>
+            x.a <= ts &&
+            (x.zOpen ? ts < x.z : ts <= x.z) &&
+            (x.br === null || b === x.br || isNeutral(b)) &&
+            (!x.scope || scopeOf(e) === x.scope),
+        );
         if (ws.length) {
           w = Math.max(...ws.map((x) => x.w));
           const anchored = ws.some((x) => x.rule === "anchor");
@@ -2608,7 +3341,8 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     for (const [n, bySid] of recorded) {
       if (n === number) continue;
       for (const [k, ivs] of Object.entries(bySid)) {
-        if ((k === sid8 || k.startsWith(sid8 + ":")) && ivs?.length) othersBy.set(k, [...(othersBy.get(k) ?? []), [n, ivs]]);
+        if ((k === sid8 || k.startsWith(sid8 + ":")) && ivs?.length)
+          othersBy.set(k, [...(othersBy.get(k) ?? []), [n, ivs]]);
       }
     }
     if (othersBy.size) {
@@ -2616,17 +3350,25 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
       // the hours given to another actual — the union of the records' intervals
       const sTaken = new Map<number, [number, number][]>();
       const sOverlap = new Map<number, [number, number][]>();
-      const add = (m: Map<number, [number, number][]>, n: number, a: number, b: number) => m.set(n, [...(m.get(n) ?? []), [a, b]]);
+      const add = (
+        m: Map<number, [number, number][]>,
+        n: number,
+        a: number,
+        b: number,
+      ) => m.set(n, [...(m.get(n) ?? []), [a, b]]);
       for (let i = 0; i < ev.length; i++) {
         if (!orig[i]) continue;
         const others = othersBy.get(keyOf(i));
         if (!others) continue;
         const t = ev[i]![0] as number;
         const j = prev[i]!;
-        const pair = j >= 0 && (orig[j]! > 0 || !!ev[j]![2]) && agentTime(s, i, j, gap);
+        const pair =
+          j >= 0 && (orig[j]! > 0 || !!ev[j]![2]) && agentTime(s, i, j, gap);
         const x = pair ? (ev[j]![0] + t) / 2 : t; // a record's interval — by the midpoint, a single one — by time
         const tol = pair ? 0 : 1; // marker boundaries are rounded to a second
-        const hit = others.find(([, ivs]) => ivs.some(([a, b]) => a - tol <= x && x <= b + tol));
+        const hit = others.find(([, ivs]) =>
+          ivs.some(([a, b]) => a - tol <= x && x <= b + tol),
+        );
         if (!hit) continue;
         const a = pair ? (ev[j]![0] as number) : t;
         const rule = weak[i]!;
@@ -2638,9 +3380,12 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
           add(sOverlap, hit[0], a, t);
         }
       }
-      const union = (ivs: [number, number][]) => mergeIntervals(ivs).reduce((acc, [a, b]) => acc + (b - a), 0);
-      for (const [n, ivs] of sTaken) takenS.set(n, (takenS.get(n) ?? 0) + union(ivs));
-      for (const [n, ivs] of sOverlap) overlapS.set(n, (overlapS.get(n) ?? 0) + union(ivs));
+      const union = (ivs: [number, number][]) =>
+        mergeIntervals(ivs).reduce((acc, [a, b]) => acc + (b - a), 0);
+      for (const [n, ivs] of sTaken)
+        takenS.set(n, (takenS.get(n) ?? 0) + union(ivs));
+      for (const [n, ivs] of sOverlap)
+        overlapS.set(n, (overlapS.get(n) ?? 0) + union(ivs));
     }
     if (!attributed.some((w) => w > 0)) continue;
     // the interval to the previous record of the same agent counts only if that one is ours too
@@ -2658,17 +3403,30 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     const ivAgent = new Map<number, [number, number][]>(); // the same by agent number — for its wait calls
     const sessAgents = new Set<number>();
     // (usage record, share, whether a subagent, its calls' kinds, the rewritten cache) for linked model responses
-    const sessUsage: [Any[], number, boolean, number, number | undefined][] = [];
+    const sessUsage: [Any[], number, boolean, number, number | undefined][] =
+      [];
     const sUsage = s.usage ?? [];
     const rewritten = cacheRewrites(s, prev);
     for (let i = 0; i < ev.length; i++) {
       const e = ev[i]!;
-      const [ts, b, human] = [e[0] as number, e[1] as string, e[2] === INPUT_HUMAN ? 1 : 0];
+      const [ts, b, human] = [
+        e[0] as number,
+        e[1] as string,
+        e[2] === INPUT_HUMAN ? 1 : 0,
+      ];
       const w = attributed[i]!;
       const k = next[i]!;
-      if (human && !w && k >= 0 && attributed[k]! && ev[k]![0] - ts <= gap) prompts++;
+      if (human && !w && k >= 0 && attributed[k]! && ev[k]![0] - ts <= gap)
+        prompts++;
       if (!w) continue;
-      if (e.length > 4 && e[4] >= 0 && e[4] < sUsage.length) sessUsage.push([sUsage[e[4]]!, w, e[5] > 0, s.call_kinds?.[e[4]] ?? 0, rewritten.get(i)]);
+      if (e.length > 4 && e[4] >= 0 && e[4] < sUsage.length)
+        sessUsage.push([
+          sUsage[e[4]]!,
+          w,
+          e[5] > 0,
+          s.call_kinds?.[e[4]] ?? 0,
+          rewritten.get(i),
+        ]);
       if (e[5] > 0) sessAgents.add(e[5]);
       prompts += human;
       sFirst = sFirst === null ? ts : sFirst;
@@ -2689,13 +3447,20 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
       }
     }
     if (sessRaw < 60 && prompts === 0) continue; // less than a minute and no prompts (a random hash in output) — not counted as a session
-    for (const [k, list] of ivBy) iv[k] = mergeIntervals([...(iv[k] ?? []), ...list]).map(([a, b]) => [Math.floor(a), Math.ceil(b)]);
+    for (const [k, list] of ivBy)
+      iv[k] = mergeIntervals([...(iv[k] ?? []), ...list]).map(([a, b]) => [
+        Math.floor(a),
+        Math.ceil(b),
+      ]);
     // a wait call is the task's wait as far as its agent's time is the task's
     for (const [a, z, kind, agent, queue] of s.calls ?? []) {
       const mine = ivAgent.get(agent);
       if (!mine || !kind || kind > WAIT_KINDS.length) continue;
       waitIv[kind - 1]!.push(...intersectIntervals([[a, z]], mine));
-      if (queue > 0) queueIv.push(...intersectIntervals([[a, Math.min(z, a + queue)]], mine));
+      if (queue > 0)
+        queueIv.push(
+          ...intersectIntervals([[a, Math.min(z, a + queue)]], mine),
+        );
     }
     if (s.perm === false) permUnknown++;
     nSessions++;
@@ -2708,7 +3473,12 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     for (const [u, w, sub, mask, rw] of sessUsage) {
       if (seenMids.has(u[0])) continue; // a resumed session copies the history — don't count twice
       seenMids.add(u[0]);
-      const [input, output, cw, cr]: [number, number, number, number] = [u[1], u[2], u[3] + u[4], u[5]];
+      const [input, output, cw, cr]: [number, number, number, number] = [
+        u[1],
+        u[2],
+        u[3] + u[4],
+        u[5],
+      ];
       // a turn is whole for each task, only tokens are split by a shared PR's share
       const ctx = input + cw + cr;
       steps++;
@@ -2732,14 +3502,28 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     }
     firstTs = firstTs === null ? sFirst : Math.min(firstTs, sFirst!);
     lastTs = lastTs === null ? sLast : Math.max(lastTs, sLast!);
-    if (sFirstTop !== null && (preAt === null || sFirst! < preAt)) (preAt = sFirst!), (preamble = sFirstTop);
-    if (sLastTop !== null && (endAt === null || sLast! > endAt)) (endAt = sLast!), (ctxEnd = sLastTop);
+    if (sFirstTop !== null && (preAt === null || sFirst! < preAt))
+      ((preAt = sFirst!), (preamble = sFirstTop));
+    if (sLastTop !== null && (endAt === null || sLast! > endAt))
+      ((endAt = sLast!), (ctxEnd = sLastTop));
     // intervals of parallel agents overlap: the session's hours and their split by branch — by the union, like the total
-    const sessUnion = mergeIntervals(sessIv).reduce((acc, [a, b]) => acc + (b - a), 0);
+    const sessUnion = mergeIntervals(sessIv).reduce(
+      (acc, [a, b]) => acc + (b - a),
+      0,
+    );
     const par = sessRaw > 0 ? sessUnion / sessRaw : 0;
     const branches: Record<string, number> = {};
-    for (const [k, v] of Object.entries(brs).sort((a, b) => b[1] - a[1])) branches[k] = round2(v * par);
-    details.push({ sid: s.sid, src: s.source ?? "claude", start: sFirst!, hours: round2((sessW * par) / 3600), prompts, rules, branches });
+    for (const [k, v] of Object.entries(brs).sort((a, b) => b[1] - a[1]))
+      branches[k] = round2(v * par);
+    details.push({
+      sid: s.sid,
+      src: s.source ?? "claude",
+      start: sFirst!,
+      hours: round2((sessW * par) / 3600),
+      prompts,
+      rules,
+      branches,
+    });
   }
 
   const merged = mergeIntervals(intervals);
@@ -2749,8 +3533,18 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
 
   // coverage
   const prSeen = (p: PR) =>
-    seenPrs.has(p.number) || (!!p.headRefName && seenBranches.has(p.headRefName)) || [...seenHashes].some((h) => hashMatches(h, p.commits.map((c) => c.oid)));
-  const units = [...prObjs.map(prSeen), ...closers.map((c) => [...seenHashes].some((h) => hashMatches(h, [c.oid])))];
+    seenPrs.has(p.number) ||
+    (!!p.headRefName && seenBranches.has(p.headRefName)) ||
+    [...seenHashes].some((h) =>
+      hashMatches(
+        h,
+        p.commits.map((c) => c.oid),
+      ),
+    );
+  const units = [
+    ...prObjs.map(prSeen),
+    ...closers.map((c) => [...seenHashes].some((h) => hashMatches(h, [c.oid]))),
+  ];
   let cov: Fact["cov"];
   if (nSessions === 0) cov = "none";
   else if (units.length && units.every(Boolean)) cov = "full";
@@ -2767,7 +3561,10 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     issue: number,
     h: cov !== "none" ? round2(active) : null,
     h_raw: cov !== "none" ? round2(activeRaw / 3600) : null,
-    wall: firstTs !== null && cov !== "none" ? round1((lastTs! - firstTs) / 3600) : null,
+    wall:
+      firstTs !== null && cov !== "none"
+        ? round1((lastTs! - firstTs) / 3600)
+        : null,
     cov,
     sessions: nSessions,
     prompts: nPrompts,
@@ -2781,7 +3578,9 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     ...(preamble !== null ? { preamble } : {}),
     ...(ctxEnd !== null ? { ctx_end: ctxEnd } : {}),
     prs: prObjs.map((p) => p.number),
-    commits: prObjs.reduce((s, p) => s + (p.commits_total || p.commits.length), 0) + closers.length,
+    commits:
+      prObjs.reduce((s, p) => s + (p.commits_total || p.commits.length), 0) +
+      closers.length,
     diff,
     diff_na: diffNa,
     shared,
@@ -2796,24 +3595,44 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     perm_unknown: permUnknown,
   };
   // the split of the actual by waits
-  const waits = res.h !== null ? splitWaits(merged, waitIv, queueIv, res.h) : null;
+  const waits =
+    res.h !== null ? splitWaits(merged, waitIv, queueIv, res.h) : null;
   if (waits) res.waits = waits;
   return res;
 }
 
 /** Turns by kind to a tenth — the actual's, as its marker keeps them. */
-const roundKinds = (k: Record<CallKind, number>): Record<CallKind, number> => ({ work: round1(k.work), flow: round1(k.flow), harness: round1(k.harness), checks: round1(k.checks) });
+const roundKinds = (k: Record<CallKind, number>): Record<CallKind, number> => ({
+  work: round1(k.work),
+  flow: round1(k.flow),
+  harness: round1(k.harness),
+  checks: round1(k.checks),
+});
 
 /** {task: seconds} → [{issue, h}] by task number; less than 0.01 h isn't shown. */
 function hoursByIssue(m: Map<number, number>): { issue: number; h: number }[] {
-  return [...m].sort((a, b) => a[0] - b[0]).map(([issue, sec]) => ({ issue, h: round2(sec / 3600) })).filter((x) => x.h > 0);
+  return [...m]
+    .sort((a, b) => a[0] - b[0])
+    .map(([issue, sec]) => ({ issue, h: round2(sec / 3600) }))
+    .filter((x) => x.h > 0);
 }
 
 /** The tokens of the linked responses as the result's field: integers with their total; none — null. */
-function tokensResult(tok: { in: number; out: number; cw: number; cr: number }): Record<string, number> | null {
+function tokensResult(tok: {
+  in: number;
+  out: number;
+  cw: number;
+  cr: number;
+}): Record<string, number> | null {
   const total = tok.in + tok.out + tok.cw + tok.cr;
   if (total <= 0) return null;
-  return { in: pyRound(tok.in, 0), out: pyRound(tok.out, 0), cw: pyRound(tok.cw, 0), cr: pyRound(tok.cr, 0), total: pyRound(total, 0) };
+  return {
+    in: pyRound(tok.in, 0),
+    out: pyRound(tok.out, 0),
+    cw: pyRound(tok.cw, 0),
+    cr: pyRound(tok.cr, 0),
+    total: pyRound(total, 0),
+  };
 }
 
 const fmtMtok = (n: number | null | undefined) => fmtH((n || 0) / 1e6, 2);
@@ -2823,10 +3642,19 @@ const fmtMtok = (n: number | null | undefined) => fmtH((n || 0) / 1e6, 2);
  * 31 %."
  */
 function stepsTxt(res: Fact, language = locale.projectLanguage()): string {
-  const k = (v: number | null | undefined) => (v === null || v === undefined ? "—" : String(Math.round(v / 1000)));
+  const k = (v: number | null | undefined) =>
+    v === null || v === undefined ? "—" : String(Math.round(v / 1000));
   const n = res.steps ?? 0;
   const share = n ? Math.round(((res.tail ?? 0) / n) * 100) : 0;
-  return locale.fill(locale.names(language).est.fact.steps, { n, agents: res.agents ?? 0, agentSteps: res.steps_agents ?? 0, preamble: k(res.preamble), end: k(res.ctx_end), tail: TAIL_CTX / 1000, share });
+  return locale.fill(locale.names(language).est.fact.steps, {
+    n,
+    agents: res.agents ?? 0,
+    agentSteps: res.steps_agents ?? 0,
+    preamble: k(res.preamble),
+    end: k(res.ctx_end),
+    tail: TAIL_CTX / 1000,
+    share,
+  });
 }
 
 /**
@@ -2836,15 +3664,32 @@ function stepsTxt(res: Fact, language = locale.projectLanguage()): string {
 function overheadTxt(res: Fact, language = locale.projectLanguage()): string {
   const k = res.kinds ?? noKinds();
   const m = (v: number) => String(Math.round(v));
-  return locale.fill(locale.names(language).est.fact.overhead, { flow: m(k.flow), harness: m(k.harness), checks: m(k.checks), n: res.steps ?? 0, rewrites: res.rewrites ?? 0, mtok: fmtMtok(res.rewrite_tok) });
+  return locale.fill(locale.names(language).est.fact.overhead, {
+    flow: m(k.flow),
+    harness: m(k.harness),
+    checks: m(k.checks),
+    n: res.steps ?? 0,
+    rewrites: res.rewrites ?? 0,
+    mtok: fmtMtok(res.rewrite_tok),
+  });
 }
 
 /** "Waits: CI 4 min · after the merge 4 · checks 6 (slot queue 1) · rest 15." — whole minutes. */
-export function waitsTxt(w: Waits, language = locale.projectLanguage()): string {
+export function waitsTxt(
+  w: Waits,
+  language = locale.projectLanguage(),
+): string {
   const n = locale.names(language);
   const m = (v: number) => String(Math.round(v));
-  const slot = w.checks > 0 ? locale.fill(n.est.fact.waitsSlot, { slot: m(w.slot) }) : "";
-  return locale.fill(n.est.fact.waits, { ci: m(w.ci), merged: m(w.merged), checks: m(w.checks), slot, rest: m(w.rest) });
+  const slot =
+    w.checks > 0 ? locale.fill(n.est.fact.waitsSlot, { slot: m(w.slot) }) : "";
+  return locale.fill(n.est.fact.waits, {
+    ci: m(w.ci),
+    merged: m(w.merged),
+    checks: m(w.checks),
+    slot,
+    rest: m(w.rest),
+  });
 }
 
 /** "Tokens: 12.3 M (input … · output … · cache write … · cache read …)." */
@@ -2853,7 +3698,13 @@ function tokensTxt(res: Fact, language = locale.projectLanguage()): string {
   if (!t) return "";
   const n = locale.names(language);
   let s = locale.fill(n.est.fact.tokens, { total: fmtMtok(t.total) });
-  if ("in" in t) s += locale.fill(n.est.fact.tokensSplit, { in: fmtMtok(t.in), out: fmtMtok(t.out), cw: fmtMtok(t.cw), cr: fmtMtok(t.cr) });
+  if ("in" in t)
+    s += locale.fill(n.est.fact.tokensSplit, {
+      in: fmtMtok(t.in),
+      out: fmtMtok(t.out),
+      cw: fmtMtok(t.cw),
+      cr: fmtMtok(t.cr),
+    });
   return s + ".";
 }
 
@@ -2863,12 +3714,17 @@ function tokensTxt(res: Fact, language = locale.projectLanguage()): string {
  * parallel subagents legitimately run at the same time — an overlap between them isn't double counting; double
  * counting is when records of one agent went into the actuals of two tasks.
  */
-export function sweepOverlapWarning(facts: { h: number; iv?: Record<string, [number, number][]> }[]): string | null {
+export function sweepOverlapWarning(
+  facts: { h: number; iv?: Record<string, [number, number][]> }[],
+): string | null {
   const total = facts.reduce((s, f) => s + f.h, 0);
   const bySession = new Map<string, [number, number][]>();
-  for (const f of facts) for (const [sid, list] of Object.entries(f.iv ?? {})) bySession.set(sid, [...(bySession.get(sid) ?? []), ...list]);
+  for (const f of facts)
+    for (const [sid, list] of Object.entries(f.iv ?? {}))
+      bySession.set(sid, [...(bySession.get(sid) ?? []), ...list]);
   let unionSec = 0;
-  for (const list of bySession.values()) unionSec += mergeIntervals(list).reduce((s, [a, b]) => s + (b - a), 0);
+  for (const list of bySession.values())
+    unionSec += mergeIntervals(list).reduce((s, [a, b]) => s + (b - a), 0);
   const unionH = unionSec / 3600;
   if (total - unionH <= 0.05) return null;
   return `WARNING: intervals of one session in the actuals of different tasks: sum ${fmtH(total)} h against the union by session ${fmtH(unionH)} h — double counting ≈ ${fmtH(total - unionH)} h`;
@@ -2886,14 +3742,18 @@ export function mergeIntervals(iv: [number, number][]): [number, number][] {
 }
 
 /** Length of the union of intervals, s. */
-const ivTotal = (iv: [number, number][]) => mergeIntervals(iv).reduce((s, [a, b]) => s + (b - a), 0);
+const ivTotal = (iv: [number, number][]) =>
+  mergeIntervals(iv).reduce((s, [a, b]) => s + (b - a), 0);
 
 /** The part of intervals a inside intervals b. */
-export function intersectIntervals(a: [number, number][], b: [number, number][]): [number, number][] {
+export function intersectIntervals(
+  a: [number, number][],
+  b: [number, number][],
+): [number, number][] {
   const x = mergeIntervals(a);
   const y = mergeIntervals(b);
   const out: [number, number][] = [];
-  for (let i = 0, j = 0; i < x.length && j < y.length; ) {
+  for (let i = 0, j = 0; i < x.length && j < y.length;) {
     const lo = Math.max(x[i]![0], y[j]![0]);
     const hi = Math.min(x[i]![1], y[j]![1]);
     if (lo < hi) out.push([lo, hi]);
@@ -2904,7 +3764,10 @@ export function intersectIntervals(a: [number, number][], b: [number, number][])
 }
 
 /** The part of intervals a outside intervals b. */
-export function subtractIntervals(a: [number, number][], b: [number, number][]): [number, number][] {
+export function subtractIntervals(
+  a: [number, number][],
+  b: [number, number][],
+): [number, number][] {
   const y = mergeIntervals(b);
   const out: [number, number][] = [];
   for (const [a0, a1] of mergeIntervals(a)) {
@@ -2925,17 +3788,25 @@ export function subtractIntervals(a: [number, number][], b: [number, number][]):
 // ----------------------------------------------------------------------------
 
 function findMarkerComment(issue: Any, kind: string): Any | null {
-  for (const c of issue.comments.nodes) if (parseMarker(c.body, kind) !== null) return c;
+  for (const c of issue.comments.nodes)
+    if (parseMarker(c.body, kind) !== null) return c;
   return null;
 }
 
 const alt = (xs: string[]) => xs.map(locale.escapeRe).join("|");
 // "+ manually: N h" in any dictionary language: a human writes the line, the language may have changed
-const MANUAL_WORDS = locale.every((n) => n.est.manual).map((m) => m.replace(/^\+\s*/, "").replace(/:$/, ""));
-const MANUAL_RE = new RegExp(String.raw`^\+\s*(?:${alt(MANUAL_WORDS)}):\s*([\d.,]+)\s*(?:${alt(locale.every((n) => n.est.hours))})`, "iu");
+const MANUAL_WORDS = locale
+  .every((n) => n.est.manual)
+  .map((m) => m.replace(/^\+\s*/, "").replace(/:$/, ""));
+const MANUAL_RE = new RegExp(
+  String.raw`^\+\s*(?:${alt(MANUAL_WORDS)}):\s*([\d.,]+)\s*(?:${alt(locale.every((n) => n.est.hours))})`,
+  "iu",
+);
 
 /** The line "+ manually: N h" (`est.manual` in any dictionary language) a human added: its hours and the line. */
-export function extractKeptLines(body: string | null | undefined): [number, string[]] {
+export function extractKeptLines(
+  body: string | null | undefined,
+): [number, string[]] {
   let manual = 0.0;
   const lines: string[] = [];
   for (const line of (body || "").split(/\r?\n/)) {
@@ -2956,7 +3827,12 @@ const AGENT = "Claude Code";
  * The "Actual" comment in the project language (`language`, by default — of the current directory); the marker is the
  * same in all languages.
  */
-export function factCommentBody(res: Fact, keptLines: string[], manual: number, language = locale.projectLanguage()): string {
+export function factCommentBody(
+  res: Fact,
+  keptLines: string[],
+  manual: number,
+  language = locale.projectLanguage(),
+): string {
   const n = locale.names(language);
   const count = (forms: Plural, x: number) => locale.count(language, forms, x);
   const h = res.h;
@@ -2966,23 +3842,64 @@ export function factCommentBody(res: Fact, keptLines: string[], manual: number, 
   } else {
     const na = res.agents ?? 0;
     const subagents = na ? ` ${count(n.est.fact.subagents, na)},` : "";
-    const body = { h: fmtH(h), agents: AGENT, sessions: count(n.est.fact.sessions, res.sessions), prompts: count(n.est.fact.prompts, res.prompts), subagents, wall: fmtH(res.wall, 1), cov: res.cov };
+    const body = {
+      h: fmtH(h),
+      agents: AGENT,
+      sessions: count(n.est.fact.sessions, res.sessions),
+      prompts: count(n.est.fact.prompts, res.prompts),
+      subagents,
+      wall: fmtH(res.wall, 1),
+      cov: res.cov,
+    };
     text = `${n.comments.actual} ${locale.fill(n.est.fact.body, body)}`;
   }
-  text += res.prs.length ? locale.fill(n.est.fact.prs, { list: res.prs.map((p) => `#${p}`).join(", ") }) : n.est.fact.noPr;
-  text += locale.fill(n.est.fact.diff, { commits: count(n.est.fact.commits, res.commits), diff: diffTxt(res, language) });
+  text += res.prs.length
+    ? locale.fill(n.est.fact.prs, {
+        list: res.prs.map((p) => `#${p}`).join(", "),
+      })
+    : n.est.fact.noPr;
+  text += locale.fill(n.est.fact.diff, {
+    commits: count(n.est.fact.commits, res.commits),
+    diff: diffTxt(res, language),
+  });
   if (res.shared?.length) text += " " + sharedTxt(res, language) + ".";
-  for (const x of res.taken ?? []) text += locale.fill(n.est.fact.taken, { h: fmtH(x.h), issue: x.issue });
-  for (const x of res.overlap ?? []) text += locale.fill(n.est.fact.overlap, { h: fmtH(x.h), issue: x.issue });
+  for (const x of res.taken ?? [])
+    text += locale.fill(n.est.fact.taken, { h: fmtH(x.h), issue: x.issue });
+  for (const x of res.overlap ?? [])
+    text += locale.fill(n.est.fact.overlap, { h: fmtH(x.h), issue: x.issue });
   if (res.tok) text += "\n" + tokensTxt(res, language);
   if (res.steps) text += "\n" + stepsTxt(res, language);
   if (res.steps && res.kinds) text += "\n" + overheadTxt(res, language);
   if (res.waits) text += "\n" + waitsTxt(res.waits, language);
-  const marker: Record<string, unknown> = { v: 1, h, manual, wall: res.wall, cov: res.cov, sessions: res.sessions, prompts: res.prompts, agents: res.agents ?? 0, prs: res.prs, commits: res.commits, diff: res.diff };
+  const marker: Record<string, unknown> = {
+    v: 1,
+    h,
+    manual,
+    wall: res.wall,
+    cov: res.cov,
+    sessions: res.sessions,
+    prompts: res.prompts,
+    agents: res.agents ?? 0,
+    prs: res.prs,
+    commits: res.commits,
+    diff: res.diff,
+  };
   if (res.waits) marker.waits = res.waits; // minutes, by kind of wait
   if (res.tok) marker.tok = res.tok;
-  if (res.steps) Object.assign(marker, { steps: res.steps, steps_agents: res.steps_agents ?? 0, tail: res.tail ?? 0, preamble: res.preamble ?? null, ctx_end: res.ctx_end ?? null });
-  if (res.steps && res.kinds) Object.assign(marker, { kinds: res.kinds, rewrites: res.rewrites ?? 0, rewrite_tok: res.rewrite_tok ?? 0 });
+  if (res.steps)
+    Object.assign(marker, {
+      steps: res.steps,
+      steps_agents: res.steps_agents ?? 0,
+      tail: res.tail ?? 0,
+      preamble: res.preamble ?? null,
+      ctx_end: res.ctx_end ?? null,
+    });
+  if (res.steps && res.kinds)
+    Object.assign(marker, {
+      kinds: res.kinds,
+      rewrites: res.rewrites ?? 0,
+      rewrite_tok: res.rewrite_tok ?? 0,
+    });
   if (res.type) marker.type = res.type; // type from the branch by the <type>/N-slug convention
   if (res.shared?.length) {
     const sh: Record<string, number[]> = {};
@@ -2993,43 +3910,91 @@ export function factCommentBody(res: Fact, keptLines: string[], manual: number, 
   return [text, ...keptLines, `<!-- fact ${pyDumps(marker)} -->`].join("\n");
 }
 
-const diffTxt = (res: Fact, language = locale.projectLanguage()) => (res.diff_na ? locale.names(language).est.fact.diffNa : locale.fill(locale.names(language).est.fact.diffLines, { n: res.diff }));
+const diffTxt = (res: Fact, language = locale.projectLanguage()) =>
+  res.diff_na
+    ? locale.names(language).est.fact.diffNa
+    : locale.fill(locale.names(language).est.fact.diffLines, { n: res.diff });
 
 /** "shared commit a9e2854 with #7, #8 (share 1/3)". */
 const sharedTxt = (res: Fact, language = locale.projectLanguage()) =>
-  (res.shared ?? []).map((s) => locale.fill(locale.names(language).est.fact.shared, { unit: s.unit, list: s.with.map((n) => `#${n}`).join(", "), k: s.k })).join("; ");
+  (res.shared ?? [])
+    .map((s) =>
+      locale.fill(locale.names(language).est.fact.shared, {
+        unit: s.unit,
+        list: s.with.map((n) => `#${n}`).join(", "),
+        k: s.k,
+      }),
+    )
+    .join("; ");
 
-function upsertComment(repo: Repo, issue: Any, kind: string, body: string): string {
+function upsertComment(
+  repo: Repo,
+  issue: Any,
+  kind: string,
+  body: string,
+): string {
   const existing = findMarkerComment(issue, kind);
   if (existing) {
-    ghRest(`repos/${repo.full}/issues/comments/${existing.databaseId}`, "PATCH", { body });
+    ghRest(
+      `repos/${repo.full}/issues/comments/${existing.databaseId}`,
+      "PATCH",
+      { body },
+    );
     return "updated";
   }
-  ghRest(`repos/${repo.full}/issues/${issue.number}/comments`, "POST", { body });
+  ghRest(`repos/${repo.full}/issues/${issue.number}/comments`, "POST", {
+    body,
+  });
   return "created";
 }
 
-function setNumberField(repo: Repo, issue: Any, fieldName: string, value: number): void {
+function setNumberField(
+  repo: Repo,
+  issue: Any,
+  fieldName: string,
+  value: number,
+): void {
   let meta = repo.projectMeta();
   let itemId = issueItemId(issue, meta);
   if (!itemId) {
-    const q = "mutation($p:ID!,$c:ID!){ addProjectV2ItemById(input:{projectId:$p,contentId:$c}){ item{ id } } }";
-    itemId = ghGraphql(q, { p: meta.id, c: issue.id }).addProjectV2ItemById.item.id;
+    const q =
+      "mutation($p:ID!,$c:ID!){ addProjectV2ItemById(input:{projectId:$p,contentId:$c}){ item{ id } } }";
+    itemId = ghGraphql(q, { p: meta.id, c: issue.id }).addProjectV2ItemById.item
+      .id;
   }
   const q = `mutation($p:ID!,$i:ID!,$f:ID!,$v:Float!){
       updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{number:$v}}){ projectV2Item{ id } } }`;
   try {
-    ghGraphql(q, { p: meta.id, i: itemId, f: meta.fields[fieldName]!.id, v: Number(value) });
+    ghGraphql(q, {
+      p: meta.id,
+      i: itemId,
+      f: meta.fields[fieldName]!.id,
+      v: Number(value),
+    });
   } catch (e) {
-    if (!(e instanceof EstError) || !(errIs(e, "not found") || errIs(e, "could not resolve"))) throw e;
+    if (
+      !(e instanceof EstError) ||
+      !(errIs(e, "not found") || errIs(e, "could not resolve"))
+    )
+      throw e;
     // stale cache of the project/field id — reread and retry once
     meta = repo.projectMeta(true);
-    ghGraphql(q, { p: meta.id, i: itemId, f: meta.fields[fieldName]!.id, v: Number(value) });
+    ghGraphql(q, {
+      p: meta.id,
+      i: itemId,
+      f: meta.fields[fieldName]!.id,
+      v: Number(value),
+    });
   }
 }
 
 /** Set an optional number field if the project has it (otherwise false). */
-function setOptionalNumberField(repo: Repo, issue: Any, fieldName: string, value: number): boolean {
+function setOptionalNumberField(
+  repo: Repo,
+  issue: Any,
+  fieldName: string,
+  value: number,
+): boolean {
   let meta = repo.projectMeta();
   if (!meta.fields[fieldName] && !repo.optRefreshed) {
     repo.optRefreshed = true;
@@ -3044,25 +4009,41 @@ function setOptionalNumberField(repo: Repo, issue: Any, fieldName: string, value
 // The fact command
 // ----------------------------------------------------------------------------
 
-function factForIssue(repo: Repo, number: number, gap: number, quiet = false): [Any, Fact] {
+function factForIssue(
+  repo: Repo,
+  number: number,
+  gap: number,
+  quiet = false,
+): [Any, Fact] {
   let issue: Any;
   try {
     issue = fetchIssue(repo, number);
   } catch (e) {
     if (!(e instanceof NotAnIssue)) throw e;
     const pr = repo.pr(number);
-    if (!pr) throw new EstError(`#${number} not found in ${repo.full} either as an issue or as a PR`);
+    if (!pr)
+      throw new EstError(
+        `#${number} not found in ${repo.full} either as an issue or as a PR`,
+      );
     return factForPr(repo, pr, gap);
   }
   const labels: string[] = issue.labels.nodes.map((l: Any) => l.name);
   const itype = String(issue.issueType?.name ?? "").toLowerCase();
   // epic — by the issue type "Epic" in any dictionary language; the epic label is the fallback for repos without types
-  if (locale.every((n) => n.issueTypes.epic.toLowerCase()).includes(itype) || labels.includes("epic")) return factForEpic(repo, issue, gap, quiet);
+  if (
+    locale.every((n) => n.issueTypes.epic.toLowerCase()).includes(itype) ||
+    labels.includes("epic")
+  )
+    return factForEpic(repo, issue, gap, quiet);
   const [prObjs, closers, weakUsed] = resolveLinks(repo, issue);
   const res = computeFact(repo, number, prObjs, closers, gap);
   res.title = issue.title;
   res.weak_links = weakUsed;
-  res.links = prObjs.map((p) => ({ pr: p.number, branch: p.headRefName, why: p.why! }));
+  res.links = prObjs.map((p) => ({
+    pr: p.number,
+    branch: p.headRefName,
+    why: p.why!,
+  }));
   res.type = res.links.map((l) => branchType(l.branch)).find((t) => t) ?? null;
   res.closers = closers.map((c) => c.oid.slice(0, 7));
   res.epic = false;
@@ -3071,14 +4052,34 @@ function factForIssue(repo: Repo, number: number, gap: number, quiet = false): [
 
 /** The number turned out to be a PR, not an issue: compute the actual for the PR itself (no write). */
 function factForPr(repo: Repo, pr: PR, gap: number): [Any, Fact] {
-  const res = computeFact(repo, pr.number, [{ ...pr, why: "the PR itself" }], [], gap);
+  const res = computeFact(
+    repo,
+    pr.number,
+    [{ ...pr, why: "the PR itself" }],
+    [],
+    gap,
+  );
   res.title = pr.title || "";
   res.weak_links = false;
-  res.links = [{ pr: pr.number, branch: pr.headRefName, why: "this is a PR, not an issue" }];
+  res.links = [
+    {
+      pr: pr.number,
+      branch: pr.headRefName,
+      why: "this is a PR, not an issue",
+    },
+  ];
   res.closers = [];
   res.epic = false;
   res.is_pr = true;
-  const pseudo = { number: pr.number, title: pr.title, labels: { nodes: [] }, comments: { nodes: [] }, projectItems: { nodes: [] }, id: null, is_pr: true };
+  const pseudo = {
+    number: pr.number,
+    title: pr.title,
+    labels: { nodes: [] },
+    comments: { nodes: [] },
+    projectItems: { nodes: [] },
+    id: null,
+    is_pr: true,
+  };
   return [pseudo, res];
 }
 
@@ -3086,11 +4087,19 @@ function factForPr(repo: Repo, pr: PR, gap: number): [Any, Fact] {
  * An epic's actual = the sum of its subtasks' actuals: from the "Actual, h" field (+ "manually" from the marker), and
  * for subtasks without the field — from transcripts.
  */
-function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, Fact] {
+function factForEpic(
+  repo: Repo,
+  issue: Any,
+  gap: number,
+  quiet = false,
+): [Any, Fact] {
   const number: number = issue.number;
   let subs: Any[] = [];
   for (let page = 1; ; page++) {
-    const chunk: Any[] = ghRest(`repos/${repo.full}/issues/${number}/sub_issues?per_page=100&page=${page}`) ?? [];
+    const chunk: Any[] =
+      ghRest(
+        `repos/${repo.full}/issues/${number}/sub_issues?per_page=100&page=${page}`,
+      ) ?? [];
     subs = subs.concat(chunk);
     if (chunk.length < 100) break;
   }
@@ -3111,7 +4120,11 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
       const manual = Number(fm.manual || 0);
       h = row.fact + manual;
       cov = fm.cov || "field";
-      src = (board ? `field «${fieldShown(board, FIELD_FACT)}»` : "the «Actual» comment") + (manual ? ` + manually ${fmtH(manual)} h` : "");
+      src =
+        (board
+          ? `field «${fieldShown(board, FIELD_FACT)}»`
+          : "the «Actual» comment") +
+        (manual ? ` + manually ${fmtH(manual)} h` : "");
       sTok = fm.tok?.total;
     } else {
       const [, r] = factForIssue(repo, s.number, gap, true);
@@ -3121,7 +4134,14 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
       sTok = r.tok?.total;
     }
     tokTotal += Math.trunc(sTok || 0);
-    parts.push({ issue: s.number, state: s.state, h, cov, src, title: s.title });
+    parts.push({
+      issue: s.number,
+      state: s.state,
+      h,
+      cov,
+      src,
+      title: s.title,
+    });
     if (h === null) missing++;
     else total += h;
   }
@@ -3132,7 +4152,12 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
     epic: true,
     h: subs.length && missing < subs.length ? round2(total) : null,
     wall: null,
-    cov: subs.length && missing === 0 ? "full" : missing < subs.length ? "partial" : "none",
+    cov:
+      subs.length && missing === 0
+        ? "full"
+        : missing < subs.length
+          ? "partial"
+          : "none",
     sessions: 0,
     prompts: 0,
     prs: [],
@@ -3153,52 +4178,100 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
 
 function printFact(repo: Repo, res: Fact): void {
   console.log(`== ${repo.full}#${res.issue}: ${res.title}`);
-  if (res.is_pr) console.log(`WARNING: #${res.issue} is a PR, not an issue; the actual is computed for the PR itself, it can't be written`);
+  if (res.is_pr)
+    console.log(
+      `WARNING: #${res.issue} is a PR, not an issue; the actual is computed for the PR itself, it can't be written`,
+    );
   if (res.epic) {
-    console.log(`epic: ${res.subtasks!.length} ${plural(res.subtasks!.length, "subtask", "subtasks")}, without an actual: ${res.sub_missing}`);
-    for (const p of res.subtasks!) console.log(`  #${pad(String(p.issue), 5)} ${pad(p.state, 6)} ${pad(fmtH(p.h), 6, true)} h  ${pad(p.cov, 7)} ${pad(p.title.slice(0, 50), 50)} [${p.src}]`);
-    console.log(`epic actual: ${fmtH(res.h)} h (sum of the subtasks with an actual), coverage ${res.cov}`);
+    console.log(
+      `epic: ${res.subtasks!.length} ${plural(res.subtasks!.length, "subtask", "subtasks")}, without an actual: ${res.sub_missing}`,
+    );
+    for (const p of res.subtasks!)
+      console.log(
+        `  #${pad(String(p.issue), 5)} ${pad(p.state, 6)} ${pad(fmtH(p.h), 6, true)} h  ${pad(p.cov, 7)} ${pad(p.title.slice(0, 50), 50)} [${p.src}]`,
+      );
+    console.log(
+      `epic actual: ${fmtH(res.h)} h (sum of the subtasks with an actual), coverage ${res.cov}`,
+    );
     if (res.tok) console.log(tokensTxt(res, "en"));
     return;
   }
-  for (const l of res.links ?? []) console.log(`PR #${l.pr} (branch ${l.branch}) — ${l.why}` + (res.weak_links ? "  [WEAK LINK]" : ""));
-  if (res.closers?.length) console.log("closed by commit: " + res.closers.join(", "));
-  if (!res.links?.length && !res.closers?.length) console.log("no PRs or commits found — linking only by the branch / first prompt");
-  if (res.shared?.length) console.log("WARNING: hours split between the tasks — " + sharedTxt(res));
+  for (const l of res.links ?? [])
+    console.log(
+      `PR #${l.pr} (branch ${l.branch}) — ${l.why}` +
+        (res.weak_links ? "  [WEAK LINK]" : ""),
+    );
+  if (res.closers?.length)
+    console.log("closed by commit: " + res.closers.join(", "));
+  if (!res.links?.length && !res.closers?.length)
+    console.log(
+      "no PRs or commits found — linking only by the branch / first prompt",
+    );
+  if (res.shared?.length)
+    console.log("WARNING: hours split between the tasks — " + sharedTxt(res));
   if (res.h === null) {
     console.log("actual unavailable: no sessions found (coverage none)");
   } else {
-    const raw = res.shared?.length && res.h_raw !== null && res.h_raw !== undefined ? ` (unsplit: ${fmtH(res.h_raw)} h)` : "";
-    console.log(`actual: ${fmtH(res.h)} h active in ${AGENT}${raw}; ${res.sessions} sess., ${res.prompts} prompts, wall ${fmtH(res.wall, 1)} h, coverage ${res.cov}`);
+    const raw =
+      res.shared?.length && res.h_raw !== null && res.h_raw !== undefined
+        ? ` (unsplit: ${fmtH(res.h_raw)} h)`
+        : "";
+    console.log(
+      `actual: ${fmtH(res.h)} h active in ${AGENT}${raw}; ${res.sessions} sess., ${res.prompts} prompts, wall ${fmtH(res.wall, 1)} h, coverage ${res.cov}`,
+    );
   }
   if (res.tok) console.log(tokensTxt(res, "en"));
   if (res.steps && res.kinds) console.log(overheadTxt(res, "en"));
   if (res.waits) console.log(waitsTxt(res.waits, "en"));
   // a wait for the user's approval is told apart by the permission decision on a tool result (Claude Code); without it
   // the wait is inside the call's time (#518)
-  if (res.h !== null && res.perm_unknown) console.log(`○ waits for permission approval aren't told apart in ${res.perm_unknown} ${plural(res.perm_unknown, "session", "sessions")} (no permission decision in the transcript: an older Claude Code) — they're in the call time`);
-  console.log(`secondary: PR ${res.prs.map((p) => `#${p}`).join(", ") || "none"}; commits ${res.commits}; diff ${diffTxt(res, "en")} (without lock files / snapshots / minified)`);
+  if (res.h !== null && res.perm_unknown)
+    console.log(
+      `○ waits for permission approval aren't told apart in ${res.perm_unknown} ${plural(res.perm_unknown, "session", "sessions")} (no permission decision in the transcript: an older Claude Code) — they're in the call time`,
+    );
+  console.log(
+    `secondary: PR ${res.prs.map((p) => `#${p}`).join(", ") || "none"}; commits ${res.commits}; diff ${diffTxt(res, "en")} (without lock files / snapshots / minified)`,
+  );
   for (const d of res.details) {
-    const brs = Object.entries(d.branches).slice(0, 4).map(([b, h]) => `${b} ${h} h`).join(", ");
-    const rules = Object.entries(d.rules).map(([k, v]) => `${k}:${v}`).join(", ");
-    console.log(`  session ${sidKey(d.sid)} ${fmtLocal(d.start)}: ${d.hours} h, ${d.prompts} prompts [${rules}] — ${brs}`);
+    const brs = Object.entries(d.branches)
+      .slice(0, 4)
+      .map(([b, h]) => `${b} ${h} h`)
+      .join(", ");
+    const rules = Object.entries(d.rules)
+      .map(([k, v]) => `${k}:${v}`)
+      .join(", ");
+    console.log(
+      `  session ${sidKey(d.sid)} ${fmtLocal(d.start)}: ${d.hours} h, ${d.prompts} prompts [${rules}] — ${brs}`,
+    );
   }
-  for (const x of res.taken ?? []) console.log(`WARNING: Not counted again: ${fmtH(x.h)} h already in the actual of #${x.issue} (linked by the session name / first prompt); if that actual is wrong — est fact ${x.issue} --write, then this task again`);
-  for (const x of res.overlap ?? []) console.log(`WARNING: Overlap with the actual of #${x.issue}: ${fmtH(x.h)} h of this task (pinning, branch, subagent, commit) — recompute #${x.issue}: est fact ${x.issue} --write`);
+  for (const x of res.taken ?? [])
+    console.log(
+      `WARNING: Not counted again: ${fmtH(x.h)} h already in the actual of #${x.issue} (linked by the session name / first prompt); if that actual is wrong — est fact ${x.issue} --write, then this task again`,
+    );
+  for (const x of res.overlap ?? [])
+    console.log(
+      `WARNING: Overlap with the actual of #${x.issue}: ${fmtH(x.h)} h of this task (pinning, branch, subagent, commit) — recompute #${x.issue}: est fact ${x.issue} --write`,
+    );
 }
 
 /** Writes the actual (the comment and, where there's a board, its fields); returns the comment body. */
 function writeFact(repo: Repo, issue: Any, res: Fact): string {
-  if (res.is_pr) throw new EstError(`#${res.issue} is a PR, not an issue: an actual for a PR isn't written`);
+  if (res.is_pr)
+    throw new EstError(
+      `#${res.issue} is a PR, not an issue: an actual for a PR isn't written`,
+    );
   const existing = findMarkerComment(issue, "fact");
   const [manual, kept] = extractKeptLines(existing ? existing.body : "");
   const body = factCommentBody(res, kept, manual);
   const what = upsertComment(repo, issue, "fact", body);
-  if (res.iv && Object.keys(res.iv).length) repo.recorded().set(res.issue, res.iv); // the sweep's next task sees this actual
+  if (res.iv && Object.keys(res.iv).length)
+    repo.recorded().set(res.issue, res.iv); // the sweep's next task sees this actual
   let msg = `«Actual» comment ${what}`;
   if (!repo.board()) {
     // the fields are the board's: without one the comment's marker holds the actual (#847)
-    console.log(`${msg}; no project fields: the repository has no board — the actual is the comment`);
+    console.log(
+      `${msg}; no project fields: the repository has no board — the actual is the comment`,
+    );
     return body;
   }
   if (res.h !== null) {
@@ -3208,36 +4281,59 @@ function writeFact(repo: Repo, issue: Any, res: Fact): string {
   if (res.tok) {
     const mtok = round2(res.tok.total / 1e6);
     const name = `«${fieldShown(repo.projectMeta(), FIELD_TOK)}»`;
-    msg += setOptionalNumberField(repo, issue, FIELD_TOK, mtok) ? `, ${name} = ${fmtH(mtok)}` : ` (the project has no field ${name} — skipped)`;
+    msg += setOptionalNumberField(repo, issue, FIELD_TOK, mtok)
+      ? `, ${name} = ${fmtH(mtok)}`
+      : ` (the project has no field ${name} — skipped)`;
   }
   console.log(msg);
   return body;
 }
 
-const EPIC_TYPES = new Set(locale.every((n) => n.issueTypes.epic).map((t) => t.toLowerCase()));
+const EPIC_TYPES = new Set(
+  locale.every((n) => n.issueTypes.epic).map((t) => t.toLowerCase()),
+);
 /** An epic's row: the issue type "Epic" in any dictionary language, the `epic` label — for repos without types. */
-const isEpicRow = (r: Row): boolean => r.labels.includes("epic") || EPIC_TYPES.has((r.issueType ?? "").toLowerCase());
+const isEpicRow = (r: Row): boolean =>
+  r.labels.includes("epic") ||
+  EPIC_TYPES.has((r.issueType ?? "").toLowerCase());
 
 /**
  * Actuals to recompute after a change of the actual's definition (#518): closed tasks of the window with a recorded
  * actual, newest first, then their closed epics.
  */
 export function factsRecorded(rows: Row[], since: number, now: number): Row[] {
-  const done = (r: Row) => r.state === "CLOSED" && r.stateReason !== "NOT_PLANNED";
-  const tasks = rows.filter((r) => done(r) && !isEpicRow(r) && r.fact !== null && (r.closedAt || 0) >= now - since).sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
+  const done = (r: Row) =>
+    r.state === "CLOSED" && r.stateReason !== "NOT_PLANNED";
+  const tasks = rows
+    .filter(
+      (r) =>
+        done(r) &&
+        !isEpicRow(r) &&
+        r.fact !== null &&
+        (r.closedAt || 0) >= now - since,
+    )
+    .sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
   const parents = new Set(tasks.map((r) => r.parent));
-  return [...tasks, ...rows.filter((r) => done(r) && isEpicRow(r) && parents.has(r.number))];
+  return [
+    ...tasks,
+    ...rows.filter((r) => done(r) && isEpicRow(r) && parents.has(r.number)),
+  ];
 }
 
 /**
  * Why a recomputation doesn't overwrite a recorded actual: its transcripts are gone — fewer sessions than the marker
  * recorded (cleaned by cleanupPeriodDays) or none at all. null — overwrite.
  */
-export function recomputeKept(fm: Any, res: Pick<Fact, "cov" | "sessions" | "epic">): string | null {
+export function recomputeKept(
+  fm: Any,
+  res: Pick<Fact, "cov" | "sessions" | "epic">,
+): string | null {
   if (res.epic) return null;
   if (res.cov === "none") return "no sessions found — transcripts gone";
   const was = typeof fm?.sessions === "number" ? fm.sessions : 0;
-  return res.sessions < was ? `sessions ${was} → ${res.sessions} — transcripts gone` : null;
+  return res.sessions < was
+    ? `sessions ${was} → ${res.sessions} — transcripts gone`
+    : null;
 }
 
 interface FactArgs {
@@ -3254,9 +4350,16 @@ interface FactArgs {
 /** Exit code: 1 — a sweep with --write failed to write something (#353). */
 function cmdFact(args: FactArgs): number {
   const registry = loadRegistry();
-  if (args.gap < 1) throw new EstError(`--gap must be ≥ 1 minute, got ${args.gap}`);
-  if (args.sweep && args.number !== undefined) throw new EstError("an issue number and --sweep are incompatible: one or the other");
-  if (args.recompute && !args.sweep) throw new EstError("--recompute — only with --sweep: recomputing the recorded actuals of the window");
+  if (args.gap < 1)
+    throw new EstError(`--gap must be ≥ 1 minute, got ${args.gap}`);
+  if (args.sweep && args.number !== undefined)
+    throw new EstError(
+      "an issue number and --sweep are incompatible: one or the other",
+    );
+  if (args.recompute && !args.sweep)
+    throw new EstError(
+      "--recompute — only with --sweep: recomputing the recorded actuals of the window",
+    );
   const repo = new Repo(repoOf(args.repo), registry);
   // the board and its fields before the transcripts: a board without the fields — the error at once; no board — the
   // actual is the comment (#847)
@@ -3267,16 +4370,29 @@ function cmdFact(args: FactArgs): number {
     let rows: Row[];
     if (args.recompute) {
       rows = factsRecorded(repo.taskRows(), since, now);
-      console.log(`== ${repo.full}: closed with an actual in ${args.since} (with their epics): ${rows.length}`);
+      console.log(
+        `== ${repo.full}: closed with an actual in ${args.since} (with their epics): ${rows.length}`,
+      );
     } else {
-      rows = repo.taskRows().filter((r) => r.state === "CLOSED" && r.fact === null && r.stateReason !== "NOT_PLANNED" && (r.closedAt || 0) >= now - since);
+      rows = repo
+        .taskRows()
+        .filter(
+          (r) =>
+            r.state === "CLOSED" &&
+            r.fact === null &&
+            r.stateReason !== "NOT_PLANNED" &&
+            (r.closedAt || 0) >= now - since,
+        );
       rows.sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
-      console.log(`== ${repo.full}: closed without an actual in ${args.since}: ${rows.length}`);
+      console.log(
+        `== ${repo.full}: closed without an actual in ${args.since}: ${rows.length}`,
+      );
     }
     const stats: Record<string, number> = { full: 0, partial: 0, none: 0 };
     let total = 0.0;
     let epicsTotal = 0.0;
-    const counted: { h: number; iv?: Record<string, [number, number][]> }[] = [];
+    const counted: { h: number; iv?: Record<string, [number, number][]> }[] =
+      [];
     // one task's error — a line, and on down the list; a network that didn't come back over the retries — stop: the
     // following ones would wait through the same retries (#353)
     const failed: number[] = [];
@@ -3300,21 +4416,29 @@ function cmdFact(args: FactArgs): number {
       stats[res.cov] = (stats[res.cov] ?? 0) + 1;
       const h = res.h;
       if (h !== null) {
-        if (res.epic) epicsTotal += h; // an epic is the sum of its subtasks, not in the overall total (otherwise double counting)
+        if (res.epic)
+          epicsTotal += h; // an epic is the sum of its subtasks, not in the overall total (otherwise double counting)
         else {
           total += h;
           counted.push({ h, iv: res.iv });
         }
       }
-      let extra = res.epic ? "epic" : res.prs.length ? "PR " + res.prs.map((p) => `#${p}`).join(", ") : "no PR";
+      let extra = res.epic
+        ? "epic"
+        : res.prs.length
+          ? "PR " + res.prs.map((p) => `#${p}`).join(", ")
+          : "no PR";
       if (res.weak_links) extra += " (weak link)";
-      if (res.shared?.length) extra += ` (share 1/${Math.max(...res.shared.map((s) => s.k))})`;
+      if (res.shared?.length)
+        extra += ` (share 1/${Math.max(...res.shared.map((s) => s.k))})`;
       // recomputing: the previous hours sit alongside so the difference is visible before --write
       if (args.recompute) extra += `; was ${fmtH(r.fact)} h`;
       // the recorded actual stays when its transcripts are gone: a recomputation would count only what's left of them
       const kept = args.recompute ? recomputeKept(r.fact_marker, res) : null;
       if (kept) extra += `; kept: ${kept}`;
-      console.log(`  #${pad(String(r.number), 5)} ${pad(fmtH(h), 6, true)} h  ${pad(res.cov, 7)} ${pad(extra, 26)} ${r.title.slice(0, 50)}`);
+      console.log(
+        `  #${pad(String(r.number), 5)} ${pad(fmtH(h), 6, true)} h  ${pad(res.cov, 7)} ${pad(extra, 26)} ${r.title.slice(0, 50)}`,
+      );
       if (args.write && res.cov !== "none" && !kept) {
         let body: string;
         try {
@@ -3329,14 +4453,21 @@ function cmdFact(args: FactArgs): number {
         r.fact_marker = parseMarker(body, "fact");
       }
     }
-    if (left.length) console.log(`the network didn't come back within the retries — sweep stopped, not processed: ${left.length}`);
-    console.log(`total: full ${stats.full}, partial ${stats.partial}, none ${stats.none}; sum of hours ${fmtH(total)} (without epics; epics ${fmtH(epicsTotal)} h — the sum of their subtasks)`);
+    if (left.length)
+      console.log(
+        `the network didn't come back within the retries — sweep stopped, not processed: ${left.length}`,
+      );
+    console.log(
+      `total: full ${stats.full}, partial ${stats.partial}, none ${stats.none}; sum of hours ${fmtH(total)} (without epics; epics ${fmtH(epicsTotal)} h — the sum of their subtasks)`,
+    );
     const warning = sweepOverlapWarning(counted);
     if (warning) console.log(warning);
     if (!args.write) console.log("(nothing written without --write)");
     else if (failed.length || left.length) {
       const missed = [...failed, ...left.map((r) => r.number)];
-      console.log(`not written: ${missed.length} — ${missed.map((n) => `#${n}`).join(", ")}`);
+      console.log(
+        `not written: ${missed.length} — ${missed.map((n) => `#${n}`).join(", ")}`,
+      );
       const opts = `--repo ${repo.full}${args.gap === 30 ? "" : ` --gap ${args.gap}`}`;
       // a regular sweep takes only tasks without an actual — it would skip the written ones; a
       // recomputation would recompute them too
@@ -3349,7 +4480,8 @@ function cmdFact(args: FactArgs): number {
     }
     return 0;
   }
-  if (args.number === undefined) throw new EstError("pass an issue number or --sweep");
+  if (args.number === undefined)
+    throw new EstError("pass an issue number or --sweep");
   const [issue, res] = factForIssue(repo, args.number, args.gap);
   if (args.json) {
     const out: Any = { ...res };
@@ -3374,20 +4506,39 @@ export function parseWhen(s: string, now = nowTs()): number {
   const v = s.trim();
   if (/^\d+[dhwm]$/.test(v)) return now - parseSince(v);
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-  if (d) return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3])).getTime() / 1000;
+  if (d)
+    return (
+      new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3])).getTime() / 1000
+    );
   const t = /^\d{4}-\d{2}-\d{2}T/.test(v) ? parseTs(v) : null;
-  if (t === null) throw new EstError(`invalid date «${s}»: expected YYYY-MM-DD, an ISO time or 90d / 12w / 6m / 48h`);
+  if (t === null)
+    throw new EstError(
+      `invalid date «${s}»: expected YYYY-MM-DD, an ISO time or 90d / 12w / 6m / 48h`,
+    );
   return t;
 }
 
 /** Periods [start, end): the i-th --until closes the i-th --since, without it — until now. */
-export function parsePeriods(since: string[], until: string[], now = nowTs()): [number, number][] {
-  if (!since.length) throw new EstError("pass --since: the start of the period (YYYY-MM-DD, an ISO time or 90d)");
-  if (until.length > since.length) throw new EstError("--until without its --since: periods are pairs --since … [--until …] in order");
+export function parsePeriods(
+  since: string[],
+  until: string[],
+  now = nowTs(),
+): [number, number][] {
+  if (!since.length)
+    throw new EstError(
+      "pass --since: the start of the period (YYYY-MM-DD, an ISO time or 90d)",
+    );
+  if (until.length > since.length)
+    throw new EstError(
+      "--until without its --since: periods are pairs --since … [--until …] in order",
+    );
   return since.map((s, i) => {
     const a = parseWhen(s, now);
     const z = i < until.length ? parseWhen(until[i]!, now) : now;
-    if (!(a < z)) throw new EstError(`period ${i + 1}: the end isn't after the start (${fmtLocal(a)} … ${fmtLocal(z)})`);
+    if (!(a < z))
+      throw new EstError(
+        `period ${i + 1}: the end isn't after the start (${fmtLocal(a)} … ${fmtLocal(z)})`,
+      );
     return [a, z];
   });
 }
@@ -3418,11 +4569,32 @@ export interface Period {
  * per model response (a resumed session copies the history); machine hours — the union of all sessions' time, their
  * ratio to agent hours is parallelism.
  */
-export function periodSummary(sessions: Session[], prs: PR[], since: number, until: number, gapMin = 30): Period {
+export function periodSummary(
+  sessions: Session[],
+  prs: PR[],
+  since: number,
+  until: number,
+  gapMin = 30,
+): Period {
   const gap = gapMin * 60;
   const seen = new Set<string>();
   const all: [number, number][] = [];
-  const res: Period = { since, until, sessions: 0, prs: 0, h: 0, machine: 0, tok: 0, out: 0, steps: 0, kinds: noKinds(), rewrites: 0, rewrite_tok: 0, agents: 0, prompts: 0 };
+  const res: Period = {
+    since,
+    until,
+    sessions: 0,
+    prs: 0,
+    h: 0,
+    machine: 0,
+    tok: 0,
+    out: 0,
+    steps: 0,
+    kinds: noKinds(),
+    rewrites: 0,
+    rewrite_tok: 0,
+    agents: 0,
+    prompts: 0,
+  };
   const inside = (t: number) => t >= since && t < until;
   for (const s of sessions) {
     const ev = s.ev;
@@ -3439,7 +4611,8 @@ export function periodSummary(sessions: Session[], prs: PR[], since: number, unt
       if (e[2] === INPUT_HUMAN) res.prompts++;
       if (e[5] > 0) agents.add(e[5]);
       const j = prevOf[i]!;
-      if (j >= 0 && ev[j]![0] >= since && agentTime(s, i, j, gap)) own.push([ev[j]![0], t]);
+      if (j >= 0 && ev[j]![0] >= since && agentTime(s, i, j, gap))
+        own.push([ev[j]![0], t]);
       const u = e.length > 4 && e[4] >= 0 ? s.usage?.[e[4]] : undefined;
       if (!u || seen.has(u[0])) continue;
       seen.add(u[0]);
@@ -3467,7 +4640,12 @@ export function periodSummary(sessions: Session[], prs: PR[], since: number, unt
 }
 
 /** Turn kinds in the period table. */
-const KIND_LABEL: Record<CallKind, string> = { work: "work", flow: "flow", harness: "harness", checks: "check" };
+const KIND_LABEL: Record<CallKind, string> = {
+  work: "work",
+  flow: "flow",
+  harness: "harness",
+  checks: "check",
+};
 const KINDS_NOTE =
   "Turn kinds: flow — the flow's scripts, gh, git, CI waits; harness — the app's tools, ToolSearch; check — lint, typecheck, tests; work — the rest; a turn of several kinds — an equal share to each. A cache rewrite — a turn after a pause longer than the TTL of its cache write (5 min or 1 h).";
 
@@ -3496,11 +4674,19 @@ export function periodTable(ps: Period[]): string[] {
     ["merged PRs", (p) => p.prs, int],
     ["agent hours (sum over sessions)", h, hrs],
     ["machine hours (union of sessions)", m, hrs],
-    ["session parallelism", (p) => (p.machine ? p.h / p.machine : null), (v) => `×${one(v)}`],
+    [
+      "session parallelism",
+      (p) => (p.machine ? p.h / p.machine : null),
+      (v) => `×${one(v)}`,
+    ],
     ["tokens, M", (p) => p.tok, mln],
     ["output, K", (p) => p.out, thou],
     ["turns", (p) => p.steps, int],
-    ...CALL_KINDS.map((k): Line => [`  ${KIND_LABEL[k]} turns`, kindSteps(k), int]),
+    ...CALL_KINDS.map((k): Line => [
+      `  ${KIND_LABEL[k]} turns`,
+      kindSteps(k),
+      int,
+    ]),
     ["cache rewrites after a pause > TTL", (p) => p.rewrites, int],
     ["  their cache write, M", (p) => p.rewrite_tok, fmtMtok],
     ["subagents", (p) => p.agents, int],
@@ -3511,7 +4697,11 @@ export function periodTable(ps: Period[]): string[] {
     ["  tokens, M", perPr((p) => p.tok), mln],
     ["  output, K", perPr((p) => p.out), thou],
     ["  turns", perPr((p) => p.steps), one],
-    ...CALL_KINDS.map((k): Line => [`    ${KIND_LABEL[k]} turns`, perPr(kindSteps(k)), one]),
+    ...CALL_KINDS.map((k): Line => [
+      `    ${KIND_LABEL[k]} turns`,
+      perPr(kindSteps(k)),
+      one,
+    ]),
     ["  cache rewrites", perPr((p) => p.rewrites), one],
     ["    their cache write, M", perPr((p) => p.rewrite_tok), fmtMtok],
     ["  subagents", perPr((p) => p.agents), one],
@@ -3523,13 +4713,33 @@ export function periodTable(ps: Period[]): string[] {
     return a && b !== null ? `×${fmtH(b / a, 2)}` : "—";
   };
   const head = ["", ...heads, ...(ratio ? ["after / before"] : [])];
-  const rows = lines.map((l) => (typeof l === "string" ? l : [l[0], ...ps.map((p) => {
-    const v = l[1](p);
-    return v === null ? "—" : l[2](v);
-  }), ...(ratio ? [ratioOf(l[1])] : [])]));
-  const widths = head.map((x, i) => Math.max(x.length, ...rows.map((r) => (typeof r === "string" ? 0 : r[i]!.length))));
-  const fmt = (r: string[]) => r.map((x, i) => (i ? pad(x, widths[i]!, true) : pad(x, widths[0]!))).join("  ").trimEnd();
-  const out = [fmt(head), ...rows.map((r) => (typeof r === "string" ? r : fmt(r)))];
+  const rows = lines.map((l) =>
+    typeof l === "string"
+      ? l
+      : [
+          l[0],
+          ...ps.map((p) => {
+            const v = l[1](p);
+            return v === null ? "—" : l[2](v);
+          }),
+          ...(ratio ? [ratioOf(l[1])] : []),
+        ],
+  );
+  const widths = head.map((x, i) =>
+    Math.max(
+      x.length,
+      ...rows.map((r) => (typeof r === "string" ? 0 : r[i]!.length)),
+    ),
+  );
+  const fmt = (r: string[]) =>
+    r
+      .map((x, i) => (i ? pad(x, widths[i]!, true) : pad(x, widths[0]!)))
+      .join("  ")
+      .trimEnd();
+  const out = [
+    fmt(head),
+    ...rows.map((r) => (typeof r === "string" ? r : fmt(r))),
+  ];
   out.push("");
   out.push(KINDS_NOTE);
   return out;
@@ -3545,8 +4755,13 @@ function cmdPeriod(args: PeriodArgs): void {
   const repo = new Repo(repoOf(args.repo), loadRegistry());
   const sessions = repo.periodSessions();
   const prs = [...repo.prs().values()];
-  console.log(`== ${repo.full}: all of the repository's sessions over the period, without linking to tasks`);
-  for (const line of periodTable(args.periods.map(([a, z]) => periodSummary(sessions, prs, a, z, args.gap)))) console.log(line);
+  console.log(
+    `== ${repo.full}: all of the repository's sessions over the period, without linking to tasks`,
+  );
+  for (const line of periodTable(
+    args.periods.map(([a, z]) => periodSummary(sessions, prs, a, z, args.gap)),
+  ))
+    console.log(line);
 }
 
 // ----------------------------------------------------------------------------
@@ -3560,7 +4775,14 @@ function cmdPeriod(args: PeriodArgs): void {
  * key (`github/reference.md`, `docs/testing.md`) and the file ("" — the Skill tool); `bypass` — a bypass of a flow
  * command by the guard hook's list: its label and the repository the call names ("" — none, the session's own).
  */
-export type Use = [ts: number, agent: number, id: string, kind: "call" | "help" | "read" | "bypass", what: string, detail: string];
+export type Use = [
+  ts: number,
+  agent: number,
+  id: string,
+  kind: "call" | "help" | "read" | "bypass",
+  what: string,
+  detail: string,
+];
 
 /** A session's uses of the flow — its top level and its subagents; spans — [agent, first, last] of their tool calls. */
 export interface UsageSession {
@@ -3579,35 +4801,54 @@ function shellWords(seg: string): string[] {
     const c = seg[i]!;
     if (quote) {
       if (c === quote) quote = "";
-      else cur = (cur ?? "") + (c === "\\" && quote === '"' && i + 1 < seg.length ? seg[++i]! : c);
+      else
+        cur =
+          (cur ?? "") +
+          (c === "\\" && quote === '"' && i + 1 < seg.length ? seg[++i]! : c);
     } else if (c === "'" || c === '"') {
       quote = c;
       cur ??= "";
     } else if (c === " " || c === "\t") {
       if (cur !== null) out.push(cur);
       cur = null;
-    } else cur = (cur ?? "") + (c === "\\" && i + 1 < seg.length ? seg[++i]! : c);
+    } else
+      cur = (cur ?? "") + (c === "\\" && i + 1 < seg.length ? seg[++i]! : c);
   }
   if (cur !== null) out.push(cur);
   return out;
 }
 
 // a flow skill's script by its path (the machine's copy, a clone, a project's package) and the installer `elves`
-const FLOW_SCRIPT_RE = new RegExp(String.raw`(?:^|\/)skills\/(?:${FLOW_SKILLS.join("|")})\/scripts\/([\w.-]+)\.(?:ts|sh)$`);
-const INSTALLER_RE = /^(?:elves|@miroshnik\/elves(?:@[\w.-]+)?|github:miroshnik\/elves(?:#[\w./-]+)?)$|(?:^|\/)(?:bin\/elves\.ts|\.bin\/elves)$/;
-const SCRIPT_RUNNERS = new Set(["bun", "bunx", "node", "tsx", "bash", "sh", "zsh"]);
+const FLOW_SCRIPT_RE = new RegExp(
+  String.raw`(?:^|\/)skills\/(?:${FLOW_SKILLS.join("|")})\/scripts\/([\w.-]+)\.(?:ts|sh)$`,
+);
+const INSTALLER_RE =
+  /^(?:elves|@miroshnik\/elves(?:@[\w.-]+)?|github:miroshnik\/elves(?:#[\w./-]+)?)$|(?:^|\/)(?:bin\/elves\.ts|\.bin\/elves)$/;
+const SCRIPT_RUNNERS = new Set([
+  "bun",
+  "bunx",
+  "node",
+  "tsx",
+  "bash",
+  "sh",
+  "zsh",
+]);
 const COMMAND_WORD = /^[a-z][a-z0-9-]*$/;
 
 /**
  * A flow script's call in a simple command: the script (`github`, `wait-ci`, the installer — `elves`), its command words
  * up to the first argument (at most three) and whether it asks for --help; otherwise null.
  */
-function flowCall(seg: string): { script: string; words: string; help: boolean } | null {
+function flowCall(
+  seg: string,
+): { script: string; words: string; help: boolean } | null {
   const w = shellWords(seg);
   let i = 0;
-  if (SCRIPT_RUNNERS.has(path.basename(w[0] ?? ""))) for (i = 1; i < w.length && w[i]!.startsWith("-"); i++);
+  if (SCRIPT_RUNNERS.has(path.basename(w[0] ?? "")))
+    for (i = 1; i < w.length && w[i]!.startsWith("-"); i++);
   const at = w[i] ?? "";
-  const script = FLOW_SCRIPT_RE.exec(at)?.[1] ?? (INSTALLER_RE.test(at) ? "elves" : null);
+  const script =
+    FLOW_SCRIPT_RE.exec(at)?.[1] ?? (INSTALLER_RE.test(at) ? "elves" : null);
   if (!script) return null;
   const rest = w.slice(i + 1);
   const words: string[] = [];
@@ -3615,13 +4856,23 @@ function flowCall(seg: string): { script: string; words: string; help: boolean }
     if (words.length === 3 || !COMMAND_WORD.test(x)) break;
     words.push(x);
   }
-  return { script, words: words.join(" "), help: rest.includes("--help") || rest.includes("-h") };
+  return {
+    script,
+    words: words.join(" "),
+    help: rest.includes("--help") || rest.includes("-h"),
+  };
 }
 
 /** The guard hook's rules (BYPASSES): command words and the label in the report — with the flag that makes a bypass. */
 const BYPASS_RULES = BYPASSES.map((b) => {
-  const words = (/^Bash\((.+?)(?: \*)?\)$/.exec(b.rule)?.[1] ?? "").split(" ").filter(Boolean);
-  return { b, words, label: [...words, ...(b.when ? [b.when[0]!] : [])].join(" ") };
+  const words = (/^Bash\((.+?)(?: \*)?\)$/.exec(b.rule)?.[1] ?? "")
+    .split(" ")
+    .filter(Boolean);
+  return {
+    b,
+    words,
+    label: [...words, ...(b.when ? [b.when[0]!] : [])].join(" "),
+  };
 });
 
 /**
@@ -3631,13 +4882,20 @@ const BYPASS_RULES = BYPASSES.map((b) => {
 function bypassCall(seg: string): { rule: string; repo: string } | null {
   const w = shellWords(seg);
   for (const { b, words, label } of BYPASS_RULES) {
-    if (w.length < words.length || words.some((x, k) => (k ? w[k] : path.basename(w[k]!)) !== x)) continue;
+    if (
+      w.length < words.length ||
+      words.some((x, k) => (k ? w[k] : path.basename(w[k]!)) !== x)
+    )
+      continue;
     let repo = "";
     const flags: string[] = [];
     const args = w.slice(words.length);
     for (let k = 0; k < args.length; k++) {
       const a = args[k]!;
-      const url = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/(?:issues|pull)\/\d+/i.exec(a);
+      const url =
+        /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/(?:issues|pull)\/\d+/i.exec(
+          a,
+        );
       if (url) repo = url[1]!;
       if (!a.startsWith("-") || a === "-") continue;
       const long = a.startsWith("--");
@@ -3647,8 +4905,16 @@ function bypassCall(seg: string): { rule: string; repo: string } | null {
         continue;
       }
       // a value in the same word: `--repo=o/r`, `-Ro/r`, `-R=o/r`
-      const inline = long ? (a.includes("=") ? a.slice(a.indexOf("=") + 1) : undefined) : a.length > 2 ? a.slice(2).replace(/^=/, "") : undefined;
-      repo = (inline ?? args[++k] ?? "").replace(/^(?:https?:\/\/)?github\.com\//i, "").replace(/(?:\.git)?\/?$/, "");
+      const inline = long
+        ? a.includes("=")
+          ? a.slice(a.indexOf("=") + 1)
+          : undefined
+        : a.length > 2
+          ? a.slice(2).replace(/^=/, "")
+          : undefined;
+      repo = (inline ?? args[++k] ?? "")
+        .replace(/^(?:https?:\/\/)?github\.com\//i, "")
+        .replace(/(?:\.git)?\/?$/, "");
     }
     if (b.when && !flags.some((f) => b.when!.includes(f))) continue;
     if (b.only && flags.some((f) => !b.only!.includes(f))) continue;
@@ -3657,15 +4923,30 @@ function bypassCall(seg: string): { rule: string; repo: string } | null {
   return null;
 }
 
-const SHELL_READERS = new Set(["cat", "head", "tail", "sed", "less", "more", "bat", "nl"]);
-const SKILL_REF_RE = new RegExp(String.raw`\/skills\/(${FLOW_SKILLS.join("|")})\/([^/]+\.md)$`);
+const SHELL_READERS = new Set([
+  "cat",
+  "head",
+  "tail",
+  "sed",
+  "less",
+  "more",
+  "bat",
+  "nl",
+]);
+const SKILL_REF_RE = new RegExp(
+  String.raw`\/skills\/(${FLOW_SKILLS.join("|")})\/([^/]+\.md)$`,
+);
 const elvesRoots = new Map<string, boolean>();
 
 /** A directory whose `docs/` are Elves': the machine's (`~/.claude/skills/elves`), the package, a clone or its worktree. */
 function elvesRoot(dir: string): boolean {
   if (dir.endsWith("/elves")) return true;
   const root = dir.replace(/\/\.claude\/worktrees\/[^/]+$/, "");
-  if (!elvesRoots.has(root)) elvesRoots.set(root, existsSync(path.join(root, "skills", "est", "SKILL.md")));
+  if (!elvesRoots.has(root))
+    elvesRoots.set(
+      root,
+      existsSync(path.join(root, "skills", "est", "SKILL.md")),
+    );
   return elvesRoots.get(root)!;
 }
 
@@ -3678,21 +4959,31 @@ function flowRef(file: string): string | null {
 }
 
 /** A shell word as a file: `~` and `$HOME` — the home directory, a relative one — from the record's directory. */
-const shellPath = (word: string, cwd: string) => path.resolve(cwd || "/", word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir()));
+const shellPath = (word: string, cwd: string) =>
+  path.resolve(
+    cwd || "/",
+    word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir()),
+  );
 
 /** The flow's uses in one tool call: flow commands and bypasses in its shell command, reference reads. */
-function usesOf(name: string, input: Any, cwd: string): [Use[3], string, string][] {
+function usesOf(
+  name: string,
+  input: Any,
+  cwd: string,
+): [Use[3], string, string][] {
   const out: [Use[3], string, string][] = [];
   if (name === "Bash" && typeof input.command === "string") {
     for (const seg of commandSegments(input.command)) {
       const call = flowCall(seg);
-      if (call) out.push([call.help ? "help" : "call", call.script, call.words]);
+      if (call)
+        out.push([call.help ? "help" : "call", call.script, call.words]);
       const bypass = bypassCall(seg);
       if (bypass) out.push(["bypass", bypass.rule, bypass.repo]);
       const w = shellWords(seg);
       if (!SHELL_READERS.has(w[0] ?? "")) continue;
       for (const a of w.slice(1)) {
-        const file = a.startsWith("-") || !a.endsWith(".md") ? null : shellPath(a, cwd);
+        const file =
+          a.startsWith("-") || !a.endsWith(".md") ? null : shellPath(a, cwd);
         const ref = file ? flowRef(file) : null;
         if (ref) out.push(["read", ref, file!]);
       }
@@ -3703,7 +4994,8 @@ function usesOf(name: string, input: Any, cwd: string): [Use[3], string, string]
   } else if (name === "Skill") {
     // the Elves plugin's skill is `elves:<name>` (#860), a skill link of a previous version — `<name>`
     const skill = String(input.skill).replace(/^elves:/, "");
-    if (FLOW_SKILLS.includes(skill)) out.push(["read", `${skill}/SKILL.md`, ""]);
+    if (FLOW_SKILLS.includes(skill))
+      out.push(["read", `${skill}/SKILL.md`, ""]);
   }
   return out;
 }
@@ -3720,7 +5012,10 @@ function scanUsageFile(file: string, agent: number, into: UsageSession): void {
     } catch {
       continue;
     }
-    const ts = r?.type === "assistant" && Array.isArray(r.message?.content) ? parseTs(r.timestamp) : null;
+    const ts =
+      r?.type === "assistant" && Array.isArray(r.message?.content)
+        ? parseTs(r.timestamp)
+        : null;
     if (ts === null) continue;
     const cwd = typeof r.cwd === "string" ? r.cwd : "";
     if (cwd && !into.cwds.includes(cwd)) into.cwds.push(cwd);
@@ -3728,8 +5023,14 @@ function scanUsageFile(file: string, agent: number, into: UsageSession): void {
       if (b?.type !== "tool_use") continue;
       first = Math.min(first, ts);
       last = Math.max(last, ts);
-      const uses = usesOf(String(b.name ?? ""), b.input && typeof b.input === "object" ? b.input : {}, cwd);
-      uses.forEach(([kind, what, detail], k) => into.uses.push([ts, agent, `${b.id ?? ts}:${k}`, kind, what, detail]));
+      const uses = usesOf(
+        String(b.name ?? ""),
+        b.input && typeof b.input === "object" ? b.input : {},
+        cwd,
+      );
+      uses.forEach(([kind, what, detail], k) =>
+        into.uses.push([ts, agent, `${b.id ?? ts}:${k}`, kind, what, detail]),
+      );
     }
   }
   if (first <= last) into.spans.push([agent, first, last]);
@@ -3767,13 +5068,17 @@ export interface Universe {
  * (`pathRules` in bin/elves.ts reads the same frontmatter; this is its mirror: est doesn't import the installer).
  */
 export function ruleRefs(docs: string): string[] {
-  return mdIn(docs).filter((f) => {
-    try {
-      return /^---\n(?:[^\n]*\n)*?paths:\n[ \t]+-/.test(readFileSync(path.join(docs, f), "utf8"));
-    } catch {
-      return false;
-    }
-  }).map((f) => `docs/${f}`);
+  return mdIn(docs)
+    .filter((f) => {
+      try {
+        return /^---\n(?:[^\n]*\n)*?paths:\n[ \t]+-/.test(
+          readFileSync(path.join(docs, f), "utf8"),
+        );
+      } catch {
+        return false;
+      }
+    })
+    .map((f) => `docs/${f}`);
 }
 
 /** The skills' directory next to this script: a clone's, the package's or the machine's plugin's. */
@@ -3781,13 +5086,18 @@ const SKILLS_DIR = path.resolve(import.meta.dir, "../..");
 
 /** A script's commands in its --help overview: the words after its name up to the first argument (scripts#cli-help). */
 function overviewCommands(name: string, overview: string): string[] {
-  const re = new RegExp(String.raw`^ {2}(?:bun --no-env-file \S*\/)?${reEscape(name)}((?: [a-z][a-z0-9-]*)+)(?= |$)`, "gm");
+  const re = new RegExp(
+    String.raw`^ {2}(?:bun --no-env-file \S*\/)?${reEscape(name)}((?: [a-z][a-z0-9-]*)+)(?= |$)`,
+    "gm",
+  );
   return [...new Set([...overview.matchAll(re)].map((m) => m[1]!.trim()))];
 }
 
 const mdIn = (dir: string) => {
   try {
-    return readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+    return readdirSync(dir)
+      .filter((f) => f.endsWith(".md"))
+      .sort();
   } catch {
     return [];
   }
@@ -3813,23 +5123,39 @@ function flowUniverse(skillsDir = SKILLS_DIR): Universe {
     for (const fn of names) {
       const file = path.join(dir, fn);
       try {
-        if (statSync(file).isFile() && readFileSync(file, "utf8").startsWith("#!")) scripts.push([fn.replace(/\.(?:ts|sh)$/, ""), file]);
+        if (
+          statSync(file).isFile() &&
+          readFileSync(file, "utf8").startsWith("#!")
+        )
+          scripts.push([fn.replace(/\.(?:ts|sh)$/, ""), file]);
       } catch {
         continue;
       }
     }
   }
-  if (existsSync(path.join(root, "bin", "elves.ts"))) scripts.push(["elves", path.join(root, "bin", "elves.ts")]);
+  if (existsSync(path.join(root, "bin", "elves.ts")))
+    scripts.push(["elves", path.join(root, "bin", "elves.ts")]);
   const names = new Set(scripts.map(([n]) => n));
   const commands: Record<string, string[]> = {};
   for (const [name, file] of scripts) {
     const opts = { encoding: "utf8", timeout: 30_000 } as const;
-    const r = file.endsWith(".sh") ? spawnSync("bash", [file, "--help"], opts) : spawnSync(process.execPath, ["--no-env-file", file, "--help"], opts);
-    const cmds = overviewCommands(name, r.stdout ?? "").filter((c) => !(name === "elves" && names.has(c.split(" ")[0]!)));
+    const r = file.endsWith(".sh")
+      ? spawnSync("bash", [file, "--help"], opts)
+      : spawnSync(process.execPath, ["--no-env-file", file, "--help"], opts);
+    const cmds = overviewCommands(name, r.stdout ?? "").filter(
+      (c) => !(name === "elves" && names.has(c.split(" ")[0]!)),
+    );
     commands[name] = cmds.length ? cmds : [""];
   }
-  const docs = [path.join(root, "docs"), path.join(root, "elves", "docs")].find((d) => existsSync(d));
-  const refs = [...FLOW_SKILLS.flatMap((s) => mdIn(path.join(skillsDir, s)).map((f) => `${s}/${f}`)), ...(docs ? mdIn(docs).map((f) => `docs/${f}`) : [])];
+  const docs = [path.join(root, "docs"), path.join(root, "elves", "docs")].find(
+    (d) => existsSync(d),
+  );
+  const refs = [
+    ...FLOW_SKILLS.flatMap((s) =>
+      mdIn(path.join(skillsDir, s)).map((f) => `${s}/${f}`),
+    ),
+    ...(docs ? mdIn(docs).map((f) => `docs/${f}`) : []),
+  ];
   return { commands, refs, rules: docs ? ruleRefs(docs) : [] };
 }
 
@@ -3864,19 +5190,29 @@ export interface UsageInput {
 }
 
 /** A call's command in the universe; a skill's command through the installer (`elves task-env up`) — the skill's. */
-function commandKey(script: string, words: string, u: Universe): { key: string; known: boolean } {
+function commandKey(
+  script: string,
+  words: string,
+  u: Universe,
+): { key: string; known: boolean } {
   let s = script;
   let ws = words ? words.split(" ") : [];
-  if (s === "elves" && ws[0] && u.commands[ws[0]]) [s, ws] = [ws[0], ws.slice(1)];
+  if (s === "elves" && ws[0] && u.commands[ws[0]])
+    [s, ws] = [ws[0], ws.slice(1)];
   const cmds = u.commands[s];
   if (!cmds) return { key: [s, ...ws].join(" "), known: true }; // a script the universe doesn't have: nothing to check against
   const line = `${ws.join(" ")} `;
-  const hit = cmds.filter((c) => c && line.startsWith(`${c} `)).sort((a, b) => b.length - a.length)[0];
+  const hit = cmds
+    .filter((c) => c && line.startsWith(`${c} `))
+    .sort((a, b) => b.length - a.length)[0];
   if (hit) return { key: `${s} ${hit}`, known: true };
   // the script itself: one without commands (the words are its arguments) or its overview
   if (cmds.includes("") || !ws.length) return { key: s, known: true };
   // a group of commands (`github task --help`) — the words start some command
-  return { key: [s, ...ws].join(" "), known: cmds.some((c) => `${c} `.startsWith(line)) };
+  return {
+    key: [s, ...ws].join(" "),
+    known: cmds.some((c) => `${c} `.startsWith(line)),
+  };
 }
 
 /**
@@ -3885,12 +5221,36 @@ function commandKey(script: string, words: string, u: Universe): { key: string; 
  * directories but `node_modules` — is its work, not a reference), bypasses (a call naming another repository isn't one),
  * and the commands and references without a call.
  */
-export function usageSummary(sessions: UsageInput[], u: Universe, since: number, until: number): Usage {
-  const res: Usage = { since, until, sessions: 0, agents: 0, calls: {}, unknown: [], total: 0, help: 0, reads: {}, bypasses: {}, idle: [], unread: [] };
+export function usageSummary(
+  sessions: UsageInput[],
+  u: Universe,
+  since: number,
+  until: number,
+): Usage {
+  const res: Usage = {
+    since,
+    until,
+    sessions: 0,
+    agents: 0,
+    calls: {},
+    unknown: [],
+    total: 0,
+    help: 0,
+    reads: {},
+    bypasses: {},
+    idle: [],
+    unread: [],
+  };
   const seen = new Set<string>();
   const unknown = new Set<string>();
-  const own = (file: string, paths: string[]) => !!file && !file.includes("/node_modules/") && paths.some((p) => file === p || file.startsWith(p.replace(/\/+$/, "") + "/"));
-  const add = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1);
+  const own = (file: string, paths: string[]) =>
+    !!file &&
+    !file.includes("/node_modules/") &&
+    paths.some(
+      (p) => file === p || file.startsWith(p.replace(/\/+$/, "") + "/"),
+    );
+  const add = (m: Record<string, number>, k: string) =>
+    (m[k] = (m[k] ?? 0) + 1);
   for (const { session: s, repo, paths } of sessions) {
     const spans = s.spans.filter(([, a, z]) => a < until && z >= since);
     if (spans.length) res.sessions++;
@@ -3904,24 +5264,35 @@ export function usageSummary(sessions: UsageInput[], u: Universe, since: number,
         row.calls++;
         res.total++;
         if (agent > 0) row.sub++;
-        if (kind === "help") row.help++, res.help++;
+        if (kind === "help") (row.help++, res.help++);
         if (!known) unknown.add(key);
       } else if (kind === "read") {
         if (!own(detail, paths)) add(res.reads, what);
-      } else if (!detail || detail.toLowerCase() === repo?.toLowerCase()) add(res.bypasses, what);
+      } else if (!detail || detail.toLowerCase() === repo?.toLowerCase())
+        add(res.bypasses, what);
     }
   }
-  for (const [s, cmds] of Object.entries(u.commands)) for (const c of cmds) if (!res.calls[c ? `${s} ${c}` : s]) res.idle.push(c ? `${s} ${c}` : s);
+  for (const [s, cmds] of Object.entries(u.commands))
+    for (const c of cmds)
+      if (!res.calls[c ? `${s} ${c}` : s]) res.idle.push(c ? `${s} ${c}` : s);
   res.idle.sort();
-  res.unread = u.refs.filter((r) => !res.reads[r] && !u.rules?.includes(r)).sort();
+  res.unread = u.refs
+    .filter((r) => !res.reads[r] && !u.rules?.includes(r))
+    .sort();
   res.unknown = [...unknown].sort();
   return res;
 }
 
 /** A table: the first column left-aligned, the numbers right-aligned; no rows — «none». */
 function usageRows(head: string[], rows: string[][]): string[] {
-  const widths = head.map((_, i) => Math.max(...[head, ...rows].map((r) => r[i]!.length)));
-  const fmt = (r: string[]) => r.map((x, i) => (i ? pad(x, widths[i]!, true) : pad(x, widths[0]!))).join("  ").trimEnd();
+  const widths = head.map((_, i) =>
+    Math.max(...[head, ...rows].map((r) => r[i]!.length)),
+  );
+  const fmt = (r: string[]) =>
+    r
+      .map((x, i) => (i ? pad(x, widths[i]!, true) : pad(x, widths[0]!)))
+      .join("  ")
+      .trimEnd();
   return [fmt(head), ...(rows.length ? rows.map(fmt) : ["  none"])];
 }
 
@@ -3934,15 +5305,54 @@ const USAGE_NOTE =
 export function usageTable(u: Usage, title: string): string[] {
   const day = (t: number) => fmtLocal(t).slice(0, 10);
   const days = Math.round((u.until - u.since) / 86400);
-  const byCount = <T>(m: Record<string, T>, n: (v: T) => number) => Object.entries(m).sort((a, b) => n(b[1]) - n(a[1]) || a[0].localeCompare(b[0]));
+  const byCount = <T>(m: Record<string, T>, n: (v: T) => number) =>
+    Object.entries(m).sort(
+      (a, b) => n(b[1]) - n(a[1]) || a[0].localeCompare(b[0]),
+    );
   const unknown = new Set(u.unknown);
-  const out = [`== ${title}: the flow's use over ${days} ${plural(days, "day", "days")} (${day(u.since)} … ${day(u.until)}) — ${u.sessions} ${plural(u.sessions, "session", "sessions")}, ${u.agents} ${plural(u.agents, "subagent", "subagents")} with tool calls`, ""];
-  const calls = byCount(u.calls, (r) => r.calls).map(([k, r]) => [`  ${k}${unknown.has(k) ? NOT_IN_HELP : ""}`, String(r.calls), String(r.sub), String(r.help)]);
-  out.push(...usageRows(["Calls of the flow's commands", "calls", "in subagents", "--help"], calls));
-  out.push(`--help: ${u.help} of ${u.total} ${plural(u.total, "call", "calls")} (${u.total ? Math.round((u.help / u.total) * 100) : 0} %)`, "");
-  out.push(...usageRows(["Reads of the flow's references — Read, a shell read, the Skill tool", "reads"], byCount(u.reads, (n) => n).map(([k, n]) => [`  ${k}`, String(n)])), "");
-  out.push(...usageRows(["Bypasses of the flow's commands — the guard hook's list", "calls"], byCount(u.bypasses, (n) => n).map(([k, n]) => [`  ${k}`, String(n)])), "");
-  out.push("Candidates for removal — nothing called or read them over the period:", `  commands: ${u.idle.join(", ") || "—"}`, `  references: ${u.unread.join(", ") || "—"}`, USAGE_NOTE);
+  const out = [
+    `== ${title}: the flow's use over ${days} ${plural(days, "day", "days")} (${day(u.since)} … ${day(u.until)}) — ${u.sessions} ${plural(u.sessions, "session", "sessions")}, ${u.agents} ${plural(u.agents, "subagent", "subagents")} with tool calls`,
+    "",
+  ];
+  const calls = byCount(u.calls, (r) => r.calls).map(([k, r]) => [
+    `  ${k}${unknown.has(k) ? NOT_IN_HELP : ""}`,
+    String(r.calls),
+    String(r.sub),
+    String(r.help),
+  ]);
+  out.push(
+    ...usageRows(
+      ["Calls of the flow's commands", "calls", "in subagents", "--help"],
+      calls,
+    ),
+  );
+  out.push(
+    `--help: ${u.help} of ${u.total} ${plural(u.total, "call", "calls")} (${u.total ? Math.round((u.help / u.total) * 100) : 0} %)`,
+    "",
+  );
+  out.push(
+    ...usageRows(
+      [
+        "Reads of the flow's references — Read, a shell read, the Skill tool",
+        "reads",
+      ],
+      byCount(u.reads, (n) => n).map(([k, n]) => [`  ${k}`, String(n)]),
+    ),
+    "",
+  );
+  out.push(
+    ...usageRows(
+      ["Bypasses of the flow's commands — the guard hook's list", "calls"],
+      byCount(u.bypasses, (n) => n).map(([k, n]) => [`  ${k}`, String(n)]),
+    ),
+    "",
+  );
+  out.push(
+    "Candidates for removal — nothing called or read them over the period:",
+    `  commands: ${u.idle.join(", ") || "—"}`,
+    `  references: ${u.unread.join(", ") || "—"}`,
+    USAGE_NOTE,
+  );
   return out;
 }
 
@@ -3953,7 +5363,10 @@ const USAGE_CACHE_V = 1;
 function loadUsage(files: string[], since: number): UsageSession[] {
   const file = path.join(CACHE_DIR, "usage.json");
   const sig = `${USAGE_CACHE_V}:${JSON.stringify(BYPASS_RULES.map((r) => [r.label, r.b.only ?? []]))}`;
-  const cache = loadJson<{ sig?: string; files?: Record<string, UsageSession & { mtime: number }> }>(file, {});
+  const cache = loadJson<{
+    sig?: string;
+    files?: Record<string, UsageSession & { mtime: number }>;
+  }>(file, {});
   const files_ = cache.sig === sig ? { ...cache.files } : {};
   let changed = cache.sig !== sig;
   const out: UsageSession[] = [];
@@ -3978,7 +5391,8 @@ function loadUsage(files: string[], since: number): UsageSession[] {
     }
     out.push(s);
   }
-  for (const f of Object.keys(files_)) if (!existsSync(f)) delete files_[f], (changed = true);
+  for (const f of Object.keys(files_))
+    if (!existsSync(f)) (delete files_[f], (changed = true));
   if (changed) saveJson(file, { sig, files: files_ });
   return out;
 }
@@ -3994,18 +5408,23 @@ interface UsageArgs {
  * registry's. Only transcripts: the repository is taken from the registry, GitHub only for a former name of it.
  */
 function cmdUsage(args: UsageArgs): void {
-  if (args.all && args.repo) throw new EstError("pass --repo or --all-repos, not both");
+  if (args.all && args.repo)
+    throw new EstError("pass --repo or --all-repos, not both");
   const registry = loadRegistry();
   const since = parseWhen(args.since);
   const until = nowTs();
-  const named = (full: string) => Object.keys(registry).find((k) => k.toLowerCase() === full.toLowerCase());
+  const named = (full: string) =>
+    Object.keys(registry).find((k) => k.toLowerCase() === full.toLowerCase());
   const pathsOf = (full: string) => registry[full]?.paths ?? [];
   let repos: string[];
   if (args.all) repos = Object.keys(registry).filter((k) => pathsOf(k).length);
   else {
     const given = resolveRepo(args.repo);
     const full = named(given) ?? named(canonicalRepo(given)) ?? given;
-    if (!pathsOf(full).length) throw new EstError(`no local paths for ${full} in ${REGISTRY_PATH} — nowhere to look for transcripts`);
+    if (!pathsOf(full).length)
+      throw new EstError(
+        `no local paths for ${full} in ${REGISTRY_PATH} — nowhere to look for transcripts`,
+      );
     repos = [full];
   }
   const pins = loadPins();
@@ -4013,15 +5432,22 @@ function cmdUsage(args: UsageArgs): void {
   const files = new Set<string>();
   for (const full of repos) {
     for (const f of transcriptFilesIn(pathsOf(full))) files.add(f);
-    for (const f of pinnedTranscripts(full, pins)) files.add(f), pinned.set(f, full);
+    for (const f of pinnedTranscripts(full, pins))
+      (files.add(f), pinned.set(f, full));
   }
   const inputs: UsageInput[] = [];
   for (const s of loadUsage([...files].sort(), since)) {
-    const repo = pinned.get(s.file) ?? repos.find((r) => s.cwds.some((c) => cwdMatches(c, pathsOf(r))));
+    const repo =
+      pinned.get(s.file) ??
+      repos.find((r) => s.cwds.some((c) => cwdMatches(c, pathsOf(r))));
     if (repo) inputs.push({ session: s, repo, paths: pathsOf(repo) });
   }
   const title = args.all ? "all registry repositories" : repos[0]!;
-  for (const line of usageTable(usageSummary(inputs, flowUniverse(), since, until), title)) console.log(line);
+  for (const line of usageTable(
+    usageSummary(inputs, flowUniverse(), since, until),
+    title,
+  ))
+    console.log(line);
 }
 
 // ----------------------------------------------------------------------------
@@ -4094,49 +5520,107 @@ function helpOf(argv: string[]): string | undefined {
 
 function intArg(v: string | undefined, name: string): number | undefined {
   if (v === undefined) return undefined;
-  if (!/^-?\d+$/.test(v)) throw new EstError(`${name}: expected an integer, got «${v}»`);
+  if (!/^-?\d+$/.test(v))
+    throw new EstError(`${name}: expected an integer, got «${v}»`);
   return parseInt(v, 10);
 }
 
 /** The flow doesn't run in a Claude Code cloud session (#837): one line, before help and arguments. */
-const CLOUD_REFUSAL = "the flow doesn't support Claude Code cloud sessions (CLAUDE_CODE_REMOTE=true) — run it in a local session";
+const CLOUD_REFUSAL =
+  "the flow doesn't support Claude Code cloud sessions (CLAUDE_CODE_REMOTE=true) — run it in a local session";
 
 export function main(argv: string[]): number {
-  if (process.env.CLAUDE_CODE_REMOTE === "true") return console.error(CLOUD_REFUSAL), 2;
+  if (process.env.CLAUDE_CODE_REMOTE === "true")
+    return (console.error(CLOUD_REFUSAL), 2);
   const cmd = argv[0];
   const rest = argv.slice(1);
   const help = helpOf(argv);
-  if (help) return console.log(help), 0;
+  if (help) return (console.log(help), 0);
   try {
-    if (!cmd) return console.log(OVERVIEW), 2;
-    if (!Object.hasOwn(HELP, cmd)) throw new EstError(`unknown command «${cmd}»; expected ${Object.keys(HELP).join(", ")} (est --help)`);
+    if (!cmd) return (console.log(OVERVIEW), 2);
+    if (!Object.hasOwn(HELP, cmd))
+      throw new EstError(
+        `unknown command «${cmd}»; expected ${Object.keys(HELP).join(", ")} (est --help)`,
+      );
     if (cmd === "fact") {
       const { values, positionals } = parseArgs({
         args: rest,
         allowPositionals: true,
-        options: { repo: { type: "string" }, write: { type: "boolean", default: false }, gap: { type: "string", default: "30" }, json: { type: "boolean", default: false }, sweep: { type: "boolean", default: false }, since: { type: "string", default: "90d" }, recompute: { type: "boolean", default: false } },
+        options: {
+          repo: { type: "string" },
+          write: { type: "boolean", default: false },
+          gap: { type: "string", default: "30" },
+          json: { type: "boolean", default: false },
+          sweep: { type: "boolean", default: false },
+          since: { type: "string", default: "90d" },
+          recompute: { type: "boolean", default: false },
+        },
       });
-      if (positionals.length > 1) throw new EstError(`extra arguments: ${positionals.slice(1).join(" ")}`);
-      return cmdFact({ number: intArg(positionals[0], "issue number"), repo: values.repo, write: values.write, gap: intArg(values.gap, "--gap")!, json: values.json, sweep: values.sweep, since: values.since, recompute: values.recompute });
+      if (positionals.length > 1)
+        throw new EstError(
+          `extra arguments: ${positionals.slice(1).join(" ")}`,
+        );
+      return cmdFact({
+        number: intArg(positionals[0], "issue number"),
+        repo: values.repo,
+        write: values.write,
+        gap: intArg(values.gap, "--gap")!,
+        json: values.json,
+        sweep: values.sweep,
+        since: values.since,
+        recompute: values.recompute,
+      });
     }
     if (cmd === "period") {
-      const { values } = parseArgs({ args: rest, options: { repo: { type: "string" }, since: { type: "string", multiple: true }, until: { type: "string", multiple: true }, gap: { type: "string", default: "30" } } });
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          repo: { type: "string" },
+          since: { type: "string", multiple: true },
+          until: { type: "string", multiple: true },
+          gap: { type: "string", default: "30" },
+        },
+      });
       const gap = intArg(values.gap, "--gap")!;
       if (gap < 1) throw new EstError(`--gap must be ≥ 1 minute, got ${gap}`);
-      cmdPeriod({ repo: values.repo, periods: parsePeriods(values.since ?? [], values.until ?? []), gap });
+      cmdPeriod({
+        repo: values.repo,
+        periods: parsePeriods(values.since ?? [], values.until ?? []),
+        gap,
+      });
       return 0;
     }
     if (cmd === "usage") {
-      const { values } = parseArgs({ args: rest, options: { repo: { type: "string" }, "all-repos": { type: "boolean", default: false }, since: { type: "string", default: "30d" } } });
-      cmdUsage({ repo: values.repo, all: values["all-repos"], since: values.since });
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          repo: { type: "string" },
+          "all-repos": { type: "boolean", default: false },
+          since: { type: "string", default: "30d" },
+        },
+      });
+      cmdUsage({
+        repo: values.repo,
+        all: values["all-repos"],
+        since: values.since,
+      });
       return 0;
     }
     throw new EstError(`command «${cmd}» has help but no handler`);
   } catch (e) {
     // gh in the sandbox (#868): one line with this very call to run outside it, not gh's TLS error
-    if (e instanceof SandboxRefusal) return console.error(sandboxLine(e, readyCommand(import.meta.path, argv))), 2;
+    if (e instanceof SandboxRefusal)
+      return (
+        console.error(sandboxLine(e, readyCommand(import.meta.path, argv))),
+        2
+      );
     if (e instanceof EstError) die(e.message);
-    if (e && typeof e === "object" && (e as Any).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") die((e as Error).message, 2);
+    if (
+      e &&
+      typeof e === "object" &&
+      (e as Any).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
+    )
+      die((e as Error).message, 2);
     throw e;
   }
 }

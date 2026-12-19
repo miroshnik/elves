@@ -22,7 +22,13 @@ export const PROJECT_REF = "id number title url closed";
 export const LINKED_PROJECTS = `projectsV2(first: 20) { nodes { ${PROJECT_REF} } }`;
 
 /** A project node of a GraphQL answer (the `PROJECT_REF` selection) as `ProjectRef`. */
-export const projectRef = (p: { id: string; number: number; title: string; url: string; closed?: boolean | null }): ProjectRef => ({
+export const projectRef = (p: {
+  id: string;
+  number: number;
+  title: string;
+  url: string;
+  closed?: boolean | null;
+}): ProjectRef => ({
   id: p.id,
   number: p.number,
   title: p.title,
@@ -31,12 +37,20 @@ export const projectRef = (p: { id: string; number: number; title: string; url: 
 });
 
 /** The linked projects of a `LINKED_PROJECTS` answer; an empty node (a project without access) is skipped. */
-export const linkedProjects = (connection: { nodes?: (Parameters<typeof projectRef>[0] | null)[] } | null | undefined): ProjectRef[] =>
+export const linkedProjects = (
+  connection:
+    { nodes?: (Parameters<typeof projectRef>[0] | null)[] } | null | undefined,
+): ProjectRef[] =>
   (connection?.nodes ?? []).flatMap((p) => (p ? [projectRef(p)] : []));
 
 /**
  * The repository's board: the open linked project titled with the repository name, otherwise the first open linked one;
  * no open linked project — no board (#847): the owner gives the board up by closing or unlinking the project.
  */
-export const mainProject = (repo: { name: string; linked: readonly ProjectRef[] }): ProjectRef | null =>
-  repo.linked.find((p) => p.title === repo.name && !p.closed) ?? repo.linked.find((p) => !p.closed) ?? null;
+export const mainProject = (repo: {
+  name: string;
+  linked: readonly ProjectRef[];
+}): ProjectRef | null =>
+  repo.linked.find((p) => p.title === repo.name && !p.closed) ??
+  repo.linked.find((p) => !p.closed) ??
+  null;

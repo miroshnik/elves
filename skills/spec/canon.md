@@ -97,6 +97,7 @@ no decision claims is dead and is deleted.
   element — the plural (`forms`, `routes`, `workflows`), of a product area —
   its user's name; a section — a short name of its statement, its own, not the
   topic's; a section moved from a former decision keeps that decision's name.
+
 - **Decisions are functional and non-functional — both have a check.** What the
   system does is a capability; what it is made of — the architecture model;
   which rules the code obeys — a standard. A quality — performance, security,
@@ -161,6 +162,7 @@ no decision claims is dead and is deleted.
   - every environment variable is declared and read.
 
   Existing unclaimed code — exceptions with an issue, not deletion.
+
 - **A test is for a decision, not for every line,** inside an entry point too.
   A test is needed when all three hold: it's a decision (it could have been
   otherwise), a breakage would go unnoticed (types don't catch it, eyes don't

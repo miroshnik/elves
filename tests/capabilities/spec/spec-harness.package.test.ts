@@ -35,7 +35,11 @@ const STANDARD = [
 
 /** Процесс в каталоге проекта; окружение прогона — без отметок CI и слота: проект сам по себе. */
 function run(cwd: string, cmd: string, args: string[]) {
-  return spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+  return spawnSync(cmd, args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, NO_COLOR: "1" },
+  });
 }
 
 /**
@@ -45,38 +49,85 @@ function run(cwd: string, cmd: string, args: string[]) {
  */
 describe("Харнесс и spec-скрипты — из пакета @miroshnik/elves, без копии флоу в проекте", () => {
   it("тест проекта импортирует харнесс из пакета и проходит под bun test", () => {
-    const proj = packageProject("harness-runners", { "tests/standards/handlers/handlers.test.ts": STANDARD });
+    const proj = packageProject("harness-runners", {
+      "tests/standards/handlers/handlers.test.ts": STANDARD,
+    });
     expect(existsSync(path.join(proj, ".agents"))).toBe(false);
-    const bun = run(proj, process.execPath, ["test", "--reporter=junit", "--reporter-outfile=report.xml"]);
-    expect({ code: exitOf(bun), output: bun.stderr }).toMatchObject({ code: 0, output: expect.stringContaining(" 5 pass\n 0 fail") });
+    const bun = run(proj, process.execPath, [
+      "test",
+      "--reporter=junit",
+      "--reporter-outfile=report.xml",
+    ]);
+    expect({ code: exitOf(bun), output: bun.stderr }).toMatchObject({
+      code: 0,
+      output: expect.stringContaining(" 5 pass\n 0 fail"),
+    });
     // пять тестов харнесса — непустой реестр, includes, нарушитель и по тесту на элемент реестра; элементы — в отчёте
     const report = readFileSync(path.join(proj, "report.xml"), "utf8");
-    for (const name of ["createInvoice is in camelCase", "listInvoices is in camelCase"]) expect(report).toContain(`name="${name}"`);
+    for (const name of [
+      "createInvoice is in camelCase",
+      "listInvoices is in camelCase",
+    ])
+      expect(report).toContain(`name="${name}"`);
   });
 
   it("elves spec-doc и elves spec-diff из node_modules/.bin работают в проекте без копии флоу", () => {
-    const proj = packageProject("spec-scripts", { ".gitignore": "node_modules/\ndocs/spec/\n.spec-report.xml\n" });
-    const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=spec@example.test", "-c", "user.name=spec", "-c", "commit.gpgsign=false", ...args], { cwd: proj, encoding: "utf8" });
+    const proj = packageProject("spec-scripts", {
+      ".gitignore": "node_modules/\ndocs/spec/\n.spec-report.xml\n",
+    });
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.email=spec@example.test",
+          "-c",
+          "user.name=spec",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd: proj, encoding: "utf8" },
+      );
     git("init", "-q", "-b", "main");
     git("add", "-A");
     git("commit", "-q", "-m", "base");
     writeTree(proj, {
-      "tests/capabilities/invoices/invoices.md": "Invoices go to the accountant as PDF.\n",
-      "tests/capabilities/invoices/invoices.test.ts": 'import { describe, expect, it } from "bun:test";\n\ndescribe("Invoices export", () => {\n  it("an invoice exports to PDF", () => expect(1).toBe(1));\n});\n',
+      "tests/capabilities/invoices/invoices.md":
+        "Invoices go to the accountant as PDF.\n",
+      "tests/capabilities/invoices/invoices.test.ts":
+        'import { describe, expect, it } from "bun:test";\n\ndescribe("Invoices export", () => {\n  it("an invoice exports to PDF", () => expect(1).toBe(1));\n});\n',
     });
     git("add", "-A");
     git("commit", "-q", "-m", "head");
     const elves = path.join(proj, "node_modules/.bin/elves");
 
     const diff = run(proj, elves, ["spec-diff", "--base", "HEAD~1"]);
-    expect({ code: exitOf(diff), stderr: diff.stderr }).toEqual({ code: 0, stderr: "" });
+    expect({ code: exitOf(diff), stderr: diff.stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
     expect(diff.stdout).toContain("an invoice exports to PDF");
 
-    const report = run(proj, process.execPath, ["test", "--reporter=junit", "--reporter-outfile=.spec-report.xml"]);
+    const report = run(proj, process.execPath, [
+      "test",
+      "--reporter=junit",
+      "--reporter-outfile=.spec-report.xml",
+    ]);
     expect(exitOf(report)).toBe(0);
     const doc = run(proj, elves, ["spec-doc", ".spec-report.xml", "--strict"]);
-    expect({ code: exitOf(doc), stderr: doc.stderr }).toMatchObject({ code: 0, stderr: expect.stringContaining("capabilities 1, architecture 0, standards 0, 1 test") });
-    expect(readFileSync(path.join(proj, "docs/spec/capabilities/invoices.md"), "utf8")).toContain("an invoice exports to PDF");
+    expect({ code: exitOf(doc), stderr: doc.stderr }).toMatchObject({
+      code: 0,
+      stderr: expect.stringContaining(
+        "capabilities 1, architecture 0, standards 0, 1 test",
+      ),
+    });
+    expect(
+      readFileSync(
+        path.join(proj, "docs/spec/capabilities/invoices.md"),
+        "utf8",
+      ),
+    ).toContain("an invoice exports to PDF");
   });
 
   /**
@@ -86,17 +137,45 @@ describe("Харнесс и spec-скрипты — из пакета @miroshnik
    */
   it("репортёр knip — экспорт @miroshnik/elves/spec/knip-hints: под Bun и под Node его file — файл репортёра в пакете, knip --reporter печатает им подсказки", () => {
     const proj = packageProject("knip-hints-export", {
-      "probe.mjs": 'import knipHints from "@miroshnik/elves/spec/knip-hints";\nconsole.log(knipHints.file);\n',
+      "probe.mjs":
+        'import knipHints from "@miroshnik/elves/spec/knip-hints";\nconsole.log(knipHints.file);\n',
       "src/used.ts": "export const used = 1;\n",
       "src/index.ts": 'import { used } from "./used.ts";\nconsole.log(used);\n',
-      "knip.json": JSON.stringify({ entry: ["src/index.ts", "src/missing.ts"], project: ["src/**/*.ts"] }) + "\n",
+      "knip.json":
+        JSON.stringify({
+          entry: ["src/index.ts", "src/missing.ts"],
+          project: ["src/**/*.ts"],
+        }) + "\n",
     });
-    const reporter = path.join(realpathSync(proj), "node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs");
-    for (const runtime of [[process.execPath, "--no-env-file"], ["node"]] as const) {
+    const reporter = path.join(
+      realpathSync(proj),
+      "node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs",
+    );
+    for (const runtime of [
+      [process.execPath, "--no-env-file"],
+      ["node"],
+    ] as const) {
       const r = run(proj, runtime[0], [...runtime.slice(1), "probe.mjs"]);
-      expect({ runtime: runtime[0], code: exitOf(r), file: r.stdout.trim(), stderr: r.stderr }).toEqual({ runtime: runtime[0], code: 0, file: reporter, stderr: "" });
+      expect({
+        runtime: runtime[0],
+        code: exitOf(r),
+        file: r.stdout.trim(),
+        stderr: r.stderr,
+      }).toEqual({ runtime: runtime[0], code: 0, file: reporter, stderr: "" });
     }
-    const knip = run(proj, "node", [path.join(REPO, "node_modules/knip/bin/knip.js"), "--reporter", "json", "--reporter", reporter]);
-    expect(knip.stdout.trim().split("\n").at(-1)).toBe(JSON.stringify({ configurationHints: [{ type: "entry-empty", identifier: "src/missing.ts", workspace: "." }] }));
+    const knip = run(proj, "node", [
+      path.join(REPO, "node_modules/knip/bin/knip.js"),
+      "--reporter",
+      "json",
+      "--reporter",
+      reporter,
+    ]);
+    expect(knip.stdout.trim().split("\n").at(-1)).toBe(
+      JSON.stringify({
+        configurationHints: [
+          { type: "entry-empty", identifier: "src/missing.ts", workspace: "." },
+        ],
+      }),
+    );
   });
 });

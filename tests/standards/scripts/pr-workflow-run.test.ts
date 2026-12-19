@@ -27,8 +27,24 @@ interface Copy {
 const viaJq =
   (program: string): Read =>
   (on, base) => {
-    const r = spawnSync("jq", ["-n", "--argjson", "on", JSON.stringify(on), "--arg", "base", base, `${program} $on | pr_run($base)`], { encoding: "utf8", timeout: SPAWN_TIMEOUT });
-    if (r.status !== 0) throw new Error(`jq не разобрал правило: ${exitOf(r)} ${r.stderr.trim()}`);
+    const r = spawnSync(
+      "jq",
+      [
+        "-n",
+        "--argjson",
+        "on",
+        JSON.stringify(on),
+        "--arg",
+        "base",
+        base,
+        `${program} $on | pr_run($base)`,
+      ],
+      { encoding: "utf8", timeout: SPAWN_TIMEOUT },
+    );
+    if (r.status !== 0)
+      throw new Error(
+        `jq не разобрал правило: ${exitOf(r)} ${r.stderr.trim()}`,
+      );
     return JSON.parse(r.stdout) as Run;
   };
 
@@ -36,7 +52,9 @@ const viaJq =
 const unreadable =
   (file: string): Read =>
   () => {
-    throw new Error(`${file}: PR_RUN не строкой в одинарных кавычках — правило не прочитать`);
+    throw new Error(
+      `${file}: PR_RUN не строкой в одинарных кавычках — правило не прочитать`,
+    );
   };
 
 /**
@@ -44,7 +62,12 @@ const unreadable =
  * (`skills/<скилл>/scripts/`); новая копия попадает под таблицу сама.
  */
 async function copies(): Promise<Copy[]> {
-  const dirs = ["bin", ...readdirSync(path.join(ROOT, "skills")).sort().map((s) => `skills/${s}/scripts`)];
+  const dirs = [
+    "bin",
+    ...readdirSync(path.join(ROOT, "skills"))
+      .sort()
+      .map((s) => `skills/${s}/scripts`),
+  ];
   const out: Copy[] = [];
   for (const dir of dirs) {
     let files: string[];
@@ -73,54 +96,242 @@ async function copies(): Promise<Copy[]> {
 // база PR задачи — main; PR задачи пачки — в ветку пачки той формы, что даёт task queue
 const MAIN = "main";
 const BATCH = "batch/2026-01-01-1";
-const pr = (filter: unknown) => ({ pull_request: filter, push: { branches: [MAIN] } });
+const pr = (filter: unknown) => ({
+  pull_request: filter,
+  push: { branches: [MAIN] },
+});
 
 /** Таблица: `on:` workflow, база PR и ответ на «прогон на PR в эту базу». */
 const TABLE: { on: unknown; base: string; run: Run; why: string }[] = [
   // формы on:
   { on: "pull_request", base: MAIN, run: "yes", why: "on: pull_request" },
-  { on: ["push", "pull_request"], base: MAIN, run: "yes", why: "on: [push, pull_request]" },
-  { on: pr(null), base: MAIN, run: "yes", why: "pull_request: без фильтров (null)" },
-  { on: { pull_request: {} }, base: BATCH, run: "yes", why: "pull_request: {} — любая база" },
+  {
+    on: ["push", "pull_request"],
+    base: MAIN,
+    run: "yes",
+    why: "on: [push, pull_request]",
+  },
+  {
+    on: pr(null),
+    base: MAIN,
+    run: "yes",
+    why: "pull_request: без фильтров (null)",
+  },
+  {
+    on: { pull_request: {} },
+    base: BATCH,
+    run: "yes",
+    why: "pull_request: {} — любая база",
+  },
   { on: "push", base: MAIN, run: "no", why: "on: push" },
-  { on: ["push", "workflow_dispatch"], base: MAIN, run: "no", why: "массив без pull_request" },
-  { on: { push: { branches: [MAIN] } }, base: MAIN, run: "no", why: "только push" },
-  { on: "pull_request_target", base: MAIN, run: "no", why: "pull_request_target — прогон в базе, не на голове PR" },
+  {
+    on: ["push", "workflow_dispatch"],
+    base: MAIN,
+    run: "no",
+    why: "массив без pull_request",
+  },
+  {
+    on: { push: { branches: [MAIN] } },
+    base: MAIN,
+    run: "no",
+    why: "только push",
+  },
+  {
+    on: "pull_request_target",
+    base: MAIN,
+    run: "no",
+    why: "pull_request_target — прогон в базе, не на голове PR",
+  },
   { on: null, base: MAIN, run: "no", why: "нет on:" },
-  { on: { pull_request: ["opened"] }, base: MAIN, run: "unknown", why: "pull_request — не объект и не null" },
+  {
+    on: { pull_request: ["opened"] },
+    base: MAIN,
+    run: "unknown",
+    why: "pull_request — не объект и не null",
+  },
   // ветки: * и **
-  { on: pr({ branches: ["develop", "m*n"] }), base: MAIN, run: "yes", why: "ветки, пускающие базовую" },
-  { on: pr({ branches: ["release/**"] }), base: MAIN, run: "no", why: "ветки без базовой" },
-  { on: pr({ branches: ["release/*"] }), base: "release/a/b", run: "no", why: "* не пускает /" },
-  { on: pr({ branches: ["release/**"] }), base: "release/a/b", run: "yes", why: "** пускает /" },
-  { on: pr({ branches: ["v1.0"] }), base: "v1x0", run: "no", why: "точка — сама точка" },
-  { on: pr({ branches: "main" }), base: MAIN, run: "yes", why: "шаблон строкой, а не списком" },
-  { on: pr({ "branches-ignore": ["release/**"] }), base: MAIN, run: "yes", why: "branches-ignore без базовой" },
-  { on: pr({ branches: [MAIN] }), base: BATCH, run: "no", why: "pull_request только в main — PR в ветку пачки без прогона" },
-  { on: pr({ branches: [MAIN, "release/**"] }), base: BATCH, run: "no", why: "main и release/** — без ветки пачки" },
-  { on: pr({ branches: [MAIN, "batch/**"] }), base: BATCH, run: "yes", why: "ветки с веткой пачки" },
-  { on: pr({ branches: ["batch/*"] }), base: BATCH, run: "yes", why: "batch/* — ветка пачки без / после batch/" },
-  { on: pr({ "branches-ignore": ["batch/**"] }), base: BATCH, run: "no", why: "branches-ignore с веткой пачки" },
-  { on: pr({ "branches-ignore": ["batch/**"] }), base: MAIN, run: "yes", why: "шаблон пачек: PR в main идёт" },
+  {
+    on: pr({ branches: ["develop", "m*n"] }),
+    base: MAIN,
+    run: "yes",
+    why: "ветки, пускающие базовую",
+  },
+  {
+    on: pr({ branches: ["release/**"] }),
+    base: MAIN,
+    run: "no",
+    why: "ветки без базовой",
+  },
+  {
+    on: pr({ branches: ["release/*"] }),
+    base: "release/a/b",
+    run: "no",
+    why: "* не пускает /",
+  },
+  {
+    on: pr({ branches: ["release/**"] }),
+    base: "release/a/b",
+    run: "yes",
+    why: "** пускает /",
+  },
+  {
+    on: pr({ branches: ["v1.0"] }),
+    base: "v1x0",
+    run: "no",
+    why: "точка — сама точка",
+  },
+  {
+    on: pr({ branches: "main" }),
+    base: MAIN,
+    run: "yes",
+    why: "шаблон строкой, а не списком",
+  },
+  {
+    on: pr({ "branches-ignore": ["release/**"] }),
+    base: MAIN,
+    run: "yes",
+    why: "branches-ignore без базовой",
+  },
+  {
+    on: pr({ branches: [MAIN] }),
+    base: BATCH,
+    run: "no",
+    why: "pull_request только в main — PR в ветку пачки без прогона",
+  },
+  {
+    on: pr({ branches: [MAIN, "release/**"] }),
+    base: BATCH,
+    run: "no",
+    why: "main и release/** — без ветки пачки",
+  },
+  {
+    on: pr({ branches: [MAIN, "batch/**"] }),
+    base: BATCH,
+    run: "yes",
+    why: "ветки с веткой пачки",
+  },
+  {
+    on: pr({ branches: ["batch/*"] }),
+    base: BATCH,
+    run: "yes",
+    why: "batch/* — ветка пачки без / после batch/",
+  },
+  {
+    on: pr({ "branches-ignore": ["batch/**"] }),
+    base: BATCH,
+    run: "no",
+    why: "branches-ignore с веткой пачки",
+  },
+  {
+    on: pr({ "branches-ignore": ["batch/**"] }),
+    base: MAIN,
+    run: "yes",
+    why: "шаблон пачек: PR в main идёт",
+  },
   // ветки: отрицание, ?, +, […] — по шпаргалке шаблонов GitHub
-  { on: pr({ branches: ["**", "!release/**"] }), base: MAIN, run: "yes", why: "отрицание снимает не базовую" },
-  { on: pr({ branches: ["**", "!main"] }), base: MAIN, run: "no", why: "отрицание снимает базовую" },
-  { on: pr({ branches: ["**", "!batch/*"] }), base: BATCH, run: "no", why: "отрицание снимает ветку пачки" },
-  { on: pr({ branches: ["**", "!batch/**", "batch/2026-*"] }), base: BATCH, run: "yes", why: "позднее положительное возвращает снятое отрицанием" },
-  { on: pr({ branches: ["re!ease"] }), base: "re!ease", run: "yes", why: "! не в начале — сам символ" },
-  { on: pr({ branches: ["mains?"] }), base: MAIN, run: "yes", why: "? — ноль или один предыдущий символ" },
-  { on: pr({ branches: ["v1+"] }), base: "v111", run: "yes", why: "+ — один или больше предыдущего символа" },
-  { on: pr({ branches: ["release/v[0-9]"] }), base: "release/v2", run: "yes", why: "[…] — символ из диапазона" },
-  { on: pr({ branches: ["release/v[0-9]"] }), base: "release/vx", run: "no", why: "[…] — символ вне диапазона" },
-  { on: pr({ branches: ["[main"] }), base: MAIN, run: "no", why: "шаблон, который не разобрать, ветку не берёт" },
+  {
+    on: pr({ branches: ["**", "!release/**"] }),
+    base: MAIN,
+    run: "yes",
+    why: "отрицание снимает не базовую",
+  },
+  {
+    on: pr({ branches: ["**", "!main"] }),
+    base: MAIN,
+    run: "no",
+    why: "отрицание снимает базовую",
+  },
+  {
+    on: pr({ branches: ["**", "!batch/*"] }),
+    base: BATCH,
+    run: "no",
+    why: "отрицание снимает ветку пачки",
+  },
+  {
+    on: pr({ branches: ["**", "!batch/**", "batch/2026-*"] }),
+    base: BATCH,
+    run: "yes",
+    why: "позднее положительное возвращает снятое отрицанием",
+  },
+  {
+    on: pr({ branches: ["re!ease"] }),
+    base: "re!ease",
+    run: "yes",
+    why: "! не в начале — сам символ",
+  },
+  {
+    on: pr({ branches: ["mains?"] }),
+    base: MAIN,
+    run: "yes",
+    why: "? — ноль или один предыдущий символ",
+  },
+  {
+    on: pr({ branches: ["v1+"] }),
+    base: "v111",
+    run: "yes",
+    why: "+ — один или больше предыдущего символа",
+  },
+  {
+    on: pr({ branches: ["release/v[0-9]"] }),
+    base: "release/v2",
+    run: "yes",
+    why: "[…] — символ из диапазона",
+  },
+  {
+    on: pr({ branches: ["release/v[0-9]"] }),
+    base: "release/vx",
+    run: "no",
+    why: "[…] — символ вне диапазона",
+  },
+  {
+    on: pr({ branches: ["[main"] }),
+    base: MAIN,
+    run: "no",
+    why: "шаблон, который не разобрать, ветку не берёт",
+  },
   // фильтр путей и types: без диффа PR и события не решить
-  { on: pr({ paths: ["src/**"] }), base: MAIN, run: "unknown", why: "фильтр путей" },
-  { on: pr({ "paths-ignore": ["docs/**"] }), base: MAIN, run: "unknown", why: "фильтр путей paths-ignore" },
-  { on: pr({ types: ["labeled"] }), base: MAIN, run: "unknown", why: "types без synchronize" },
-  { on: pr({ types: ["opened", "synchronize"] }), base: MAIN, run: "yes", why: "types с synchronize" },
-  { on: pr({ branches: ["release/**"], paths: ["src/**"] }), base: MAIN, run: "no", why: "ветки без базовой решают раньше фильтра путей" },
-  { on: pr({ branches: [MAIN], paths: ["src/**"] }), base: MAIN, run: "unknown", why: "ветки с базовой и фильтр путей" },
-  { on: pr({ "branches-ignore": [MAIN], types: ["labeled"] }), base: MAIN, run: "no", why: "branches-ignore с базовой решает раньше types" },
+  {
+    on: pr({ paths: ["src/**"] }),
+    base: MAIN,
+    run: "unknown",
+    why: "фильтр путей",
+  },
+  {
+    on: pr({ "paths-ignore": ["docs/**"] }),
+    base: MAIN,
+    run: "unknown",
+    why: "фильтр путей paths-ignore",
+  },
+  {
+    on: pr({ types: ["labeled"] }),
+    base: MAIN,
+    run: "unknown",
+    why: "types без synchronize",
+  },
+  {
+    on: pr({ types: ["opened", "synchronize"] }),
+    base: MAIN,
+    run: "yes",
+    why: "types с synchronize",
+  },
+  {
+    on: pr({ branches: ["release/**"], paths: ["src/**"] }),
+    base: MAIN,
+    run: "no",
+    why: "ветки без базовой решают раньше фильтра путей",
+  },
+  {
+    on: pr({ branches: [MAIN], paths: ["src/**"] }),
+    base: MAIN,
+    run: "unknown",
+    why: "ветки с базовой и фильтр путей",
+  },
+  {
+    on: pr({ "branches-ignore": [MAIN], types: ["labeled"] }),
+    base: MAIN,
+    run: "no",
+    why: "branches-ignore с базовой решает раньше types",
+  },
 ];
 
 const label = (row: (typeof TABLE)[number]) => `${row.why} (база ${row.base})`;
@@ -164,12 +375,21 @@ describe("Прогон workflow на PR в базу решает одно пра
     items: registry,
     key: (c) => c.file,
     includes: [INSTALLER, CI_WAIT],
-    name: (c) => `${c.file} отвечает на «прогон workflow на PR в базу» по таблице`,
+    name: (c) =>
+      `${c.file} отвечает на «прогон workflow на PR в базу» по таблице`,
     check: (c) => {
-      const wrong = mismatches(c.read).map((m) => `${m.why}: ${m.got}, а по правилу — ${m.want}`);
-      if (wrong.length) throw new Error(`${c.file}: правило прогона workflow на PR расходится с таблицей:\n${wrong.join("\n")}`);
+      const wrong = mismatches(c.read).map(
+        (m) => `${m.why}: ${m.got}, а по правилу — ${m.want}`,
+      );
+      if (wrong.length)
+        throw new Error(
+          `${c.file}: правило прогона workflow на PR расходится с таблицей:\n${wrong.join("\n")}`,
+        );
     },
-    violator: { name: "pr_expects до стандарта: отрицание и ?, +, […] в ветках — «не решить»", item: before },
+    violator: {
+      name: "pr_expects до стандарта: отрицание и ?, +, […] в ветках — «не решить»",
+      item: before,
+    },
   });
 
   it("таблица ловит расхождение копий до стандарта: отрицание и ?, +, […] в ветках у pr_expects", () => {
@@ -188,9 +408,20 @@ describe("Прогон workflow на PR в базу решает одно пра
   });
 
   it("фильтр путей и types без synchronize — «не решить» у обеих копий", () => {
-    const rows = TABLE.filter((r) => /^фильтр путей|^types без synchronize/.test(r.why));
-    expect(rows.map(label)).toEqual(["фильтр путей (база main)", "фильтр путей paths-ignore (база main)", "types без synchronize (база main)"]);
-    const answers = Object.fromEntries(registry.map((c) => [c.file, rows.map((r) => c.read(r.on, r.base))]));
-    expect(answers).toEqual({ [INSTALLER]: ["unknown", "unknown", "unknown"], [CI_WAIT]: ["unknown", "unknown", "unknown"] });
+    const rows = TABLE.filter((r) =>
+      /^фильтр путей|^types без synchronize/.test(r.why),
+    );
+    expect(rows.map(label)).toEqual([
+      "фильтр путей (база main)",
+      "фильтр путей paths-ignore (база main)",
+      "types без synchronize (база main)",
+    ]);
+    const answers = Object.fromEntries(
+      registry.map((c) => [c.file, rows.map((r) => c.read(r.on, r.base))]),
+    );
+    expect(answers).toEqual({
+      [INSTALLER]: ["unknown", "unknown", "unknown"],
+      [CI_WAIT]: ["unknown", "unknown", "unknown"],
+    });
   });
 });

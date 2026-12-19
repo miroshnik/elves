@@ -11,11 +11,19 @@ type Fn = (...args: unknown[]) => unknown;
 const recorded = (fn: Fn): Fn =>
   function (this: unknown, ...args) {
     const [first] = args as [string[] | { cmd: string[] }];
-    const file = /(\/[^\s():]+\.test\.ts):\d/.exec(new Error().stack ?? "")?.[1];
+    const file = /(\/[^\s():]+\.test\.ts):\d/.exec(
+      new Error().stack ?? "",
+    )?.[1];
     const cmd = Array.isArray(first) ? first : first.cmd;
-    appendFileSync(process.env.SPAWN_JOURNAL!, `${file ? path.relative(process.cwd(), file) : "?"}: ${JSON.stringify(cmd.join(" "))}\n`);
+    appendFileSync(
+      process.env.SPAWN_JOURNAL!,
+      `${file ? path.relative(process.cwd(), file) : "?"}: ${JSON.stringify(cmd.join(" "))}\n`,
+    );
     return fn.apply(this, args);
   };
 
 Error.stackTraceLimit = 100;
-Object.assign(Bun, { spawn: recorded(Bun.spawn as Fn), spawnSync: recorded(Bun.spawnSync as Fn) });
+Object.assign(Bun, {
+  spawn: recorded(Bun.spawn as Fn),
+  spawnSync: recorded(Bun.spawnSync as Fn),
+});

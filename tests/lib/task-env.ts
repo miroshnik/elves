@@ -6,10 +6,18 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const SCRIPT = fileURLToPath(new URL("../../skills/task-env/scripts/task-env.ts", import.meta.url));
-export const COMPOSE = fileURLToPath(new URL("../../skills/task-env/proxy/compose.yaml", import.meta.url));
+export const SCRIPT = fileURLToPath(
+  new URL("../../skills/task-env/scripts/task-env.ts", import.meta.url),
+);
+export const COMPOSE = fileURLToPath(
+  new URL("../../skills/task-env/proxy/compose.yaml", import.meta.url),
+);
 
-export function run(cmd: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
+export function run(
+  cmd: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const r = spawnSync(cmd, args, { encoding: "utf8", env });
   if (r.error) throw r.error;
   return r;
@@ -32,7 +40,8 @@ export const FAKE_GH = [
 ].join("\n");
 
 /** Журнал подставной команды: строки вызовов. */
-export const calls = (log: string) => readFileSync(log, "utf8").split("\n").filter(Boolean);
+export const calls = (log: string) =>
+  readFileSync(log, "utf8").split("\n").filter(Boolean);
 
 /** Ждать события дольше этого — ошибка с объяснением, а не таймаут теста без него. */
 export const PATIENCE = 30_000;
@@ -41,7 +50,10 @@ const ASK = 1_000;
 
 /** Запрос через прокси на `127.0.0.1:<port>` с заголовком Host — так браузер приходит по адресу `*.localhost`. */
 export async function proxyGet(port: string, host: string, timeout = PATIENCE) {
-  const r = await fetch(`http://127.0.0.1:${port}/`, { headers: { Host: host }, signal: AbortSignal.timeout(timeout) });
+  const r = await fetch(`http://127.0.0.1:${port}/`, {
+    headers: { Host: host },
+    signal: AbortSignal.timeout(timeout),
+  });
   return { status: r.status, body: await r.text() };
 }
 
@@ -50,7 +62,12 @@ export async function proxyGet(port: string, host: string, timeout = PATIENCE) {
  * дошло, идёт на адрес остановленного контейнера (стек пересоздан, у e2e — с чистыми томами) и висит до таймаута
  * Traefik (504 через 30 с) — у каждого запроса свой короткий таймаут, неответ — «ещё нет», а не TimeoutError.
  */
-export async function untilAnswer(port: string, host: string, status: number, patience = PATIENCE) {
+export async function untilAnswer(
+  port: string,
+  host: string,
+  status: number,
+  patience = PATIENCE,
+) {
   const deadline = Date.now() + patience;
   let last = { status: 0, body: "" };
   while (Date.now() < deadline) {
@@ -63,5 +80,7 @@ export async function untilAnswer(port: string, host: string, status: number, pa
     if (last.status === status) return last;
     await Bun.sleep(100);
   }
-  throw new Error(`${host}: за ${patience / 1000} с не дождались ${status}, последний ответ ${last.status} ${last.body.slice(0, 200)}`);
+  throw new Error(
+    `${host}: за ${patience / 1000} с не дождались ${status}, последний ответ ${last.status} ${last.body.slice(0, 200)}`,
+  );
 }

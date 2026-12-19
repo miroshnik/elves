@@ -4,7 +4,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "bun:test";
 
 import { pinLine } from "../../../skills/github/scripts/github.ts";
-import { codeOnly, invariant, source, sources } from "../../../skills/spec/scripts/harness.ts";
+import {
+  codeOnly,
+  invariant,
+  source,
+  sources,
+} from "../../../skills/spec/scripts/harness.ts";
 import type { SourceFile } from "../../../skills/spec/scripts/harness.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -31,7 +36,12 @@ async function copies(): Promise<Copy[]> {
       continue;
     }
     for (const f of files) {
-      if (!/^export function sessionPin\(/m.test(readFileSync(path.join(dir, f), "utf8"))) continue;
+      if (
+        !/^export function sessionPin\(/m.test(
+          readFileSync(path.join(dir, f), "utf8"),
+        )
+      )
+        continue;
       const mod = await import(pathToFileURL(path.join(dir, f)).href);
       out.push({ skill, parse: mod.sessionPin });
     }
@@ -44,10 +54,22 @@ const task = (slug: string, number: number): Pin => ({ slug, number });
 /** Таблица канона: текст файла закрепления и ответ на «за какой задачей сессия?» — задача или `null`. */
 const TABLE: { text: string; want: Pin; why: string }[] = [
   { text: "o/r#42", want: task("o/r", 42), why: "задача owner/repo#N" },
-  { text: "o/r#42\n", want: task("o/r", 42), why: "перевод строки в конце файла" },
+  {
+    text: "o/r#42\n",
+    want: task("o/r", 42),
+    why: "перевод строки в конце файла",
+  },
   { text: "  o/r#42 \n", want: task("o/r", 42), why: "пробелы по краям" },
-  { text: "Owner/My.Repo_x-1#7", want: task("Owner/My.Repo_x-1", 7), why: "репозиторий как записан: регистр, точка, подчёркивание, дефис" },
-  { text: "o/r#420", want: task("o/r", 420), why: "номер целиком, не его начало" },
+  {
+    text: "Owner/My.Repo_x-1#7",
+    want: task("Owner/My.Repo_x-1", 7),
+    why: "репозиторий как записан: регистр, точка, подчёркивание, дефис",
+  },
+  {
+    text: "o/r#420",
+    want: task("o/r", 420),
+    why: "номер целиком, не его начало",
+  },
   { text: "", want: null, why: "пустой файл" },
   { text: "49\n", want: null, why: "номер без репозитория" },
   { text: "#49", want: null, why: "номер без репозитория" },
@@ -58,7 +80,11 @@ const TABLE: { text: string; want: Pin; why: string }[] = [
   { text: "o/r#49x", want: null, why: "хвост за номером" },
   { text: "o/r #49", want: null, why: "пробел внутри" },
   { text: "o/r#49\no/r#50\n", want: null, why: "две строки — не одна задача" },
-  { text: "https://github.com/o/r/issues/49", want: null, why: "ссылка на задачу" },
+  {
+    text: "https://github.com/o/r/issues/49",
+    want: null,
+    why: "ссылка на задачу",
+  },
   { text: "*\n", want: null, why: ".gitignore каталога" },
 ];
 
@@ -67,7 +93,8 @@ const show = (p: Pin) => (p ? `${p.slug}#${p.number}` : "не закреплен
 /** Строки таблицы, на которые копия отвечает не по канону. */
 function mismatches(parse: Parse): string[] {
   return TABLE.filter((row) => show(parse(row.text)) !== show(row.want)).map(
-    (row) => `${JSON.stringify(row.text)}: ${show(parse(row.text))}, а по канону — ${show(row.want)} (${row.why})`,
+    (row) =>
+      `${JSON.stringify(row.text)}: ${show(parse(row.text))}, а по канону — ${show(row.want)} (${row.why})`,
   );
 }
 
@@ -78,8 +105,10 @@ const unanchored: Parse = (text) => {
 };
 
 // каталог закреплений в коде: сегмент "sessions" сразу под каталогом — path.join(<каталог>, "sessions", …) — или PINS_DIR est
-const PINS_DIR = /path\.join\(\s*[\w$.]+(?:\([^()]*\))?\s*,\s*["'`]sessions["'`]|\bPINS_DIR\b/;
-const readsPins = (f: SourceFile): boolean => PINS_DIR.test(codeOnly(f.text, f.file));
+const PINS_DIR =
+  /path\.join\(\s*[\w$.]+(?:\([^()]*\))?\s*,\s*["'`]sessions["'`]|\bPINS_DIR\b/;
+const readsPins = (f: SourceFile): boolean =>
+  PINS_DIR.test(codeOnly(f.text, f.file));
 
 const registry = await copies();
 
@@ -92,17 +121,31 @@ describe("Закрепление разбирается одинаково в gi
     name: (c) => `${c.skill}: owner/repo#N — задача, другое — не закрепление`,
     check: (c) => {
       const wrong = mismatches(c.parse);
-      if (wrong.length) throw new Error(`${c.skill}: разбор закрепления расходится с каноном:\n${wrong.join("\n")}`);
+      if (wrong.length)
+        throw new Error(
+          `${c.skill}: разбор закрепления расходится с каноном:\n${wrong.join("\n")}`,
+        );
     },
-    violator: { name: "разбор без якорей: задача — первое owner/repo#N в строке", item: { skill: "без якорей", parse: unanchored } },
+    violator: {
+      name: "разбор без якорей: задача — первое owner/repo#N в строке",
+      item: { skill: "без якорей", parse: unanchored },
+    },
   });
 
   it("строку, которую пишет github task status, каждая копия разбирает как ту же задачу", () => {
-    expect(registry.map((c) => `${c.skill}: ${show(c.parse(pinLine("Owner/My.Repo", 463)))}`)).toEqual(registry.map((c) => `${c.skill}: Owner/My.Repo#463`));
+    expect(
+      registry.map(
+        (c) => `${c.skill}: ${show(c.parse(pinLine("Owner/My.Repo", 463)))}`,
+      ),
+    ).toEqual(registry.map((c) => `${c.skill}: Owner/My.Repo#463`));
   });
 
   it("таблица ловит расхождения разбора без якорей: лишний сегмент пути, хвост за номером, вторая строка", () => {
-    expect(mismatches(unanchored).map((m) => m.split(":")[0])).toEqual(['"o/r/x#49"', '"o/r#49x"', '"o/r#49\\no/r#50\\n"']);
+    expect(mismatches(unanchored).map((m) => m.split(":")[0])).toEqual([
+      '"o/r/x#49"',
+      '"o/r#49x"',
+      '"o/r#49\\no/r#50\\n"',
+    ]);
   });
 });
 
@@ -114,11 +157,26 @@ describe("Скрипт, читающий каталог sessions/, разбир�
     includes: ["skills/est/scripts/est.ts", "skills/github/scripts/github.ts"],
     name: (f) => `${f.file} разбирает закрепление через sessionPin`,
     check: (f) => {
-      if (!/\bsessionPin\(/.test(codeOnly(f.text, f.file))) throw new Error(`${f.file} читает каталог закреплений sessions/ без sessionPin`);
+      if (!/\bsessionPin\(/.test(codeOnly(f.text, f.file)))
+        throw new Error(
+          `${f.file} читает каталог закреплений sessions/ без sessionPin`,
+        );
     },
     violator: [
-      { name: "скрипт берёт строку файла закрепления как есть", item: source("skills/x/scripts/x.ts", 'const task = readFileSync(path.join(EST_DIR, "sessions", id), "utf8").trim();\n') },
-      { name: "скрипт обходит PINS_DIR est своим разбором", item: source("skills/x/scripts/x.ts", "for (const id of readdirSync(PINS_DIR)) out.push(read(id).split(\"#\"));\n") },
+      {
+        name: "скрипт берёт строку файла закрепления как есть",
+        item: source(
+          "skills/x/scripts/x.ts",
+          'const task = readFileSync(path.join(EST_DIR, "sessions", id), "utf8").trim();\n',
+        ),
+      },
+      {
+        name: "скрипт обходит PINS_DIR est своим разбором",
+        item: source(
+          "skills/x/scripts/x.ts",
+          'for (const id of readdirSync(PINS_DIR)) out.push(read(id).split("#"));\n',
+        ),
+      },
     ],
   });
 });

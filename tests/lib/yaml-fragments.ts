@@ -30,7 +30,10 @@ export function documentsOf(file: string, text: string): YamlDocument[] {
     const fence = open[2]!;
     const body: string[] = [];
     let j = i + 1;
-    for (; j < lines.length && !lines[j]!.trim().startsWith(fence); j++) body.push(lines[j]!.slice(Math.min(open[1]!.length, indentOf(lines[j]!))));
+    for (; j < lines.length && !lines[j]!.trim().startsWith(fence); j++)
+      body.push(
+        lines[j]!.slice(Math.min(open[1]!.length, indentOf(lines[j]!))),
+      );
     out.push({ file, text: body.join("\n"), offset: i + 1 });
     i = j;
   }
@@ -47,12 +50,25 @@ function filesIn(dir: string, deep: boolean, match: RegExp): string[] {
   }
   return entries
     .filter((e) => !e.name.startsWith(".") && e.name !== "node_modules")
-    .flatMap((e) => (e.isDirectory() ? (deep ? filesIn(`${dir}/${e.name}`, deep, match) : []) : match.test(e.name) ? [`${dir}/${e.name}`] : []))
+    .flatMap((e) =>
+      e.isDirectory()
+        ? deep
+          ? filesIn(`${dir}/${e.name}`, deep, match)
+          : []
+        : match.test(e.name)
+          ? [`${dir}/${e.name}`]
+          : [],
+    )
     .sort();
 }
 
 /** Файлы реестра: `.github/workflows/*.yml`, `skills/**\/*.md`, `docs/*.md`. */
-export const FRAGMENT_FILES = [...filesIn(".github/workflows", false, /\.ya?ml$/), ...filesIn("skills", true, /\.md$/), ...filesIn("docs", false, /\.md$/)];
+export const FRAGMENT_FILES = [
+  ...filesIn(".github/workflows", false, /\.ya?ml$/),
+  ...filesIn("skills", true, /\.md$/),
+  ...filesIn("docs", false, /\.md$/),
+];
 
 /** Текст файла реестра от корня проекта. */
-export const readFragmentFile = (file: string): string => readFileSync(path.join(ROOT, file), "utf8");
+export const readFragmentFile = (file: string): string =>
+  readFileSync(path.join(ROOT, file), "utf8");

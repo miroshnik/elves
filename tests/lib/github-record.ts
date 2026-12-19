@@ -6,7 +6,12 @@
  */
 import { writeFileSync } from "node:fs";
 
-import { graphql, main, Q, realGh } from "../../skills/github/scripts/github.ts";
+import {
+  graphql,
+  main,
+  Q,
+  realGh,
+} from "../../skills/github/scripts/github.ts";
 import type { Io } from "../../skills/github/scripts/github.ts";
 import { keyOf, opOf } from "./fake-github.ts";
 import type { Recording } from "./fake-github.ts";
@@ -15,7 +20,10 @@ const argv = process.argv.slice(2);
 const at = argv.indexOf("--issues");
 const issues = at < 0 ? [] : argv.splice(at, 2)[1]!.split(",").map(Number);
 const [slug, out, template = "miroshnik/6"] = argv;
-if (!slug || !out) throw new Error("usage: bun tests/lib/github-record.ts owner/repo <out.json> [owner/N] [--issues 42,45]");
+if (!slug || !out)
+  throw new Error(
+    "usage: bun tests/lib/github-record.ts owner/repo <out.json> [owner/N] [--issues 42,45]",
+  );
 
 /**
  * Ответы, которые фейк строит сам (fake-github.ts): правила мержа основной ветки, метки репозитория, дерево спеки —
@@ -30,11 +38,21 @@ const SERVED_BY_FAKE = new Set(["MergeRules", "RepoLabels", "SpecDecisions"]);
  * осталась бы одна последняя страница — у проекта больше 100 элементов.
  */
 function addPage(prev: unknown, next: unknown): unknown {
-  if (!prev || !next || typeof prev !== "object" || typeof next !== "object" || Array.isArray(next)) return next;
+  if (
+    !prev ||
+    !next ||
+    typeof prev !== "object" ||
+    typeof next !== "object" ||
+    Array.isArray(next)
+  )
+    return next;
   const p = prev as Record<string, unknown>;
   const n = next as Record<string, unknown>;
-  if ("pageInfo" in n && Array.isArray(n.nodes) && Array.isArray(p.nodes)) return { ...n, nodes: [...p.nodes, ...n.nodes] };
-  return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, addPage(p[k], v)]));
+  if ("pageInfo" in n && Array.isArray(n.nodes) && Array.isArray(p.nodes))
+    return { ...n, nodes: [...p.nodes, ...n.nodes] };
+  return Object.fromEntries(
+    Object.entries(n).map(([k, v]) => [k, addPage(p[k], v)]),
+  );
 }
 
 const rec: Recording = {};
@@ -45,7 +63,10 @@ const io: Io = {
     if (kind !== "query") throw new Error(`запись — только чтения, а не ${op}`);
     const res = realGh(args, stdin);
     const key = keyOf(op, variables);
-    if (!SERVED_BY_FAKE.has(op)) rec[key] = variables.after ? addPage(rec[key], JSON.parse(res)) : JSON.parse(res);
+    if (!SERVED_BY_FAKE.has(op))
+      rec[key] = variables.after
+        ? addPage(rec[key], JSON.parse(res))
+        : JSON.parse(res);
     return res;
   },
   out: (l) => console.log(l),

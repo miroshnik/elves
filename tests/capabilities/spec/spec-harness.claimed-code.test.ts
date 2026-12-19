@@ -1,10 +1,31 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
-import { configGet, deadCode, dotenvNames, ENV_SERVICE, envNamesIn, envNamesInCode, envVars } from "../../../skills/spec/scripts/harness.ts";
+import {
+  configGet,
+  deadCode,
+  dotenvNames,
+  ENV_SERVICE,
+  envNamesIn,
+  envNamesInCode,
+  envVars,
+} from "../../../skills/spec/scripts/harness.ts";
 import type { It } from "../../../skills/spec/scripts/harness.ts";
 import { PACKAGE_BUNX } from "../../../skills/spec/scripts/package-run.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
@@ -13,12 +34,22 @@ import { SCRIPTS, tmpDir, writeTree } from "../../lib/spec.ts";
 setDefaultTimeout(SPAWN_TIMEOUT);
 
 // типы проверяет `bun check`; типы Node приходят с `@types/bun` из devDependencies Elves: во временном каталоге фикстуры своего node_modules нет
-const TYPES = path.join(path.dirname(createRequire(import.meta.url).resolve("@types/node/package.json")), "..");
+const TYPES = path.join(
+  path.dirname(
+    createRequire(import.meta.url).resolve("@types/node/package.json"),
+  ),
+  "..",
+);
 // настоящий knip — из devDependencies Elves, как его бин кладёт менеджер пакетов проекта
-const KNIP = path.join(path.dirname(createRequire(import.meta.url).resolve("knip/package.json")), "bin/knip.js");
+const KNIP = path.join(
+  path.dirname(createRequire(import.meta.url).resolve("knip/package.json")),
+  "bin/knip.js",
+);
 
 // `it` раннера подменяется сборщиком: харнесс только регистрирует тесты, запускать их — дело раннера
-async function outcomes(register: (it: It) => void): Promise<Record<string, string>> {
+async function outcomes(
+  register: (it: It) => void,
+): Promise<Record<string, string>> {
   const tests: [string, () => void | Promise<unknown>][] = [];
   register((name, fn) => tests.push([name, fn]));
   const out: Record<string, string> = {};
@@ -54,11 +85,16 @@ describe("Код, до которого не доходит ни одна точ
     writeTree(dir, {
       ".knip.json": knip([
         { file: "src/legacy.ts", files: [{ name: "src/legacy.ts" }] },
-        { file: "src/math.ts", exports: [{ name: "factorial", line: 12, col: 14 }] },
+        {
+          file: "src/math.ts",
+          exports: [{ name: "factorial", line: 12, col: 14 }],
+        },
         { file: "package.json", dependencies: [{ name: "lodash" }] },
       ]),
     });
-    const r = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json" }));
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, report: ".knip.json" }),
+    );
     expect(r["нет файлов без потребителя"]).toBe("✗ src/legacy.ts");
     expect(r["нет экспортов без потребителя"]).toBe("✗ src/math.ts#factorial");
     expect(r["нет зависимостей без импорта"]).toBe("✗ package.json#lodash");
@@ -71,8 +107,16 @@ describe("Код, до которого не доходит ни одна точ
   it("ключ зависимости, неустановленного пакета и бинарника — с файлом воркспейса: исключение в одном воркспейсе не прячет находку в другом", async () => {
     writeTree(dir, {
       ".knip.json": knip([
-        { file: "packages/a/package.json", dependencies: [{ name: "lodash" }], binaries: [{ name: "tsx" }] },
-        { file: "packages/b/package.json", dependencies: [{ name: "lodash" }], binaries: [{ name: "tsx" }] },
+        {
+          file: "packages/a/package.json",
+          dependencies: [{ name: "lodash" }],
+          binaries: [{ name: "tsx" }],
+        },
+        {
+          file: "packages/b/package.json",
+          dependencies: [{ name: "lodash" }],
+          binaries: [{ name: "tsx" }],
+        },
         { file: "packages/a/src/x.ts", unlisted: [{ name: "zod" }] },
         { file: "packages/b/src/y.ts", unlisted: [{ name: "zod" }] },
       ]),
@@ -82,16 +126,36 @@ describe("Код, до которого не доходит ни одна точ
         root: dir,
         report: ".knip.json",
         exceptions: [
-          { item: "dependency:packages/a/package.json#lodash", issue: 1, reason: "уберём с модулем a" },
-          { item: "unlisted:packages/a/src/x.ts#zod", issue: 2, reason: "zod — в #2" },
-          { item: "binary:packages/a/package.json#tsx", issue: 3, reason: "tsx — в #3" },
+          {
+            item: "dependency:packages/a/package.json#lodash",
+            issue: 1,
+            reason: "уберём с модулем a",
+          },
+          {
+            item: "unlisted:packages/a/src/x.ts#zod",
+            issue: 2,
+            reason: "zod — в #2",
+          },
+          {
+            item: "binary:packages/a/package.json#tsx",
+            issue: 3,
+            reason: "tsx — в #3",
+          },
         ],
       }),
     );
-    expect(r["нет зависимостей без импорта"]).toBe("✗ packages/b/package.json#lodash");
-    expect(r["нет импортов неустановленных пакетов"]).toBe("✗ packages/b/src/y.ts#zod");
-    expect(r["нет вызовов неустановленных бинарников"]).toBe("✗ packages/b/package.json#tsx");
-    expect(r["исключение: dependency:packages/a/package.json#lodash (#1)"]).toBe("✓");
+    expect(r["нет зависимостей без импорта"]).toBe(
+      "✗ packages/b/package.json#lodash",
+    );
+    expect(r["нет импортов неустановленных пакетов"]).toBe(
+      "✗ packages/b/src/y.ts#zod",
+    );
+    expect(r["нет вызовов неустановленных бинарников"]).toBe(
+      "✗ packages/b/package.json#tsx",
+    );
+    expect(
+      r["исключение: dependency:packages/a/package.json#lodash (#1)"],
+    ).toBe("✓");
     expect(r["исключение: unlisted:packages/a/src/x.ts#zod (#2)"]).toBe("✓");
     expect(r["исключение: binary:packages/a/package.json#tsx (#3)"]).toBe("✓");
   });
@@ -109,57 +173,96 @@ describe("Код, до которого не доходит ни одна точ
         report: ".knip.json",
         exceptions: [
           { item: "dependency:lodash", issue: 4, reason: "старый ключ" },
-          { item: "binary:tsx", issue: 5, reason: "старый ключ, бинарник уже вызывается" },
+          {
+            item: "binary:tsx",
+            issue: 5,
+            reason: "старый ключ, бинарник уже вызывается",
+          },
         ],
       }),
     );
     expect(r["исключение: dependency:lodash (#4)"]).toBe(
       "✗ key dependency:lodash has no file: the exception would hide lodash in every workspace — rename it to dependency:packages/a/package.json#lodash, dependency:packages/b/package.json#lodash (#4)",
     );
-    expect(r["исключение: binary:tsx (#5)"]).toStartWith("✗ knip no longer finds binary:tsx — remove the exception");
-    expect(r["нет зависимостей без импорта"]).toBe("✗ packages/a/package.json#lodash\npackages/b/package.json#lodash");
+    expect(r["исключение: binary:tsx (#5)"]).toStartWith(
+      "✗ knip no longer finds binary:tsx — remove the exception",
+    );
+    expect(r["нет зависимостей без импорта"]).toBe(
+      "✗ packages/a/package.json#lodash\npackages/b/package.json#lodash",
+    );
   });
 
   it("ссылка catalog: на отсутствующую запись каталога — упавший тест", async () => {
     writeTree(dir, {
       ".knip.json": knip([
-        { file: "packages/a/package.json", catalogReferences: [{ name: "react", namespace: "react18" }] },
-        { file: "package.json", catalog: [{ name: "vue", namespace: "default" }] },
+        {
+          file: "packages/a/package.json",
+          catalogReferences: [{ name: "react", namespace: "react18" }],
+        },
+        {
+          file: "package.json",
+          catalog: [{ name: "vue", namespace: "default" }],
+        },
       ]),
     });
-    const r = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json" }));
-    expect(r["нет ссылок на отсутствующие записи каталога пакетов"]).toBe("✗ packages/a/package.json#react18.react");
-    expect(r["нет лишних записей каталога пакетов"]).toBe("✗ package.json#default.vue");
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, report: ".knip.json" }),
+    );
+    expect(r["нет ссылок на отсутствующие записи каталога пакетов"]).toBe(
+      "✗ packages/a/package.json#react18.react",
+    );
+    expect(r["нет лишних записей каталога пакетов"]).toBe(
+      "✗ package.json#default.vue",
+    );
   });
 
   // knip 6 добавил виды (catalogReferences, cycles), а харнесс их не знал: находка пропадала из отчёта без следа
   it("находка вида, которого харнесс не знает, — упавший тест, а не молчание", async () => {
     writeTree(dir, {
       ".knip.json": knip([
-        { file: "src/a.ts", owners: [{ name: "@team" }], exports: [], cycles: [[{ name: "src/a.ts" }, { name: "src/b.ts" }]] },
+        {
+          file: "src/a.ts",
+          owners: [{ name: "@team" }],
+          exports: [],
+          cycles: [[{ name: "src/a.ts" }, { name: "src/b.ts" }]],
+        },
         { file: "src/c.ts", cycles: [] },
       ]),
     });
-    const r = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json" }));
-    expect(r["все находки knip — известных видов"]).toBe("✗ knip found what the harness doesn't parse: cycles (src/a.ts) — exclude the kind from the knip run (--exclude) or update the spec skill");
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, report: ".knip.json" }),
+    );
+    expect(r["все находки knip — известных видов"]).toBe(
+      "✗ knip found what the harness doesn't parse: cycles (src/a.ts) — exclude the kind from the knip run (--exclude) or update the spec skill",
+    );
     expect(r["нет экспортов без потребителя"]).toBe("✓");
   });
 
   it("исключение — зелёное, пока knip его находит; перестал находить — «убери исключение»", async () => {
-    writeTree(dir, { ".knip.json": knip([{ file: "src/legacy.ts", files: [{ name: "src/legacy.ts" }] }]) });
+    writeTree(dir, {
+      ".knip.json": knip([
+        { file: "src/legacy.ts", files: [{ name: "src/legacy.ts" }] },
+      ]),
+    });
     const r = await outcomes((it) =>
       deadCode(it, {
         root: dir,
         report: ".knip.json",
         exceptions: [
-          { item: "file:src/legacy.ts", issue: 12, reason: "удалим после миграции в #12" },
+          {
+            item: "file:src/legacy.ts",
+            issue: 12,
+            reason: "удалим после миграции в #12",
+          },
           { item: "export:src/math.ts#factorial", issue: 13, reason: "было" },
         ],
       }),
     );
     expect(r["нет файлов без потребителя"]).toBe("✓");
     expect(r["исключение: file:src/legacy.ts (#12)"]).toBe("✓");
-    expect(r["исключение: export:src/math.ts#factorial (#13)"]).toStartWith("✗ knip no longer finds export:src/math.ts#factorial — remove the exception");
+    expect(r["исключение: export:src/math.ts#factorial (#13)"]).toStartWith(
+      "✗ knip no longer finds export:src/math.ts#factorial — remove the exception",
+    );
   });
 
   it("без отчёта — knip проекта запускается сам (node_modules/.bin/knip --reporter json)", async () => {
@@ -179,25 +282,39 @@ describe("Код, до которого не доходит ни одна точ
       return outcomes((it) => deadCode(it, { root: dir }));
     };
     const crashed = await fake("echo 'ERROR: не найден tsconfig' >&2\nexit 2");
-    expect(crashed["нет файлов без потребителя"]).toStartWith("✗ knip exited with code 2: ERROR: не найден tsconfig");
+    expect(crashed["нет файлов без потребителя"]).toStartWith(
+      "✗ knip exited with code 2: ERROR: не найден tsconfig",
+    );
     const garbage = await fake("echo 'Unused files (1)'\nexit 1");
-    expect(garbage["нет экспортов без потребителя"]).toStartWith("✗ knip printed non-JSON");
+    expect(garbage["нет экспортов без потребителя"]).toStartWith(
+      "✗ knip printed non-JSON",
+    );
   });
 
   it("аргументы knip проекта передаются запуску", async () => {
-    writeTree(dir, { "node_modules/.bin/knip": `#!/bin/sh\necho "$@" > args.txt\necho '${knip([])}'\necho '${hints([])}'\n` });
+    writeTree(dir, {
+      "node_modules/.bin/knip": `#!/bin/sh\necho "$@" > args.txt\necho '${knip([])}'\necho '${hints([])}'\n`,
+    });
     chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
-    const r = await outcomes((it) => deadCode(it, { root: dir, args: ["--tsConfig", "tsconfig.test.json"] }));
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, args: ["--tsConfig", "tsconfig.test.json"] }),
+    );
     expect(r["нет файлов без потребителя"]).toBe("✓");
     expect(r["нет подсказок конфигурации knip"]).toBe("✓");
-    expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(`--reporter json --reporter ${HINTS} --tsConfig tsconfig.test.json`);
+    expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(
+      `--reporter json --reporter ${HINTS} --tsConfig tsconfig.test.json`,
+    );
     await outcomes((it) => deadCode(it, { root: dir, hints: false }));
-    expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe("--reporter json");
+    expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(
+      "--reporter json",
+    );
   });
 
   // bun test даёт тесту 5 с, а knip монорепо идёт дольше: запуск под таймаутом первого теста обрывался
   it("knip запускается при регистрации тестов, а не под таймаутом первого теста", () => {
-    writeTree(dir, { "node_modules/.bin/knip": `#!/bin/sh\ntouch ran\necho '${knip([])}'\necho '${hints([])}'\n` });
+    writeTree(dir, {
+      "node_modules/.bin/knip": `#!/bin/sh\ntouch ran\necho '${knip([])}'\necho '${hints([])}'\n`,
+    });
     chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
     const names: string[] = [];
     deadCode((name) => void names.push(name), { root: dir });
@@ -208,16 +325,35 @@ describe("Код, до которого не доходит ни одна точ
   it("находки knip 6: члены перечислений и пространств имён, дубли, бинарники, каталог — упавшие тесты своих видов", async () => {
     writeTree(dir, {
       ".knip.json": knip([
-        { file: "src/color.ts", enumMembers: [{ name: "Blue", namespace: "Color" }], namespaceMembers: [{ name: "helper", namespace: "Utils" }], duplicates: [[{ name: "sum" }, { name: "add" }]] },
-        { file: "package.json", binaries: [{ name: "tsx" }], catalog: [{ name: "react" }] },
+        {
+          file: "src/color.ts",
+          enumMembers: [{ name: "Blue", namespace: "Color" }],
+          namespaceMembers: [{ name: "helper", namespace: "Utils" }],
+          duplicates: [[{ name: "sum" }, { name: "add" }]],
+        },
+        {
+          file: "package.json",
+          binaries: [{ name: "tsx" }],
+          catalog: [{ name: "react" }],
+        },
       ]),
     });
-    const r = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json" }));
-    expect(r["нет членов перечислений без потребителя"]).toBe("✗ src/color.ts#Color.Blue");
-    expect(r["нет членов пространств имён без потребителя"]).toBe("✗ src/color.ts#Utils.helper");
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, report: ".knip.json" }),
+    );
+    expect(r["нет членов перечислений без потребителя"]).toBe(
+      "✗ src/color.ts#Color.Blue",
+    );
+    expect(r["нет членов пространств имён без потребителя"]).toBe(
+      "✗ src/color.ts#Utils.helper",
+    );
     expect(r["нет экспортов-дублей"]).toBe("✗ src/color.ts#sum = add");
-    expect(r["нет вызовов неустановленных бинарников"]).toBe("✗ package.json#tsx");
-    expect(r["нет лишних записей каталога пакетов"]).toBe("✗ package.json#react");
+    expect(r["нет вызовов неустановленных бинарников"]).toBe(
+      "✗ package.json#tsx",
+    );
+    expect(r["нет лишних записей каталога пакетов"]).toBe(
+      "✗ package.json#react",
+    );
   });
 
   /**
@@ -229,19 +365,38 @@ describe("Код, до которого не доходит ни одна точ
   it("jq команды пакета в шаге workflow и скрипте package.json — не вызов неустановленного бинарника, другой бинарник там же — находка", async () => {
     writeTree(dir, {
       ".knip.json": knip([
-        { file: ".github/workflows/spec.yml", binaries: [{ name: "jq" }, { name: "yq" }] },
+        {
+          file: ".github/workflows/spec.yml",
+          binaries: [{ name: "jq" }, { name: "yq" }],
+        },
         { file: "package.json", binaries: [{ name: "jq" }] },
       ]),
     });
-    const r = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json" }));
-    expect(r["нет вызовов неустановленных бинарников"]).toBe("✗ .github/workflows/spec.yml#yq");
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, report: ".knip.json" }),
+    );
+    expect(r["нет вызовов неустановленных бинарников"]).toBe(
+      "✗ .github/workflows/spec.yml#yq",
+    );
   });
 
   // настоящий knip: утилиты, которые харнесс не считает, держатся за текст команды пакета, а не за отчёт, написанный руками
   it("knip проекта со скриптом и шагом workflow на команде пакета — «нет вызовов неустановленных бинарников» зелёный", async () => {
     writeTree(dir, {
-      "package.json": JSON.stringify({ name: "app", private: true, scripts: { test: `${PACKAGE_BUNX} slot 'bun test'` } }),
-      ".github/workflows/spec.yml": ["on: push", "jobs:", "  spec:", "    runs-on: ubuntu-latest", "    steps:", `      - run: ${PACKAGE_BUNX} spec-doc`, ""].join("\n"),
+      "package.json": JSON.stringify({
+        name: "app",
+        private: true,
+        scripts: { test: `${PACKAGE_BUNX} slot 'bun test'` },
+      }),
+      ".github/workflows/spec.yml": [
+        "on: push",
+        "jobs:",
+        "  spec:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        `      - run: ${PACKAGE_BUNX} spec-doc`,
+        "",
+      ].join("\n"),
     });
     mkdirSync(path.join(dir, "node_modules/.bin"), { recursive: true });
     symlinkSync(KNIP, path.join(dir, "node_modules/.bin/knip"));
@@ -262,25 +417,52 @@ describe("Подсказка конфигурации knip — упавший т
         knip([]) +
         "\n" +
         hints([
-          { type: "ignoreDependencies", identifier: "lodash", workspace: "packages/a" },
-          { type: "entry-empty", identifier: "src/main.ts", workspace: ".", file: "knip.json" },
+          {
+            type: "ignoreDependencies",
+            identifier: "lodash",
+            workspace: "packages/a",
+          },
+          {
+            type: "entry-empty",
+            identifier: "src/main.ts",
+            workspace: ".",
+            file: "knip.json",
+          },
           { type: "ignore", identifier: "src/gen/**", workspace: "." },
         ]),
     });
-    const r = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json", exceptions: [{ item: "hint:.#ignore:src/gen/**", issue: 6, reason: "генератор вернётся в #6" }] }));
-    expect(r["нет подсказок конфигурации knip"]).toBe("✗ .#entry-empty:src/main.ts\npackages/a#ignoreDependencies:lodash");
+    const r = await outcomes((it) =>
+      deadCode(it, {
+        root: dir,
+        report: ".knip.json",
+        exceptions: [
+          {
+            item: "hint:.#ignore:src/gen/**",
+            issue: 6,
+            reason: "генератор вернётся в #6",
+          },
+        ],
+      }),
+    );
+    expect(r["нет подсказок конфигурации knip"]).toBe(
+      "✗ .#entry-empty:src/main.ts\npackages/a#ignoreDependencies:lodash",
+    );
     expect(r["исключение: hint:.#ignore:src/gen/** (#6)"]).toBe("✓");
   });
 
   it("отчёт файлом без подсказок конфигурации — упавший тест с командой, которая их добавит", async () => {
     writeTree(dir, { ".knip.json": knip([]) });
-    const r = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json" }));
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, report: ".knip.json" }),
+    );
     // репортер — путём от корня проекта: в проекте это копия скилла, .agents/skills/spec/scripts/knip-hints.cjs
     expect(r["нет подсказок конфигурации knip"]).toBe(
       `✗ report .knip.json has no configuration hints — generate it: knip --reporter json --reporter ${path.relative(dir, HINTS)} > .knip.json (or hints: false)`,
     );
     expect(r["нет файлов без потребителя"]).toBe("✓");
-    const off = await outcomes((it) => deadCode(it, { root: dir, report: ".knip.json", hints: false }));
+    const off = await outcomes((it) =>
+      deadCode(it, { root: dir, report: ".knip.json", hints: false }),
+    );
     expect(off["нет подсказок конфигурации knip"]).toBeUndefined();
   });
 
@@ -295,7 +477,12 @@ report({ cwd: "/repo", isDisableConfigHints: false, configurationHints: [
     expect(r.stderr).toBe("");
     expect(JSON.parse(r.stdout)).toEqual({
       configurationHints: [
-        { type: "ignore", identifier: "src/gen/.+", workspace: "packages/a", file: "knip.json" },
+        {
+          type: "ignore",
+          identifier: "src/gen/.+",
+          workspace: "packages/a",
+          file: "knip.json",
+        },
         { type: "workspaces", identifier: "packages/old", workspace: "." },
       ],
     });
@@ -312,11 +499,17 @@ describe("Код, до которого доходят только тесты, 
       "node_modules/.bin/knip": `#!/bin/sh\necho "$@" > args.txt\necho '${knip([{ file: "src/a.ts", exports: [{ name: "onlyInTests" }] }])}'\necho '${hints([])}'\n`,
     });
     chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
-    const r = await outcomes((it) => deadCode(it, { root: dir, production: true, args: ["--strict"] }));
-    expect(r["нет экспортов без потребителя (production)"]).toBe("✗ src/a.ts#onlyInTests");
+    const r = await outcomes((it) =>
+      deadCode(it, { root: dir, production: true, args: ["--strict"] }),
+    );
+    expect(r["нет экспортов без потребителя (production)"]).toBe(
+      "✗ src/a.ts#onlyInTests",
+    );
     expect(r["нет экспортов без потребителя"]).toBeUndefined();
     expect(r["нет подсказок конфигурации knip (production)"]).toBe("✓");
-    expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(`--reporter json --reporter ${HINTS} --production --strict`);
+    expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(
+      `--reporter json --reporter ${HINTS} --production --strict`,
+    );
   });
 
   // в production knip не смотрит devDependencies и тесты: храповик общего исключения там ложно требовал бы «убери»
@@ -326,31 +519,72 @@ describe("Код, до которого доходят только тесты, 
         { file: "src/a.ts", exports: [{ name: "legacy" }] },
         { file: "package.json", devDependencies: [{ name: "left-pad" }] },
       ]),
-      ".knip-production.json": knip([{ file: "src/a.ts", exports: [{ name: "legacy" }, { name: "testOnly" }] }]),
+      ".knip-production.json": knip([
+        {
+          file: "src/a.ts",
+          exports: [{ name: "legacy" }, { name: "testOnly" }],
+        },
+      ]),
     });
     const exceptions = [
       { item: "export:src/a.ts#legacy", issue: 1, reason: "общий долг" },
-      { item: "dependency:package.json#left-pad", issue: 2, reason: "уходит в #2" },
-      { item: "export:src/a.ts#testOnly", issue: 3, reason: "нужен только тестам — в #3", rule: "production" },
+      {
+        item: "dependency:package.json#left-pad",
+        issue: 2,
+        reason: "уходит в #2",
+      },
+      {
+        item: "export:src/a.ts#testOnly",
+        issue: 3,
+        reason: "нужен только тестам — в #3",
+        rule: "production",
+      },
     ];
     const r = await outcomes((it) => {
-      deadCode(it, { root: dir, report: ".knip.json", exceptions, hints: false });
-      deadCode(it, { root: dir, report: ".knip-production.json", production: true, exceptions, hints: false });
+      deadCode(it, {
+        root: dir,
+        report: ".knip.json",
+        exceptions,
+        hints: false,
+      });
+      deadCode(it, {
+        root: dir,
+        report: ".knip-production.json",
+        production: true,
+        exceptions,
+        hints: false,
+      });
     });
     expect(r["нет экспортов без потребителя"]).toBe("✓");
     expect(r["нет зависимостей без импорта"]).toBe("✓");
     expect(r["нет экспортов без потребителя (production)"]).toBe("✓");
     expect(r["исключение: export:src/a.ts#legacy (#1)"]).toBe("✓");
     expect(r["исключение: dependency:package.json#left-pad (#2)"]).toBe("✓");
-    expect(r["исключение (production): export:src/a.ts#testOnly (#3)"]).toBe("✓");
-    expect(Object.keys(r).filter((n) => n.startsWith("исключение (production)"))).toEqual(["исключение (production): export:src/a.ts#testOnly (#3)"]);
+    expect(r["исключение (production): export:src/a.ts#testOnly (#3)"]).toBe(
+      "✓",
+    );
+    expect(
+      Object.keys(r).filter((n) => n.startsWith("исключение (production)")),
+    ).toEqual(["исключение (production): export:src/a.ts#testOnly (#3)"]);
     expect(r["исключение: export:src/a.ts#testOnly (#3)"]).toBeUndefined();
     // опечатка в rule — исключение не берёт ни один запуск: упавший тест сверки, а не молча выпавший долг
     const typo = await outcomes((it) =>
-      deadCode(it, { root: dir, report: ".knip-production.json", production: true, hints: false, exceptions: [{ ...exceptions[2]!, rule: "prodution" }] }),
+      deadCode(it, {
+        root: dir,
+        report: ".knip-production.json",
+        production: true,
+        hints: false,
+        exceptions: [{ ...exceptions[2]!, rule: "prodution" }],
+      }),
     );
-    expect(typo["нет экспортов без потребителя (production)"]).toBe("✗ src/a.ts#legacy\nsrc/a.ts#testOnly");
-    expect(typo["исключения с rule — к правилам инвариантов папки"]).toStartWith("✗ exception export:src/a.ts#testOnly: no invariant of the folder has rule «prodution»");
+    expect(typo["нет экспортов без потребителя (production)"]).toBe(
+      "✗ src/a.ts#legacy\nsrc/a.ts#testOnly",
+    );
+    expect(
+      typo["исключения с rule — к правилам инвариантов папки"],
+    ).toStartWith(
+      "✗ exception export:src/a.ts#testOnly: no invariant of the folder has rule «prodution»",
+    );
   });
 });
 
@@ -361,16 +595,26 @@ describe("Код, до которого доходят только тесты, 
 describe("Каждая переменная окружения объявлена и читается в коде", () => {
   it("читается без объявления — упавший тест; объявлена и не читается — упавший; служебные (NODE_ENV) — вне проверки", async () => {
     writeTree(dir, {
-      "src/db.ts": 'const url = process.env.DATABASE_URL;\nconst key = process.env["STRIPE_KEY"];\nconst mode = process.env.NODE_ENV;\n',
-      "src/web.ts": "const api = import.meta.env.VITE_API_URL;\nconst { SENTRY_DSN } = process.env;\n",
+      "src/db.ts":
+        'const url = process.env.DATABASE_URL;\nconst key = process.env["STRIPE_KEY"];\nconst mode = process.env.NODE_ENV;\n',
+      "src/web.ts":
+        "const api = import.meta.env.VITE_API_URL;\nconst { SENTRY_DSN } = process.env;\n",
     });
     const r = await outcomes((it) =>
-      envVars(it, { root: dir, dirs: ["src"], declared: ["DATABASE_URL", "VITE_API_URL", "SENTRY_DSN", "OLD_FLAG"] }),
+      envVars(it, {
+        root: dir,
+        dirs: ["src"],
+        declared: ["DATABASE_URL", "VITE_API_URL", "SENTRY_DSN", "OLD_FLAG"],
+      }),
     );
     expect(r["DATABASE_URL объявлена"]).toBe("✓");
     expect(r["SENTRY_DSN объявлена"]).toBe("✓");
-    expect(r["STRIPE_KEY объявлена"]).toStartWith("✗ STRIPE_KEY is read in src/db.ts but not declared in the environment schema");
-    expect(r["OLD_FLAG читается в коде"]).toStartWith("✗ OLD_FLAG is declared but not read — remove it from the environment schema");
+    expect(r["STRIPE_KEY объявлена"]).toStartWith(
+      "✗ STRIPE_KEY is read in src/db.ts but not declared in the environment schema",
+    );
+    expect(r["OLD_FLAG читается в коде"]).toStartWith(
+      "✗ OLD_FLAG is declared but not read — remove it from the environment schema",
+    );
     expect(r["VITE_API_URL читается в коде"]).toBe("✓");
     expect(Object.keys(r).some((n) => n.startsWith("NODE_ENV"))).toBe(false);
     // служебные — экспортом: проект со своими реестрами на invariant пропускает те же
@@ -379,9 +623,19 @@ describe("Каждая переменная окружения объявлен�
 
   // переменная есть только в одном реестре — «читается» или «объявлена»; второй не должен требовать «убери исключение»
   it("исключение переменной — только у проверки, в чьём реестре она есть", async () => {
-    writeTree(dir, { "src/db.ts": 'const key = process.env.STRIPE_KEY;\nconst url = process.env.DATABASE_URL;\n' });
+    writeTree(dir, {
+      "src/db.ts":
+        "const key = process.env.STRIPE_KEY;\nconst url = process.env.DATABASE_URL;\n",
+    });
     const r = await outcomes((it) =>
-      envVars(it, { root: dir, declared: ["DATABASE_URL", "OLD_FLAG"], exceptions: [{ item: "STRIPE_KEY", issue: 5, reason: "в схему — в #5" }, { item: "OLD_FLAG", issue: 6, reason: "уберём в #6" }] }),
+      envVars(it, {
+        root: dir,
+        declared: ["DATABASE_URL", "OLD_FLAG"],
+        exceptions: [
+          { item: "STRIPE_KEY", issue: 5, reason: "в схему — в #5" },
+          { item: "OLD_FLAG", issue: 6, reason: "уберём в #6" },
+        ],
+      }),
     );
     expect(r["исключение: STRIPE_KEY (#5)"]).toBe("✓");
     expect(r["исключение: OLD_FLAG (#6)"]).toBe("✓");
@@ -390,27 +644,48 @@ describe("Каждая переменная окружения объявлен�
   it("вне охвата — с причиной; переменной нет ни в коде, ни в схеме — «убери из охвата»", async () => {
     writeTree(dir, { "src/sdk.ts": "const t = process.env.SDK_TOKEN;\n" });
     const r = await outcomes((it) =>
-      envVars(it, { root: dir, declared: [], outside: [{ item: "SDK_TOKEN", reason: "читает внешний SDK, схема его не видит" }, { item: "GONE", reason: "было" }] }),
+      envVars(it, {
+        root: dir,
+        declared: [],
+        outside: [
+          {
+            item: "SDK_TOKEN",
+            reason: "читает внешний SDK, схема его не видит",
+          },
+          { item: "GONE", reason: "было" },
+        ],
+      }),
     );
     expect(r["вне охвата: SDK_TOKEN"]).toBe("✓");
     expect(r["SDK_TOKEN объявлена"]).toBeUndefined();
-    expect(r["вне охвата: GONE"]).toStartWith("✗ element GONE is not in registry «переменные окружения в коде» — remove from scope");
+    expect(r["вне охвата: GONE"]).toStartWith(
+      "✗ element GONE is not in registry «переменные окружения в коде» — remove from scope",
+    );
   });
 
   it("ignore без причины — упавший тест: перенести в outside", async () => {
     writeTree(dir, { "src/a.ts": "const a = process.env.A;\n" });
-    const r = await outcomes((it) => envVars(it, { root: dir, declared: [], ignore: ["A"] }));
-    expect(r["вне охвата без причины: A"]).toStartWith("✗ ignore holds no reason — move it to outside: [{ item, reason }]");
+    const r = await outcomes((it) =>
+      envVars(it, { root: dir, declared: [], ignore: ["A"] }),
+    );
+    expect(r["вне охвата без причины: A"]).toStartWith(
+      "✗ ignore holds no reason — move it to outside: [{ item, reason }]",
+    );
     expect(r["A объявлена"]).toBeUndefined();
   });
 
   it("чтение через параметр или переменную со значением process.env — тоже чтение", () => {
-    const src = 'function cfg(env = process.env) { return env.API_KEY; }\nconst e = process.env;\nconst db = e["DB_URL"];\nconst n = other.NOT_ENV;\n';
+    const src =
+      'function cfg(env = process.env) { return env.API_KEY; }\nconst e = process.env;\nconst db = e["DB_URL"];\nconst n = other.NOT_ENV;\n';
     expect(envNamesIn(src).sort()).toEqual(["API_KEY", "DB_URL"]);
   });
 
   it("переменная в комментарии — не чтение", () => {
-    expect(envNamesIn("// раньше: process.env.OLD_KEY\n/* process.env.GONE */\nconst k = process.env.NEW_KEY;\n")).toEqual(["NEW_KEY"]);
+    expect(
+      envNamesIn(
+        "// раньше: process.env.OLD_KEY\n/* process.env.GONE */\nconst k = process.env.NEW_KEY;\n",
+      ),
+    ).toEqual(["NEW_KEY"]);
   });
 
   // проект зовёт `sources.flatMap(envNamesIn)`: второй необязательный параметр получил бы индекс flatMap — TS2345 (#303)
@@ -418,23 +693,47 @@ describe("Каждая переменная окружения объявлен�
     writeTree(dir, {
       "env.test.mts": `import { envNamesIn } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};\n\nexport const names: string[] = ["const a = process.env.A;"].flatMap(envNamesIn);\n`,
       "tsconfig.json": JSON.stringify({
-        compilerOptions: { strict: true, target: "es2022", module: "nodenext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: true, typeRoots: [TYPES], types: ["bun"] },
+        compilerOptions: {
+          strict: true,
+          target: "es2022",
+          module: "nodenext",
+          noEmit: true,
+          allowImportingTsExtensions: true,
+          skipLibCheck: true,
+          typeRoots: [TYPES],
+          types: ["bun"],
+        },
         files: ["env.test.mts"],
       }),
     });
-    const r = spawnSync(process.execPath, ["check", "--no-pretty", "-p", dir], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, ["check", "--no-pretty", "-p", dir], {
+      encoding: "utf8",
+    });
     expect(r.stdout + r.stderr).toContain("No type errors");
     expect(exitOf(r)).toBe(0);
-    expect(["const a = process.env.A; // process.env.OLD", "const b = import.meta.env.VITE_B;"].flatMap(envNamesIn)).toEqual(["A", "VITE_B"]);
+    expect(
+      [
+        "const a = process.env.A; // process.env.OLD",
+        "const b = import.meta.env.VITE_B;",
+      ].flatMap(envNamesIn),
+    ).toEqual(["A", "VITE_B"]);
   });
 
   it("чтение через ?. и в скобках у import.meta.env — тоже чтение", () => {
-    const src = 'const a = import.meta.env?.VITE_A;\nconst b = process.env?.B;\nconst c = import.meta.env["VITE_C"];\nconst d = process.env?.["D"];\nconst e = import.meta.env[`VITE_E`];\n';
-    expect(envNamesIn(src).sort()).toEqual(["B", "D", "VITE_A", "VITE_C", "VITE_E"]);
+    const src =
+      'const a = import.meta.env?.VITE_A;\nconst b = process.env?.B;\nconst c = import.meta.env["VITE_C"];\nconst d = process.env?.["D"];\nconst e = import.meta.env[`VITE_E`];\n';
+    expect(envNamesIn(src).sort()).toEqual([
+      "B",
+      "D",
+      "VITE_A",
+      "VITE_C",
+      "VITE_E",
+    ]);
   });
 
   it("деструктуризация с умолчанием и из import.meta.env — тоже чтение", () => {
-    const src = 'const { A = "x", B: b, C: c = 1, ...rest } = process.env;\nconst { VITE_D }: Env = import.meta.env;\n';
+    const src =
+      'const { A = "x", B: b, C: c = 1, ...rest } = process.env;\nconst { VITE_D }: Env = import.meta.env;\n';
     expect(envNamesIn(src).sort()).toEqual(["A", "B", "C", "VITE_D"]);
   });
 
@@ -452,24 +751,43 @@ describe("Каждая переменная окружения объявлен�
       "const proc = process.environment;",
       "const m = proc.NOT_ENV_EITHER;",
     ].join("\n");
-    expect(envNamesIn(src).sort()).toEqual(["API_KEY", "SENTRY_DSN", "VITE_API", "VITE_PORT"]);
+    expect(envNamesIn(src).sort()).toEqual([
+      "API_KEY",
+      "SENTRY_DSN",
+      "VITE_API",
+      "VITE_PORT",
+    ]);
   });
 
   // `.get('X')` бывает у Map, кэша, URLSearchParams — аксессор конфига проект подключает сам
   it("аксессор конфига .get('X') и .getOrThrow('X') — чтение с ридером configGet, без него — нет", () => {
-    const src = 'const a = this.config.get("DATABASE_URL");\nconst b = configService.getOrThrow<string>(\'JWT_SECRET\');\nconst c = cfg?.get<number>(`APP_PORT`, 3000);\nconst d = headers.get("x-request-id");\n';
-    expect(envNamesInCode(src, { readers: [configGet] }).sort()).toEqual(["APP_PORT", "DATABASE_URL", "JWT_SECRET"]);
+    const src =
+      'const a = this.config.get("DATABASE_URL");\nconst b = configService.getOrThrow<string>(\'JWT_SECRET\');\nconst c = cfg?.get<number>(`APP_PORT`, 3000);\nconst d = headers.get("x-request-id");\n';
+    expect(envNamesInCode(src, { readers: [configGet] }).sort()).toEqual([
+      "APP_PORT",
+      "DATABASE_URL",
+      "JWT_SECRET",
+    ]);
     expect(envNamesInCode(src)).toEqual([]);
   });
 
   it("свои способы чтения — регэкспом или функцией по коду", async () => {
-    writeTree(dir, { "src/a.ts": '// раньше: env("OLD_KEY")\nconst a = env("API_KEY");\nconst b = secret("DB_PASS");\n' });
+    writeTree(dir, {
+      "src/a.ts":
+        '// раньше: env("OLD_KEY")\nconst a = env("API_KEY");\nconst b = secret("DB_PASS");\n',
+    });
     const files: string[] = [];
     const secrets = (code: string, file: string) => {
       files.push(file);
       return [...code.matchAll(/secret\("(\w+)"\)/g)].map((m) => m[1]!);
     };
-    const r = await outcomes((it) => envVars(it, { root: dir, declared: ["API_KEY", "DB_PASS"], readers: [/\benv\(\s*"(?<name>[A-Z_]+)"/, secrets] }));
+    const r = await outcomes((it) =>
+      envVars(it, {
+        root: dir,
+        declared: ["API_KEY", "DB_PASS"],
+        readers: [/\benv\(\s*"(?<name>[A-Z_]+)"/, secrets],
+      }),
+    );
     expect(r["API_KEY объявлена"]).toBe("✓");
     expect(r["DB_PASS объявлена"]).toBe("✓");
     expect(r["API_KEY читается в коде"]).toBe("✓");
@@ -491,25 +809,48 @@ describe("Каждая переменная окружения объявлен�
       "  APP_PORT = 3000",
       "DATABASE_URL=",
     ].join("\n");
-    expect(dotenvNames(text)).toEqual(["DATABASE_URL", "API_KEY", "LOG_LEVEL", "SENTRY_DSN", "APP_PORT"]);
+    expect(dotenvNames(text)).toEqual([
+      "DATABASE_URL",
+      "API_KEY",
+      "LOG_LEVEL",
+      "SENTRY_DSN",
+      "APP_PORT",
+    ]);
   });
 
   // пакет workspace попадает в сборку приложения — и читает его окружение: объявить переменную должно приложение
   it("монорепо: чтение пакета workspace — у каждого приложения, в чьих dependencies он есть; ключ <приложение>/<VAR>", async () => {
-    const pkg = (name: string, deps: object = {}, key = "dependencies") => JSON.stringify({ name, [key]: deps });
+    const pkg = (name: string, deps: object = {}, key = "dependencies") =>
+      JSON.stringify({ name, [key]: deps });
     writeTree(dir, {
-      "package.json": JSON.stringify({ private: true, workspaces: ["apps/*", "packages/*"] }),
-      "apps/api/package.json": pkg("api", { "@acme/db": "workspace:*", zod: "^4.0.0" }),
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: ["apps/*", "packages/*"],
+      }),
+      "apps/api/package.json": pkg("api", {
+        "@acme/db": "workspace:*",
+        zod: "^4.0.0",
+      }),
       "apps/api/src/main.ts": "const port = process.env.API_PORT;\n",
       "apps/web/package.json": pkg("web", { "@acme/ui": "workspace:*" }),
       "apps/web/src/main.ts": "const api = import.meta.env.VITE_API;\n",
-      "apps/web/vite.config.ts": "const env = loadEnv(mode, process.cwd());\nexport const port = env.VITE_PORT;\n",
-      "packages/db/package.json": pkg("@acme/db", { "@acme/log": "workspace:*" }),
-      "packages/db/src/index.ts": "export const url = process.env.DATABASE_URL;\n",
+      "apps/web/vite.config.ts":
+        "const env = loadEnv(mode, process.cwd());\nexport const port = env.VITE_PORT;\n",
+      "packages/db/package.json": pkg("@acme/db", {
+        "@acme/log": "workspace:*",
+      }),
+      "packages/db/src/index.ts":
+        "export const url = process.env.DATABASE_URL;\n",
       "packages/log/package.json": pkg("@acme/log"),
-      "packages/log/src/index.ts": "export const level = process.env.LOG_LEVEL;\n",
-      "packages/ui/package.json": pkg("@acme/ui", { "@acme/db": "workspace:*" }, "devDependencies"),
-      "packages/ui/src/index.ts": "export const theme = import.meta.env.VITE_THEME;\n",
+      "packages/log/src/index.ts":
+        "export const level = process.env.LOG_LEVEL;\n",
+      "packages/ui/package.json": pkg(
+        "@acme/ui",
+        { "@acme/db": "workspace:*" },
+        "devDependencies",
+      ),
+      "packages/ui/src/index.ts":
+        "export const theme = import.meta.env.VITE_THEME;\n",
     });
     const r = await outcomes((it) =>
       envVars(it, {
@@ -517,34 +858,58 @@ describe("Каждая переменная окружения объявлен�
         dirs: ["src", "vite.config.ts"],
         apps: {
           api: { dir: "apps/api", declared: ["API_PORT", "DATABASE_URL"] },
-          web: { dir: "apps/web", declared: ["VITE_API", "VITE_PORT", "VITE_THEME", "DATABASE_URL"] },
+          web: {
+            dir: "apps/web",
+            declared: ["VITE_API", "VITE_PORT", "VITE_THEME", "DATABASE_URL"],
+          },
         },
       }),
     );
     expect(r["api/API_PORT объявлена"]).toBe("✓");
     expect(r["api/DATABASE_URL объявлена"]).toBe("✓");
-    expect(r["api/LOG_LEVEL объявлена"]).toStartWith("✗ LOG_LEVEL is read in packages/log/src/index.ts but not declared in the environment schema of app api");
+    expect(r["api/LOG_LEVEL объявлена"]).toStartWith(
+      "✗ LOG_LEVEL is read in packages/log/src/index.ts but not declared in the environment schema of app api",
+    );
     expect(r["web/VITE_THEME объявлена"]).toBe("✓");
     expect(r["web/VITE_PORT объявлена"]).toBe("✓");
     // devDependencies в сборку не попадают: DATABASE_URL пакета db — не чтение web
     expect(r["web/DATABASE_URL объявлена"]).toBeUndefined();
-    expect(r["web/DATABASE_URL читается в коде"]).toStartWith("✗ DATABASE_URL is declared in the environment schema of app web but read neither by it nor by its packages");
+    expect(r["web/DATABASE_URL читается в коде"]).toStartWith(
+      "✗ DATABASE_URL is declared in the environment schema of app web but read neither by it nor by its packages",
+    );
     expect(r["api/VITE_API объявлена"]).toBeUndefined();
   });
 
   it("монорепо: пакеты workspace — из workspaces package.json", async () => {
-    const pkg = (name: string, deps: object = {}) => JSON.stringify({ name, dependencies: deps });
+    const pkg = (name: string, deps: object = {}) =>
+      JSON.stringify({ name, dependencies: deps });
     writeTree(dir, {
       // фикстуры — не пакеты сборки; каталог Bun — рядом с packages
-      "package.json": JSON.stringify({ private: true, workspaces: { packages: ["apps/*", "packages/**", "!packages/fixtures/**"], catalog: { zod: "^4.0.0" } } }),
-      "apps/api/package.json": pkg("api", { "@acme/config": "workspace:*", "@acme/fixture": "workspace:*" }),
+      "package.json": JSON.stringify({
+        private: true,
+        workspaces: {
+          packages: ["apps/*", "packages/**", "!packages/fixtures/**"],
+          catalog: { zod: "^4.0.0" },
+        },
+      }),
+      "apps/api/package.json": pkg("api", {
+        "@acme/config": "workspace:*",
+        "@acme/fixture": "workspace:*",
+      }),
       "apps/api/src/main.ts": "export {};\n",
       "packages/shared/config/package.json": pkg("@acme/config"),
-      "packages/shared/config/src/index.ts": "export const url = process.env.CONFIG_URL;\n",
+      "packages/shared/config/src/index.ts":
+        "export const url = process.env.CONFIG_URL;\n",
       "packages/fixtures/x/package.json": pkg("@acme/fixture"),
-      "packages/fixtures/x/src/index.ts": "export const f = process.env.FIXTURE_ONLY;\n",
+      "packages/fixtures/x/src/index.ts":
+        "export const f = process.env.FIXTURE_ONLY;\n",
     });
-    const r = await outcomes((it) => envVars(it, { root: dir, apps: { api: { dir: "apps/api", declared: ["CONFIG_URL"] } } }));
+    const r = await outcomes((it) =>
+      envVars(it, {
+        root: dir,
+        apps: { api: { dir: "apps/api", declared: ["CONFIG_URL"] } },
+      }),
+    );
     expect(r["api/CONFIG_URL объявлена"]).toBe("✓");
     expect(r["api/CONFIG_URL читается в коде"]).toBe("✓");
     expect(r["api/FIXTURE_ONLY объявлена"]).toBeUndefined();

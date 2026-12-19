@@ -1,7 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
@@ -33,7 +40,12 @@ ${body}`,
 
 function records() {
   const d = path.join(dir, ".spec-meta");
-  return readdirSync(d).flatMap((f) => readFileSync(path.join(d, f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));
+  return readdirSync(d).flatMap((f) =>
+    readFileSync(path.join(d, f), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l)),
+  );
 }
 
 const ORDER = `{ order: ["app → db: резерв", "app → stripe: списание", "mail → resend: письмо"] }`;
@@ -69,11 +81,22 @@ sequence(it, "заказ оплачивается", async () => {
   });
 
   it("вызов внутри участника в трассу не попадает — перестановка внутри модуля схему не меняет", () => {
-    expect(run(`sequence(it, "s", () => { trace("app", "app", "посчитать"); trace("app", "db", "резерв"); trace("app", "app", "проверить"); trace("app", "stripe", "списание"); });`).code).toBe(0);
+    expect(
+      run(
+        `sequence(it, "s", () => { trace("app", "app", "посчитать"); trace("app", "db", "резерв"); trace("app", "app", "проверить"); trace("app", "stripe", "списание"); });`,
+      ).code,
+    ).toBe(0);
     const before = records()[0].sequence;
-    expect(run(`sequence(it, "s", () => { trace("app", "db", "резерв"); trace("app", "app", "проверить"); trace("app", "app", "посчитать"); trace("app", "stripe", "списание"); });`).code).toBe(0);
+    expect(
+      run(
+        `sequence(it, "s", () => { trace("app", "db", "резерв"); trace("app", "app", "проверить"); trace("app", "app", "посчитать"); trace("app", "stripe", "списание"); });`,
+      ).code,
+    ).toBe(0);
     expect(records()[0].sequence).toEqual(before);
-    expect(before).toEqual([{ from: "app", to: "db", message: "резерв" }, { from: "app", to: "stripe", message: "списание" }]);
+    expect(before).toEqual([
+      { from: "app", to: "db", message: "резерв" },
+      { from: "app", to: "stripe", message: "списание" },
+    ]);
   });
 
   it("нарушенный объявленный порядок валит тест, соблюдённый — зелёный", () => {
@@ -85,12 +108,15 @@ sequence(it, "заказ оплачивается", async () => {
   trace("app", "stripe", "списание"); trace("app", "db", "резерв"); trace("mail", "resend", "письмо");
 }, ${ORDER});`);
     expect(bad.code).toBe(1);
-    expect(bad.out).toContain("the order of scenario «списание раньше резерва» is broken: no «app → stripe: списание» after «app → db: резерв»");
+    expect(bad.out).toContain(
+      "the order of scenario «списание раньше резерва» is broken: no «app → stripe: списание» after «app → db: резерв»",
+    );
   });
 
   it("участник не из модели — тест падает: схема говорит на языке модели", () => {
     const model = `{ modules: { app: { path: "src", purpose: "приложение" } }, externals: { stripe: { purpose: "платежи", adapter: "app" } }, containers: { db: { purpose: "база" } } }`;
-    const r = run(`sequence(it, "в модели", () => { trace("app", "db", "резерв"); trace("app", "stripe", "списание"); }, { model: ${model} });
+    const r =
+      run(`sequence(it, "в модели", () => { trace("app", "db", "резерв"); trace("app", "stripe", "списание"); }, { model: ${model} });
 sequence(it, "не в модели", () => { trace("app", "paypal", "списание"); }, { model: ${model} });
 `);
     expect(r.code).toBe(1);

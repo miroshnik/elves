@@ -13,20 +13,59 @@ setDefaultTimeout(SPAWN_TIMEOUT);
 
 // Ответы GitHub — записанные с проекта Elves, `gh` подменён: мутации меняют запись так, как это сделал бы GitHub;
 // поверх записи — сценарий тестов: эпик #45 «В работе», #42 и #49 в «Бэклоге» (epicInProgress)
-const REC: Recording = epicInProgress(JSON.parse(readFileSync(new URL("../../lib/github-elves.json", import.meta.url), "utf8")));
+const REC: Recording = epicInProgress(
+  JSON.parse(
+    readFileSync(
+      new URL("../../lib/github-elves.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+);
 const REPO = "miroshnik/elves";
 const PROJECT_URL = "https://github.com/users/miroshnik/projects/6";
 
 /** `cwd` — чекаут проекта: язык названий канона — его `.agents/elves.json`; без него — текущий каталог (клон Elves, ru). */
-function run(fake: FakeGitHub, args: string[], env: Record<string, string> = {}, cwd?: string) {
+function run(
+  fake: FakeGitHub,
+  args: string[],
+  env: Record<string, string> = {},
+  cwd?: string,
+) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = main(args, { gh: fake.gh, out: (l) => out.push(l), err: (l) => err.push(l), env, cwd });
+  const code = main(args, {
+    gh: fake.gh,
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    env,
+    cwd,
+  });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
-const check = (fake: FakeGitHub, repo = REPO, cwd?: string) => run(fake, ["project", "check", "--repo", repo], {}, cwd);
-const fix = (fake: FakeGitHub, opts: { repo?: string; confirm?: boolean; create?: boolean; cwd?: string } = {}) =>
-  run(fake, ["project", "fix", "--repo", opts.repo ?? REPO, ...(opts.confirm ? ["--confirm"] : []), ...(opts.create ? ["--create"] : [])], {}, opts.cwd);
+const check = (fake: FakeGitHub, repo = REPO, cwd?: string) =>
+  run(fake, ["project", "check", "--repo", repo], {}, cwd);
+const fix = (
+  fake: FakeGitHub,
+  opts: {
+    repo?: string;
+    confirm?: boolean;
+    create?: boolean;
+    cwd?: string;
+  } = {},
+) =>
+  run(
+    fake,
+    [
+      "project",
+      "fix",
+      "--repo",
+      opts.repo ?? REPO,
+      ...(opts.confirm ? ["--confirm"] : []),
+      ...(opts.create ? ["--create"] : []),
+    ],
+    {},
+    opts.cwd,
+  );
 
 const temp: (() => void)[] = [];
 afterEach(() => {
@@ -38,36 +77,60 @@ function checkout(manifest: string | null): string {
   temp.push(cleanup);
   mkdirSync(path.join(dir, ".git"));
   mkdirSync(path.join(dir, ".agents"));
-  if (manifest !== null) writeFileSync(path.join(dir, ".agents/elves.json"), manifest);
+  if (manifest !== null)
+    writeFileSync(path.join(dir, ".agents/elves.json"), manifest);
   return dir;
 }
 const EN = '{ "language": "en" }\n';
 
 /** Пункты сверки: первое слово заголовка → ✅ или ❌ (после «Итог:», если он есть). */
 function marks(out: string): Record<string, string> {
-  const tail = out.includes("Summary:") ? out.slice(out.indexOf("Summary:")) : out;
-  return Object.fromEntries([...tail.matchAll(/^(✅|❌) (\S+)/gmu)].map((m) => [m[2]!.replace(/:$/, ""), m[1]!]));
+  const tail = out.includes("Summary:")
+    ? out.slice(out.indexOf("Summary:"))
+    : out;
+  return Object.fromEntries(
+    [...tail.matchAll(/^(✅|❌) (\S+)/gmu)].map((m) => [
+      m[2]!.replace(/:$/, ""),
+      m[1]!,
+    ]),
+  );
 }
 const ops = (fake: FakeGitHub) => fake.mutations.map((m) => m.op);
-const byOp = (fake: FakeGitHub, op: string) => fake.mutations.filter((m) => m.op === op).map((m) => m.input);
+const byOp = (fake: FakeGitHub, op: string) =>
+  fake.mutations.filter((m) => m.op === op).map((m) => m.input);
 
 function fake(rec: Recording = REC): FakeGitHub {
   return new FakeGitHub(rec);
 }
 /** Проект, у которого в UI не настраивали «Item added to project» и «Auto-add to project» — как Elves до fix. */
 function unconfigured(f: FakeGitHub = fake()): FakeGitHub {
-  for (const name of ["Item added to project", "Auto-add to project"]) f.unconfigure(name);
+  for (const name of ["Item added to project", "Auto-add to project"])
+    f.unconfigure(name);
   return f;
 }
-const wfUrl = (f: FakeGitHub, name: string) => `${f.project().url}/workflows/${f.workflow(name).fullDatabaseId}`;
+const wfUrl = (f: FakeGitHub, name: string) =>
+  `${f.project().url}/workflows/${f.workflow(name).fullDatabaseId}`;
 
 describe("check показывает каждое расхождение с каноном отдельным пунктом", () => {
   it("проект Elves как записан — все пункты ✅, код 0; в личном аккаунте Priority и типы issue не проверяются", () => {
     const r = check(fake());
     expect(r.code).toBe(0);
     expect(r.out).toStartWith(`Project ${REPO}: ${PROJECT_URL}`);
-    expect(marks(r.out)).toEqual({ Project: "✅", Views: "✅", Status: "✅", Fields: "✅", Workflows: "✅", Closed: "✅", Open: "✅", Decision: "✅", Merge: "✅", PR: "✅" });
-    expect(r.out).toContain("➖ Priority and issue types — a personal account has none");
+    expect(marks(r.out)).toEqual({
+      Project: "✅",
+      Views: "✅",
+      Status: "✅",
+      Fields: "✅",
+      Workflows: "✅",
+      Closed: "✅",
+      Open: "✅",
+      Decision: "✅",
+      Merge: "✅",
+      PR: "✅",
+    });
+    expect(r.out).toContain(
+      "➖ Priority and issue types — a personal account has none",
+    );
   });
 
   // ненастроенного workflow в API нет вовсе — у нового проекта в списке только «Item closed» и два про PR
@@ -86,7 +149,9 @@ describe("check показывает каждое расхождение с ка
     const r = check(f);
     expect(marks(r.out).Workflows).toBe("❌");
     expect(r.out).toMatch(/^   · «Item closed» disabled$/m);
-    expect(fix(f).out).toContain(`«Item closed»: Edit → Set value → Status: Готово → Save and turn on workflow — ${wfUrl(f, "Item closed")}`);
+    expect(fix(f).out).toContain(
+      `«Item closed»: Edit → Set value → Status: Готово → Save and turn on workflow — ${wfUrl(f, "Item closed")}`,
+    );
   });
 
   // фильтр вроде iteration:@current без поля Iteration молча прячет задачи с доски
@@ -95,7 +160,12 @@ describe("check показывает каждое расхождение с ка
     f.view("Доска").filter = "iteration:@current";
     f.view("Доска").verticalGroupByFields.nodes = [];
     f.view("Роадмэп").layout = "TABLE_LAYOUT";
-    f.project().views.nodes.push({ ...structuredClone(f.view("Таблица")), id: "PVTV_extra", number: 9, name: "Мои задачи" });
+    f.project().views.nodes.push({
+      ...structuredClone(f.view("Таблица")),
+      id: "PVTV_extra",
+      number: 9,
+      name: "Мои задачи",
+    });
     const r = check(f);
     expect(marks(r.out).Views).toBe("❌");
     expect(r.out).toContain("· «Доска» has filter «iteration:@current»");
@@ -107,8 +177,15 @@ describe("check показывает каждое расхождение с ка
   it("чужие варианты Status, недостающее числовое поле и своё поле сверх канона — ❌", () => {
     const f = fake();
     f.field("Status").options[0].name = "Todo";
-    f.project().fields.nodes = f.project().fields.nodes.filter((x: { name: string }) => x.name !== "Токены, млн");
-    f.project().fields.nodes.push({ __typename: "ProjectV2IterationField", id: "PVTIF_1", name: "Iteration", dataType: "ITERATION" });
+    f.project().fields.nodes = f
+      .project()
+      .fields.nodes.filter((x: { name: string }) => x.name !== "Токены, млн");
+    f.project().fields.nodes.push({
+      __typename: "ProjectV2IterationField",
+      id: "PVTIF_1",
+      name: "Iteration",
+      dataType: "ITERATION",
+    });
     const r = check(f);
     expect(marks(r.out)).toMatchObject({ Status: "❌", Fields: "❌" });
     expect(r.out).toContain("· options: Todo, В работе, Готово");
@@ -126,7 +203,9 @@ describe("check показывает каждое расхождение с ка
     const r = check(f);
     expect(marks(r.out)).toMatchObject({ Closed: "❌", Open: "❌" });
     expect(r.out).toMatch(/^   · not in «Готово»: #1$/m); // закрытая без выполнения в «Готово» не нужна — её убирают
-    expect(r.out).toContain("· closed without being done, but in the project: #3");
+    expect(r.out).toContain(
+      "· closed without being done, but in the project: #3",
+    );
     expect(r.out).toContain("· not in the project: #47");
     expect(r.out).toContain("· without Status: #42");
   });
@@ -139,7 +218,9 @@ describe("check показывает каждое расхождение с ка
     expect(r.code).toBe(0);
     expect(r.out).toStartWith(`Project ${REPO}: none`);
     expect(marks(r.out)).toEqual({ Board: "✅", Merge: "✅", PR: "✅" });
-    expect(r.out).toContain("   ○ no board connected — tasks go without one, their status by the facts; connect one: github project fix --create");
+    expect(r.out).toContain(
+      "   ○ no board connected — tasks go without one, their status by the facts; connect one: github project fix --create",
+    );
   });
 
   // доску заводит только `fix --create` (вопрос 1 #847): `install` и `fix` без флага её не заводят — она нужна не всем
@@ -162,8 +243,13 @@ describe("Поле оценки — не канон проекта", () => {
   /** Проект без старого поля оценки: ни поля, ни его колонки в «Таблице». */
   function withoutEstimate(f: FakeGitHub): FakeGitHub {
     const old = f.field("Оценка, ч").id;
-    f.project().fields.nodes = f.project().fields.nodes.filter((x: { id: string }) => x.id !== old);
-    for (const v of f.project().views.nodes) v.fields.nodes = v.fields.nodes.filter((x: { id: string }) => x.id !== old);
+    f.project().fields.nodes = f
+      .project()
+      .fields.nodes.filter((x: { id: string }) => x.id !== old);
+    for (const v of f.project().views.nodes)
+      v.fields.nodes = v.fields.nodes.filter(
+        (x: { id: string }) => x.id !== old,
+      );
     return f;
   }
 
@@ -171,7 +257,9 @@ describe("Поле оценки — не канон проекта", () => {
     const r = check(withoutEstimate(fake()));
     expect(r.code).toBe(0);
     expect(marks(r.out)).toMatchObject({ Views: "✅", Fields: "✅" });
-    expect(r.out).toContain("✅ Fields «Факт, ч», «Токены, млн» (Number), no other custom ones");
+    expect(r.out).toContain(
+      "✅ Fields «Факт, ч», «Токены, млн» (Number), no other custom ones",
+    );
     expect(r.out).not.toContain("Оценка, ч");
   });
 
@@ -181,19 +269,25 @@ describe("Поле оценки — не канон проекта", () => {
     const r = check(f);
     expect(r.code).toBe(0);
     expect(marks(r.out)).toMatchObject({ Views: "✅", Fields: "✅" });
-    expect(r.out).toContain("   ○ «Оценка, ч» — the old estimate field: tasks aren't estimated any more, fix --confirm deletes it");
+    expect(r.out).toContain(
+      "   ○ «Оценка, ч» — the old estimate field: tasks aren't estimated any more, fix --confirm deletes it",
+    );
 
     // fix без --confirm поле не трогает и называет шаг, код — по канону, 0
     const plain = fix(f);
     expect(plain.code).toBe(0);
     expect(f.mutations).toEqual([]);
-    expect(plain.out).toContain("Optional, on the user's confirmation — fix --confirm:\n1. delete field «Оценка, ч» (the old estimate)");
+    expect(plain.out).toContain(
+      "Optional, on the user's confirmation — fix --confirm:\n1. delete field «Оценка, ч» (the old estimate)",
+    );
     expect(plain.out).not.toContain("Confirmation needed");
 
     const confirmed = fix(f, { confirm: true });
     expect(confirmed.code).toBe(0);
     expect(byOp(f, "DeleteField")).toEqual([{ fieldId: old }]);
-    expect(confirmed.out).toContain("+ delete field «Оценка, ч» (the old estimate)");
+    expect(confirmed.out).toContain(
+      "+ delete field «Оценка, ч» (the old estimate)",
+    );
     expect(check(f).out).not.toContain("Оценка, ч");
   });
 });
@@ -205,7 +299,13 @@ describe("Поле оценки — не канон проекта", () => {
 describe("Поле «Стоимость, $» — не канон проекта", () => {
   it("`project check` даёт ❌ за поле «Стоимость, $», `project fix` называет его удаление на подтверждение", () => {
     const f = fake();
-    f.project().fields.nodes.push({ __typename: "ProjectV2Field", id: "PVTF_cost", name: "Стоимость, $", dataType: "NUMBER", isIssueField: false });
+    f.project().fields.nodes.push({
+      __typename: "ProjectV2Field",
+      id: "PVTF_cost",
+      name: "Стоимость, $",
+      dataType: "NUMBER",
+      isIssueField: false,
+    });
     const r = check(f);
     expect(r.code).toBe(1);
     expect(marks(r.out).Fields).toBe("❌");
@@ -213,7 +313,9 @@ describe("Поле «Стоимость, $» — не канон проекта"
 
     const plain = fix(f);
     expect(f.mutations).toEqual([]);
-    expect(plain.out).toMatch(/Confirmation needed from the user — then fix --confirm:\n(.*\n)*?.*delete field «Стоимость, \$»/);
+    expect(plain.out).toMatch(
+      /Confirmation needed from the user — then fix --confirm:\n(.*\n)*?.*delete field «Стоимость, \$»/,
+    );
 
     const confirmed = fix(f, { confirm: true });
     expect(confirmed.code).toBe(0);
@@ -226,19 +328,31 @@ describe("fix доводит проект до канона: через API — 
   it("исправимое через API исправляет сам и сверяет заново: все ✅, код 0", () => {
     const f = fake();
     f.view("Доска").filter = "iteration:@current";
-    f.project().views.nodes = f.project().views.nodes.filter((v: { name: string }) => v.name !== "Роадмэп");
-    f.project().fields.nodes = f.project().fields.nodes.filter((x: { name: string }) => x.name !== "Токены, млн");
+    f.project().views.nodes = f
+      .project()
+      .views.nodes.filter((v: { name: string }) => v.name !== "Роадмэп");
+    f.project().fields.nodes = f
+      .project()
+      .fields.nodes.filter((x: { name: string }) => x.name !== "Токены, млн");
     f.item(3).content.stateReason = "NOT_PLANNED";
     f.items().splice(f.items().indexOf(f.item(47)), 1);
     f.item(42).status = null;
     const r = fix(f);
     expect(r.code).toBe(0);
     expect(Object.values(marks(r.out))).not.toContain("❌");
-    expect(byOp(f, "UpdateView")).toEqual([{ viewId: f.view("Доска").id, filter: "" }]);
-    expect(byOp(f, "CreateView")).toEqual([{ projectId: f.project().id, name: "Роадмэп", layout: "ROADMAP_LAYOUT" }]);
-    expect(byOp(f, "CreateField")).toEqual([{ projectId: f.project().id, dataType: "NUMBER", name: "Токены, млн" }]);
+    expect(byOp(f, "UpdateView")).toEqual([
+      { viewId: f.view("Доска").id, filter: "" },
+    ]);
+    expect(byOp(f, "CreateView")).toEqual([
+      { projectId: f.project().id, name: "Роадмэп", layout: "ROADMAP_LAYOUT" },
+    ]);
+    expect(byOp(f, "CreateField")).toEqual([
+      { projectId: f.project().id, dataType: "NUMBER", name: "Токены, млн" },
+    ]);
     expect(byOp(f, "DeleteItem").map((i) => i.itemId)).toEqual([REC_ITEM(3)]);
-    expect(byOp(f, "AddItem").map((i) => i.contentId)).toEqual([openIssueId(47)]);
+    expect(byOp(f, "AddItem").map((i) => i.contentId)).toEqual([
+      openIssueId(47),
+    ]);
     expect(f.item(42).status).toEqual({ name: "Бэклог" });
     expect(r.out).toContain("+ «Доска»: remove filter «iteration:@current»");
     expect(r.out).not.toContain("UI steps");
@@ -250,7 +364,9 @@ describe("fix доводит проект до канона: через API — 
     const r = fix(f);
     expect(f.item(1).status).toEqual({ name: "Готово" });
     expect(marks(r.out).Closed).toBe("✅");
-    expect(r.out).toContain(`«Item closed»: check Set value → Status: Готово, otherwise Edit → Готово → Save — ${wfUrl(f, "Item closed")}`);
+    expect(r.out).toContain(
+      `«Item closed»: check Set value → Status: Готово, otherwise Edit → Готово → Save — ${wfUrl(f, "Item closed")}`,
+    );
     expect(r.code).toBe(1);
   });
 
@@ -259,39 +375,81 @@ describe("fix доводит проект до канона: через API — 
     const r = fix(f);
     expect(r.code).toBe(1);
     expect(f.mutations).toEqual([]);
-    expect(r.out).toContain("UI steps — in the session's browser, without a browser — for the user; then check again:");
-    expect(r.out).toMatch(new RegExp(`^1\\. «Item added to project»: Edit → Set value → Status: Бэклог → Save and turn on workflow — ${PROJECT_URL}/workflows$`, "m"));
-    expect(r.out).toMatch(new RegExp(`^2\\. «Auto-add to project»: Edit → repository elves, filter is:issue is:open \\(Enter\\) → Save and turn on workflow — ${PROJECT_URL}/workflows$`, "m"));
+    expect(r.out).toContain(
+      "UI steps — in the session's browser, without a browser — for the user; then check again:",
+    );
+    expect(r.out).toMatch(
+      new RegExp(
+        `^1\\. «Item added to project»: Edit → Set value → Status: Бэклог → Save and turn on workflow — ${PROJECT_URL}/workflows$`,
+        "m",
+      ),
+    );
+    expect(r.out).toMatch(
+      new RegExp(
+        `^2\\. «Auto-add to project»: Edit → repository elves, filter is:issue is:open \\(Enter\\) → Save and turn on workflow — ${PROJECT_URL}/workflows$`,
+        "m",
+      ),
+    );
   });
 
   it("доска не по Status — шаг UI со ссылкой на представление", () => {
     const f = fake();
     f.view("Доска").verticalGroupByFields.nodes = [];
     const r = fix(f);
-    expect(r.out).toContain(`«Доска»: View options → Column by → Status → Save — ${PROJECT_URL}/views/${f.view("Доска").number}`);
+    expect(r.out).toContain(
+      `«Доска»: View options → Column by → Status → Save — ${PROJECT_URL}/views/${f.view("Доска").number}`,
+    );
   });
 
   it("в проекте с задачами удаление и переименование — только с --confirm, до него списком на подтверждение", () => {
     const f = fake();
     f.project().title = "AI dev";
     f.repo.projectsV2.nodes[0].title = "AI dev";
-    f.project().views.nodes.push({ ...structuredClone(f.view("Таблица")), id: "PVTV_extra", number: 9, name: "Мои задачи" });
-    f.project().fields.nodes.push({ __typename: "ProjectV2IterationField", id: "PVTIF_1", name: "Iteration", dataType: "ITERATION" });
+    f.project().views.nodes.push({
+      ...structuredClone(f.view("Таблица")),
+      id: "PVTV_extra",
+      number: 9,
+      name: "Мои задачи",
+    });
+    f.project().fields.nodes.push({
+      __typename: "ProjectV2IterationField",
+      id: "PVTIF_1",
+      name: "Iteration",
+      dataType: "ITERATION",
+    });
     const doneId = f.field("Status").options[2].id;
     f.field("Status").options[2].name = "Done";
 
     const before = fix(f);
     expect(before.code).toBe(1);
     expect(f.mutations).toEqual([]);
-    expect(before.out).toContain("Confirmation needed from the user — then fix --confirm:");
-    for (const s of ["rename project «AI dev» → «elves»", "delete view «Мои задачи»", "delete field «Iteration»", "Status: Бэклог, В работе, Готово (rename the existing ones keeping the id)"]) {
+    expect(before.out).toContain(
+      "Confirmation needed from the user — then fix --confirm:",
+    );
+    for (const s of [
+      "rename project «AI dev» → «elves»",
+      "delete view «Мои задачи»",
+      "delete field «Iteration»",
+      "Status: Бэклог, В работе, Готово (rename the existing ones keeping the id)",
+    ]) {
       expect(before.out).toContain(s);
     }
 
     const after = fix(f, { confirm: true });
     // второй DeleteField — старое поле оценки «Оценка, ч» записанного проекта (#835): --confirm убирает и его
-    expect(ops(f).sort()).toEqual(["DeleteField", "DeleteField", "DeleteView", "RenameProject", "UpdateField"]);
-    expect(byOp(f, "UpdateField")[0].singleSelectOptions[2]).toEqual({ id: doneId, name: "Готово", color: "PURPLE", description: "" });
+    expect(ops(f).sort()).toEqual([
+      "DeleteField",
+      "DeleteField",
+      "DeleteView",
+      "RenameProject",
+      "UpdateField",
+    ]);
+    expect(byOp(f, "UpdateField")[0].singleSelectOptions[2]).toEqual({
+      id: doneId,
+      name: "Готово",
+      color: "PURPLE",
+      description: "",
+    });
     expect(after.code).toBe(0);
     expect(Object.values(marks(after.out))).not.toContain("❌");
   });
@@ -301,7 +459,9 @@ describe("fix доводит проект до канона: через API — 
     f.unlinkAll();
     const own = f.ownerProject("elves");
     const r = fix(f, { create: true });
-    expect(byOp(f, "LinkProject")).toEqual([{ projectId: own.id, repositoryId: f.repo.id }]);
+    expect(byOp(f, "LinkProject")).toEqual([
+      { projectId: own.id, repositoryId: f.repo.id },
+    ]);
     expect(ops(f)).not.toContain("CopyProject");
     expect(ops(f)).not.toContain("CreateProject");
     expect(r.out).toContain(`+ linked project «elves» (${own.url})`);
@@ -312,35 +472,90 @@ describe("fix доводит проект до канона: через API — 
     const template = f.project();
     f.unlinkAll();
     const r = fix(f, { create: true });
-    expect(byOp(f, "CopyProject")).toEqual([{ projectId: template.id, ownerId: f.repo.owner.id, title: "elves", includeDraftIssues: false }]);
+    expect(byOp(f, "CopyProject")).toEqual([
+      {
+        projectId: template.id,
+        ownerId: f.repo.owner.id,
+        title: "elves",
+        includeDraftIssues: false,
+      },
+    ]);
     const copy = f.project();
     expect(copy.id).not.toBe(template.id);
-    expect(byOp(f, "AddItem").map((i) => i.contentId)).toEqual(f.openIssues.map((i: { id: string }) => i.id));
-    expect(marks(r.out)).toMatchObject({ Project: "✅", Views: "✅", Status: "✅", Fields: "✅", Workflows: "❌", Open: "✅" });
-    expect(r.out).toContain(`1. «Auto-add to project»: Edit → repository elves, filter is:issue is:open (Enter) → Save and turn on workflow — ${copy.url}/workflows`);
+    expect(byOp(f, "AddItem").map((i) => i.contentId)).toEqual(
+      f.openIssues.map((i: { id: string }) => i.id),
+    );
+    expect(marks(r.out)).toMatchObject({
+      Project: "✅",
+      Views: "✅",
+      Status: "✅",
+      Fields: "✅",
+      Workflows: "❌",
+      Open: "✅",
+    });
+    expect(r.out).toContain(
+      `1. «Auto-add to project»: Edit → repository elves, filter is:issue is:open (Enter) → Save and turn on workflow — ${copy.url}/workflows`,
+    );
     expect(r.out).not.toContain("2. ");
   });
 
   it("эталон недоступен, fix --create — создаёт проект с нуля: варианты Status переименовывает с теми же id, View 1 → Таблица", () => {
     const f = fake();
     f.unlinkAll();
-    f.rec['TemplateProject {"login":"miroshnik","number":6}'] = { data: { repositoryOwner: { projectV2: null } }, errors: [{ message: "Could not resolve to a ProjectV2 with the number 6." }] };
+    f.rec['TemplateProject {"login":"miroshnik","number":6}'] = {
+      data: { repositoryOwner: { projectV2: null } },
+      errors: [
+        { message: "Could not resolve to a ProjectV2 with the number 6." },
+      ],
+    };
     const r = fix(f, { create: true });
     expect(ops(f)[0]).toBe("CreateProject");
-    expect(r.err).toContain("template miroshnik/6 not found — the project is created from scratch");
+    expect(r.err).toContain(
+      "template miroshnik/6 not found — the project is created from scratch",
+    );
     const created = f.project();
-    const status = created.fields.nodes.find((x: { name: string }) => x.name === "Status");
-    expect(byOp(f, "UpdateField")[0].singleSelectOptions.map((o: { id: string; name: string }) => [o.name, o.id])).toEqual(status.options.map((o: { id: string; name: string }) => [o.name, o.id]));
-    expect(status.options.map((o: { name: string }) => o.name)).toEqual(["Бэклог", "В работе", "Готово"]);
+    const status = created.fields.nodes.find(
+      (x: { name: string }) => x.name === "Status",
+    );
+    expect(
+      byOp(f, "UpdateField")[0].singleSelectOptions.map(
+        (o: { id: string; name: string }) => [o.name, o.id],
+      ),
+    ).toEqual(
+      status.options.map((o: { id: string; name: string }) => [o.name, o.id]),
+    );
+    expect(status.options.map((o: { name: string }) => o.name)).toEqual([
+      "Бэклог",
+      "В работе",
+      "Готово",
+    ]);
     // колонки «Таблицы» — следующим ходом: этим ходом View 1 только переименовывается
     expect(byOp(f, "UpdateView")).toEqual([
       { viewId: created.views.nodes[0].id, name: "Таблица" },
-      { viewId: created.views.nodes[0].id, configuration: { visibleFieldIds: fieldIds(f, TABLE_COLUMNS) } },
+      {
+        viewId: created.views.nodes[0].id,
+        configuration: { visibleFieldIds: fieldIds(f, TABLE_COLUMNS) },
+      },
     ]);
-    expect(byOp(f, "CreateView").map((v) => v.name)).toEqual(["Доска", "Роадмэп"]);
-    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual(["Факт, ч", "Токены, млн"]);
-    expect(marks(r.out)).toMatchObject({ Project: "✅", Views: "❌", Status: "✅", Fields: "✅", Workflows: "❌", Open: "✅" });
-    expect(r.out).toContain(`«Таблица»: View options → Group by → Status → Save — ${created.url}/views/1`);
+    expect(byOp(f, "CreateView").map((v) => v.name)).toEqual([
+      "Доска",
+      "Роадмэп",
+    ]);
+    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual([
+      "Факт, ч",
+      "Токены, млн",
+    ]);
+    expect(marks(r.out)).toMatchObject({
+      Project: "✅",
+      Views: "❌",
+      Status: "✅",
+      Fields: "✅",
+      Workflows: "❌",
+      Open: "✅",
+    });
+    expect(r.out).toContain(
+      `«Таблица»: View options → Group by → Status → Save — ${created.url}/views/1`,
+    );
   });
 });
 
@@ -355,14 +570,26 @@ describe("Задача вне списка проекта перепроверя
     f.items().splice(f.items().indexOf(f.item(47)), 1);
     // элемент задачи в другом проекте владельца — не элемент этого проекта
     const other = f.ownerProject("Другой");
-    f.items(other.id).push({ id: "PVTI_other47", content: { __typename: "Issue", id: openIssueId(47), number: 47, state: "OPEN", stateReason: null }, status: null });
+    f.items(other.id).push({
+      id: "PVTI_other47",
+      content: {
+        __typename: "Issue",
+        id: openIssueId(47),
+        number: 47,
+        state: "OPEN",
+        stateReason: null,
+      },
+      status: null,
+    });
     const r = check(f);
     expect(r.code).toBe(1);
     expect(marks(r.out).Open).toBe("❌");
     expect(r.out).toContain("· not in the project: #47");
     expect(r.out).not.toContain("GitHub doesn't return");
     const fixed = fix(f);
-    expect(byOp(f, "AddItem")).toEqual([{ projectId: f.project().id, contentId: openIssueId(47) }]);
+    expect(byOp(f, "AddItem")).toEqual([
+      { projectId: f.project().id, contentId: openIssueId(47) },
+    ]);
     expect(fixed.code).toBe(0);
 
     // элемент в архиве список не отдаёт, а у задачи он архивный — в проекте задачи нет
@@ -377,10 +604,21 @@ describe("Задача вне списка проекта перепроверя
 
 /** Колонки представления — поля проекта с этими именами, в этом порядке. */
 function setColumns(f: FakeGitHub, view: string, names: string[]): void {
-  f.view(view).fields.nodes = names.map((n) => ({ id: f.field(n).id, name: n, dataType: f.field(n).dataType }));
+  f.view(view).fields.nodes = names.map((n) => ({
+    id: f.field(n).id,
+    name: n,
+    dataType: f.field(n).dataType,
+  }));
 }
-const fieldIds = (f: FakeGitHub, names: string[]) => names.map((n) => f.field(n).id);
-const TABLE_COLUMNS = ["Title", "Status", "Labels", "Assignees", "Sub-issues progress"];
+const fieldIds = (f: FakeGitHub, names: string[]) =>
+  names.map((n) => f.field(n).id);
+const TABLE_COLUMNS = [
+  "Title",
+  "Status",
+  "Labels",
+  "Assignees",
+  "Sub-issues progress",
+];
 const BOARD_COLUMNS = ["Title", "Status", "Labels", "Sub-issues progress"];
 
 // Проекты, заведённые до копии эталона или правленные руками, проходили check, а выглядели по-разному (#634): в «Таблице»
@@ -388,25 +626,50 @@ const BOARD_COLUMNS = ["Title", "Status", "Labels", "Sub-issues progress"];
 describe("Представления, Status и workflow — как у эталона", () => {
   it("в «Таблице» и на «Доске» не те колонки — ❌ с недостающими и лишними; fix ставит колонки канона через API", () => {
     const f = fake();
-    setColumns(f, "Таблица", ["Title", "Assignees", "Status", "Linked pull requests", "Sub-issues progress"]);
+    setColumns(f, "Таблица", [
+      "Title",
+      "Assignees",
+      "Status",
+      "Linked pull requests",
+      "Sub-issues progress",
+    ]);
     setColumns(f, "Доска", ["Title", "Labels"]);
     const r = check(f);
     expect(marks(r.out).Views).toBe("❌");
-    expect(r.out).toContain("· «Таблица» columns: missing «Labels»; extra «Linked pull requests»");
-    expect(r.out).toContain("· «Доска» columns: missing «Status», «Sub-issues progress»");
+    expect(r.out).toContain(
+      "· «Таблица» columns: missing «Labels»; extra «Linked pull requests»",
+    );
+    expect(r.out).toContain(
+      "· «Доска» columns: missing «Status», «Sub-issues progress»",
+    );
     const after = fix(f);
     expect(byOp(f, "UpdateView")).toEqual([
-      { viewId: f.view("Доска").id, configuration: { visibleFieldIds: fieldIds(f, BOARD_COLUMNS) } },
-      { viewId: f.view("Таблица").id, configuration: { visibleFieldIds: fieldIds(f, TABLE_COLUMNS) } },
+      {
+        viewId: f.view("Доска").id,
+        configuration: { visibleFieldIds: fieldIds(f, BOARD_COLUMNS) },
+      },
+      {
+        viewId: f.view("Таблица").id,
+        configuration: { visibleFieldIds: fieldIds(f, TABLE_COLUMNS) },
+      },
     ]);
     expect(marks(after.out).Views).toBe("✅");
   });
 
   it("новое представление fix создаёт сразу с колонками канона", () => {
     const f = fake();
-    f.project().views.nodes = f.project().views.nodes.filter((v: { name: string }) => v.name !== "Доска");
+    f.project().views.nodes = f
+      .project()
+      .views.nodes.filter((v: { name: string }) => v.name !== "Доска");
     const r = fix(f);
-    expect(byOp(f, "CreateView")).toEqual([{ projectId: f.project().id, name: "Доска", layout: "BOARD_LAYOUT", configuration: { visibleFieldIds: fieldIds(f, BOARD_COLUMNS) } }]);
+    expect(byOp(f, "CreateView")).toEqual([
+      {
+        projectId: f.project().id,
+        name: "Доска",
+        layout: "BOARD_LAYOUT",
+        configuration: { visibleFieldIds: fieldIds(f, BOARD_COLUMNS) },
+      },
+    ]);
     expect(byOp(f, "UpdateView")).toEqual([]);
     expect(marks(r.out).Views).toBe("✅");
   });
@@ -417,7 +680,9 @@ describe("Представления, Status и workflow — как у этал�
     const r = check(f);
     expect(marks(r.out).Views).toBe("❌");
     expect(r.out).toMatch(/^   · «Таблица» not grouped by Status$/m);
-    expect(fix(f).out).toContain(`«Таблица»: View options → Group by → Status → Save — ${PROJECT_URL}/views/${f.view("Таблица").number}`);
+    expect(fix(f).out).toContain(
+      `«Таблица»: View options → Group by → Status → Save — ${PROJECT_URL}/views/${f.view("Таблица").number}`,
+    );
   });
 
   it("варианты Status не цвета эталона — ❌; fix перекрашивает с теми же id, описания не трогает", () => {
@@ -428,14 +693,26 @@ describe("Представления, Status и workflow — как у этал�
     done.color = "GREEN";
     const r = check(f);
     expect(marks(r.out).Status).toBe("❌");
-    expect(r.out).toContain("· colors: Бэклог GRAY, В работе YELLOW, Готово GREEN");
+    expect(r.out).toContain(
+      "· colors: Бэклог GRAY, В работе YELLOW, Готово GREEN",
+    );
     const after = fix(f); // в проекте есть задачи — перекраска их не трогает, подтверждения не нужно
     expect(byOp(f, "UpdateField")).toEqual([
       {
         fieldId: f.field("Status").id,
         singleSelectOptions: [
-          { id: backlog.id, name: "Бэклог", color: "GREEN", description: "Ещё не начато" },
-          { id: progress.id, name: "В работе", color: "YELLOW", description: "" },
+          {
+            id: backlog.id,
+            name: "Бэклог",
+            color: "GREEN",
+            description: "Ещё не начато",
+          },
+          {
+            id: progress.id,
+            name: "В работе",
+            color: "YELLOW",
+            description: "",
+          },
           { id: done.id, name: "Готово", color: "PURPLE", description: "" },
         ],
       },
@@ -445,9 +722,14 @@ describe("Представления, Status и workflow — как у этал�
 
   it("поля Status нет — fix создаёт его с вариантами и цветами эталона", () => {
     const f = fake();
-    f.project().fields.nodes = f.project().fields.nodes.filter((x: { name: string }) => x.name !== "Status");
+    f.project().fields.nodes = f
+      .project()
+      .fields.nodes.filter((x: { name: string }) => x.name !== "Status");
     fix(f);
-    expect(byOp(f, "CreateField").find((i) => i.name === "Status").singleSelectOptions).toEqual([
+    expect(
+      byOp(f, "CreateField").find((i) => i.name === "Status")
+        .singleSelectOptions,
+    ).toEqual([
       { name: "Бэклог", color: "GREEN", description: "" },
       { name: "В работе", color: "YELLOW", description: "" },
       { name: "Готово", color: "PURPLE", description: "" },
@@ -462,14 +744,27 @@ describe("Представления, Status и workflow — как у этал�
     f.workflow("Pull request merged").enabled = false;
     const r = check(f);
     expect(marks(r.out).Workflows).toBe("❌");
-    for (const s of ["«Auto-archive items» not configured", "«Auto-add sub-issues to project» not configured", "«Auto-close issue» disabled", "«Pull request merged» disabled"]) {
+    for (const s of [
+      "«Auto-archive items» not configured",
+      "«Auto-add sub-issues to project» not configured",
+      "«Auto-close issue» disabled",
+      "«Pull request merged» disabled",
+    ]) {
       expect(r.out).toContain(`· ${s}`);
     }
     const out = fix(f).out;
-    expect(out).toContain(`«Auto-archive items»: Edit → filter is:issue is:closed updated:<@today-2w (Enter) → Save and turn on workflow — ${PROJECT_URL}/workflows\n`);
-    expect(out).toContain(`«Auto-add sub-issues to project»: Edit → Save and turn on workflow — ${PROJECT_URL}/workflows\n`);
-    expect(out).toContain(`«Auto-close issue»: Edit → Status: Готово → Save and turn on workflow — ${wfUrl(f, "Auto-close issue")}`);
-    expect(out).toContain(`«Pull request merged»: Edit → Set value → Status: Готово → Save and turn on workflow — ${wfUrl(f, "Pull request merged")}`);
+    expect(out).toContain(
+      `«Auto-archive items»: Edit → filter is:issue is:closed updated:<@today-2w (Enter) → Save and turn on workflow — ${PROJECT_URL}/workflows\n`,
+    );
+    expect(out).toContain(
+      `«Auto-add sub-issues to project»: Edit → Save and turn on workflow — ${PROJECT_URL}/workflows\n`,
+    );
+    expect(out).toContain(
+      `«Auto-close issue»: Edit → Status: Готово → Save and turn on workflow — ${wfUrl(f, "Auto-close issue")}`,
+    );
+    expect(out).toContain(
+      `«Pull request merged»: Edit → Set value → Status: Готово → Save and turn on workflow — ${wfUrl(f, "Pull request merged")}`,
+    );
   });
 });
 
@@ -485,16 +780,32 @@ describe("В организации сверяются ещё поле Priority 
     expect(r0.out).toContain("· issue field Priority not connected");
     expect(r0.out).not.toContain("➖");
     const r = fix(f, { repo: ORG });
-    expect(byOp(f, "AddIssueField")).toEqual([{ projectId: f.project().id, issueFieldId: "IFSS_priority" }]);
-    expect(r.out).toContain(`«Таблица»: View options → Sort by → Priority → Save — ${ORG_URL}/views/${f.view("Таблица").number}`);
-    expect(r.out).toContain(`«Доска»: View options → Sort by → Priority → Save — ${ORG_URL}/views/${f.view("Доска").number}`);
-    for (const name of ["Таблица", "Доска"]) f.view(name).sortByFields.nodes = [{ direction: "ASC", field: { name: "Priority" } }];
+    expect(byOp(f, "AddIssueField")).toEqual([
+      { projectId: f.project().id, issueFieldId: "IFSS_priority" },
+    ]);
+    expect(r.out).toContain(
+      `«Таблица»: View options → Sort by → Priority → Save — ${ORG_URL}/views/${f.view("Таблица").number}`,
+    );
+    expect(r.out).toContain(
+      `«Доска»: View options → Sort by → Priority → Save — ${ORG_URL}/views/${f.view("Доска").number}`,
+    );
+    for (const name of ["Таблица", "Доска"])
+      f.view(name).sortByFields.nodes = [
+        { direction: "ASC", field: { name: "Priority" } },
+      ];
     expect(check(f, ORG).code).toBe(0);
   });
 
   it("другое поле issue организации в проекте — лишнее, как своё поле", () => {
     const f = org();
-    f.project().fields.nodes.push({ __typename: "ProjectV2SingleSelectField", id: "PVTSSF_effort", name: "Effort", dataType: "SINGLE_SELECT", isIssueField: true, options: [] });
+    f.project().fields.nodes.push({
+      __typename: "ProjectV2SingleSelectField",
+      id: "PVTSSF_effort",
+      name: "Effort",
+      dataType: "SINGLE_SELECT",
+      isIssueField: true,
+      options: [],
+    });
     const r = check(f, ORG);
     expect(marks(r.out).Fields).toBe("❌");
     expect(r.out).toContain("· extra «Effort» (SINGLE_SELECT, issue field)");
@@ -502,20 +813,38 @@ describe("В организации сверяются ещё поле Priority 
 
   it("своё поле проекта Priority вместо поля issue — замена только с --confirm", () => {
     const f = org();
-    f.project().fields.nodes.push({ __typename: "ProjectV2SingleSelectField", id: "PVTSSF_own", name: "Priority", dataType: "SINGLE_SELECT", isIssueField: false, options: [] });
-    expect(check(f, ORG).out).toContain("· own project field «Priority» instead of the issue field");
+    f.project().fields.nodes.push({
+      __typename: "ProjectV2SingleSelectField",
+      id: "PVTSSF_own",
+      name: "Priority",
+      dataType: "SINGLE_SELECT",
+      isIssueField: false,
+      options: [],
+    });
+    expect(check(f, ORG).out).toContain(
+      "· own project field «Priority» instead of the issue field",
+    );
     fix(f, { repo: ORG });
     expect(ops(f)).toEqual([]);
     fix(f, { repo: ORG, confirm: true });
     // первым --confirm убирает старое поле оценки записанного проекта (#835), затем — своё поле Priority
     expect(ops(f)).toEqual(["DeleteField", "DeleteField", "AddIssueField"]);
     expect(byOp(f, "DeleteField").at(-1)).toEqual({ fieldId: "PVTSSF_own" });
-    expect(f.project().fields.nodes.filter((x: { name: string }) => x.name === "Priority").map((x: { isIssueField: boolean }) => x.isIssueField)).toEqual([true]);
+    expect(
+      f
+        .project()
+        .fields.nodes.filter((x: { name: string }) => x.name === "Priority")
+        .map((x: { isIssueField: boolean }) => x.isIssueField),
+    ).toEqual([true]);
   });
 
   it("типы Task, Bug, Feature — переименовать, создать Эпик, выключить лишний; всё — только с --confirm", () => {
     const f = org();
-    f.repo.owner.issueTypes.nodes = [{ id: "IT_t", name: "Task", isEnabled: true }, { id: "IT_b", name: "Bug", isEnabled: true }, { id: "IT_f", name: "Feature", isEnabled: true }];
+    f.repo.owner.issueTypes.nodes = [
+      { id: "IT_t", name: "Task", isEnabled: true },
+      { id: "IT_b", name: "Bug", isEnabled: true },
+      { id: "IT_f", name: "Feature", isEnabled: true },
+    ];
     const r0 = check(f, ORG);
     expect(marks(r0.out).Issue).toBe("❌");
     expect(r0.out).toContain("· extra «Feature»");
@@ -527,17 +856,28 @@ describe("В организации сверяются ещё поле Priority 
       { issueTypeId: "IT_b", name: "Баг", isEnabled: true },
       { issueTypeId: "IT_f", isEnabled: false },
     ]);
-    expect(byOp(f, "CreateIssueType")).toEqual([{ ownerId: f.repo.owner.id, name: "Эпик", isEnabled: true, color: "PURPLE" }]);
+    expect(byOp(f, "CreateIssueType")).toEqual([
+      {
+        ownerId: f.repo.owner.id,
+        name: "Эпик",
+        isEnabled: true,
+        color: "PURPLE",
+      },
+    ]);
     expect(marks(r.out).Issue).toBe("✅");
   });
 
   it("нет прав на настройку организации — строка «!» с ошибкой и ссылкой на UI, код 1, остальное сделано", () => {
     const f = org();
-    f.repo.owner.issueTypes.nodes.find((t: { name: string }) => t.name === "Эпик").isEnabled = false;
+    f.repo.owner.issueTypes.nodes.find(
+      (t: { name: string }) => t.name === "Эпик",
+    ).isEnabled = false;
     f.failing.UpdateIssueType = "Resource not accessible by integration";
     const r = fix(f, { repo: ORG, confirm: true });
     expect(r.code).toBe(1);
-    expect(r.out).toContain("! enable type «Эпик»: GraphQL: Resource not accessible by integration — in the UI: https://github.com/organizations/acme/settings/issue-types");
+    expect(r.out).toContain(
+      "! enable type «Эпик»: GraphQL: Resource not accessible by integration — in the UI: https://github.com/organizations/acme/settings/issue-types",
+    );
     expect(ops(f)).toContain("AddIssueField");
   });
 });
@@ -551,7 +891,8 @@ const labelNames = (f: FakeGitHub) => f.labels.map((l) => l.name).sort();
 const CAP = "0E8A16";
 const STD = "1D76DB";
 const ARCH = "D93F0B";
-const issueLabels = (f: FakeGitHub, n: number) => f.issue(n).labels.nodes.map((l: { name: string }) => l.name);
+const issueLabels = (f: FakeGitHub, n: number) =>
+  f.issue(n).labels.nodes.map((l: { name: string }) => l.name);
 
 /**
  * Метка решения связывает задачу с решением: capability, стандартом, правилом или модулем архитектуры. Имя метки —
@@ -561,17 +902,45 @@ const issueLabels = (f: FakeGitHub, n: number) => f.issue(n).labels.nodes.map((l
 describe("Метки решений — имя решения без вида, вид — цветом; набор сверяется с деревом спеки и моделью в основной ветке", () => {
   it("решение в main без метки — ❌, fix создаёт метку с именем решения и цветом вида", () => {
     const f = fake();
-    Object.assign(f.tree, { capabilities: ["billing"], standards: ["audit"], architecture: ["boundaries"], model: MODEL });
+    Object.assign(f.tree, {
+      capabilities: ["billing"],
+      standards: ["audit"],
+      architecture: ["boundaries"],
+      model: MODEL,
+    });
     const r = check(f);
     expect(r.code).toBe(1);
     expect(marks(r.out).Decision).toBe("❌");
-    expect(r.out).toContain("· decisions without a label: billing, audit, boundaries, domain");
+    expect(r.out).toContain(
+      "· decisions without a label: billing, audit, boundaries, domain",
+    );
     const x = fix(f);
     expect(byOp(f, "CreateLabel")).toEqual([
-      { repositoryId: f.repo.id, name: "billing", color: CAP, description: "Решение: tests/capabilities/billing" },
-      { repositoryId: f.repo.id, name: "audit", color: STD, description: "Решение: tests/standards/audit" },
-      { repositoryId: f.repo.id, name: "boundaries", color: ARCH, description: "Решение: tests/architecture — правило или модуль boundaries" },
-      { repositoryId: f.repo.id, name: "domain", color: ARCH, description: "Решение: tests/architecture — правило или модуль domain" },
+      {
+        repositoryId: f.repo.id,
+        name: "billing",
+        color: CAP,
+        description: "Решение: tests/capabilities/billing",
+      },
+      {
+        repositoryId: f.repo.id,
+        name: "audit",
+        color: STD,
+        description: "Решение: tests/standards/audit",
+      },
+      {
+        repositoryId: f.repo.id,
+        name: "boundaries",
+        color: ARCH,
+        description:
+          "Решение: tests/architecture — правило или модуль boundaries",
+      },
+      {
+        repositoryId: f.repo.id,
+        name: "domain",
+        color: ARCH,
+        description: "Решение: tests/architecture — правило или модуль domain",
+      },
     ]);
     expect(marks(x.out).Decision).toBe("✅");
   });
@@ -582,26 +951,56 @@ describe("Метки решений — имя решения без вида, �
     Object.assign(f.tree, { capabilities: ["domain"], model: MODEL });
     fix(f);
     expect(byOp(f, "CreateLabel")).toEqual([
-      { repositoryId: f.repo.id, name: "domain", color: CAP, description: "Решение: tests/capabilities/domain; tests/architecture — правило или модуль domain" },
+      {
+        repositoryId: f.repo.id,
+        name: "domain",
+        color: CAP,
+        description:
+          "Решение: tests/capabilities/domain; tests/architecture — правило или модуль domain",
+      },
     ]);
     expect(marks(check(f).out).Decision).toBe("✅");
   });
 
   it("описание длиннее 100 символов GitHub не примет — в нём только виды решения", () => {
     const f = fake();
-    Object.assign(f.tree, { capabilities: ["domain"], standards: ["domain"], model: MODEL });
+    Object.assign(f.tree, {
+      capabilities: ["domain"],
+      standards: ["domain"],
+      model: MODEL,
+    });
     fix(f);
-    expect(byOp(f, "CreateLabel")).toEqual([{ repositoryId: f.repo.id, name: "domain", color: CAP, description: "Решение: capability, standard, architecture" }]);
+    expect(byOp(f, "CreateLabel")).toEqual([
+      {
+        repositoryId: f.repo.id,
+        name: "domain",
+        color: CAP,
+        description: "Решение: capability, standard, architecture",
+      },
+    ]);
     expect(marks(check(f).out).Decision).toBe("✅");
   });
 
   it("у метки решения появился второй вид — fix дописывает его в описание", () => {
     const f = fake();
     Object.assign(f.tree, { capabilities: ["domain"], model: MODEL });
-    const l = f.label("domain", ARCH, "Решение: tests/architecture — правило или модуль domain");
-    expect(check(f).out).toContain(`· label «domain» is colored ${ARCH}, not ${CAP}`);
+    const l = f.label(
+      "domain",
+      ARCH,
+      "Решение: tests/architecture — правило или модуль domain",
+    );
+    expect(check(f).out).toContain(
+      `· label «domain» is colored ${ARCH}, not ${CAP}`,
+    );
     fix(f);
-    expect(byOp(f, "UpdateLabel")).toEqual([{ id: l.id, color: CAP, description: "Решение: tests/capabilities/domain; tests/architecture — правило или модуль domain" }]);
+    expect(byOp(f, "UpdateLabel")).toEqual([
+      {
+        id: l.id,
+        color: CAP,
+        description:
+          "Решение: tests/capabilities/domain; tests/architecture — правило или модуль domain",
+      },
+    ]);
   });
 
   it("метка решения без папки или модуля в main — ❌, удаляется только с --confirm", () => {
@@ -611,7 +1010,9 @@ describe("Метки решений — имя решения без вида, �
     f.label("old", CAP, "Решение: tests/capabilities/old");
     f.label("gone", STD, "Решение: tests/standards/gone");
     f.label("вопросы", "FBCA04");
-    expect(check(f).out).toContain("· label «old» without a decision in the default branch");
+    expect(check(f).out).toContain(
+      "· label «old» without a decision in the default branch",
+    );
     const r = fix(f);
     expect(ops(f)).not.toContain("DeleteLabel");
     expect(r.out).toContain("delete label «gone»");
@@ -632,7 +1033,9 @@ describe("Метки решений — имя решения без вида, �
     const r = check(f);
     expect(r.code).toBe(0);
     expect(marks(r.out).Decision).toBe("✅");
-    expect(r.out).toContain("○ new decision «quarter-format»: not in the default branch yet, the label is on open tasks #49");
+    expect(r.out).toContain(
+      "○ new decision «quarter-format»: not in the default branch yet, the label is on open tasks #49",
+    );
     fix(f, { confirm: true });
     expect(ops(f)).not.toContain("DeleteLabel");
     expect(issueLabels(f, 49)).toContain("quarter-format");
@@ -646,7 +1049,9 @@ describe("Метки решений — имя решения без вида, �
     f.closed(49);
     const r = check(f);
     expect(marks(r.out).Decision).toBe("❌");
-    expect(r.out).toContain("· label «quarter-format» without a decision in the default branch, no open tasks have it");
+    expect(r.out).toContain(
+      "· label «quarter-format» without a decision in the default branch, no open tasks have it",
+    );
     expect(r.out).not.toContain("new decision");
     fix(f, { confirm: true });
     expect(labelNames(f)).not.toContain("quarter-format");
@@ -660,7 +1065,14 @@ describe("Метки решений — имя решения без вида, �
     f.label("quarter-format", STD, "Решение: tests/standards/quarter-format");
     f.labelIssue(49, "quarter-format");
     const r = fix(f, { confirm: true });
-    expect(byOp(f, "CreateLabel")).toEqual([{ repositoryId: f.repo.id, name: "audit", color: STD, description: "Решение: tests/standards/audit" }]);
+    expect(byOp(f, "CreateLabel")).toEqual([
+      {
+        repositoryId: f.repo.id,
+        name: "audit",
+        color: STD,
+        description: "Решение: tests/standards/audit",
+      },
+    ]);
     expect(ops(f)).not.toContain("UpdateLabel");
     expect(labelNames(f)).toEqual(["audit", "quarter-format"]);
     expect(marks(r.out).Decision).toBe("✅");
@@ -674,9 +1086,18 @@ describe("Метки решений — имя решения без вида, �
     f.labelIssue(46, "billing");
     const r = fix(f);
     expect(ops(f)).not.toContain("CreateLabel");
-    expect(r.out).toContain("rename label «billing» → «invoicing» (tasks keep it)");
+    expect(r.out).toContain(
+      "rename label «billing» → «invoicing» (tasks keep it)",
+    );
     fix(f, { confirm: true });
-    expect(byOp(f, "UpdateLabel")).toEqual([{ id: old.id, name: "invoicing", color: CAP, description: "Решение: tests/capabilities/invoicing" }]);
+    expect(byOp(f, "UpdateLabel")).toEqual([
+      {
+        id: old.id,
+        name: "invoicing",
+        color: CAP,
+        description: "Решение: tests/capabilities/invoicing",
+      },
+    ]);
     expect(ops(f)).not.toContain("CreateLabel");
     expect(issueLabels(f, 46)).toContain("invoicing");
   });
@@ -685,19 +1106,36 @@ describe("Метки решений — имя решения без вида, �
     const f = fake();
     f.tree.standards = ["audit"];
     const l = f.label("audit", "ededed", "Решение: tests/standards/audit");
-    expect(check(f).out).toContain(`· label «audit» is colored ededed, not ${STD}`);
+    expect(check(f).out).toContain(
+      `· label «audit» is colored ededed, not ${STD}`,
+    );
     fix(f);
-    expect(byOp(f, "UpdateLabel")).toEqual([{ id: l.id, color: STD, description: "Решение: tests/standards/audit" }]);
+    expect(byOp(f, "UpdateLabel")).toEqual([
+      { id: l.id, color: STD, description: "Решение: tests/standards/audit" },
+    ]);
   });
 
   it("модель не загружается — метки модулей не сверяются и не удаляются, check называет причину", () => {
     const f = fake();
-    Object.assign(f.tree, { architecture: ["boundaries"], model: "export default {\n" });
-    f.label("boundaries", ARCH, "Решение: tests/architecture — правило или модуль boundaries");
-    f.label("domain", ARCH, "Решение: tests/architecture — правило или модуль domain");
+    Object.assign(f.tree, {
+      architecture: ["boundaries"],
+      model: "export default {\n",
+    });
+    f.label(
+      "boundaries",
+      ARCH,
+      "Решение: tests/architecture — правило или модуль boundaries",
+    );
+    f.label(
+      "domain",
+      ARCH,
+      "Решение: tests/architecture — правило или модуль domain",
+    );
     const r = check(f);
     expect(marks(r.out).Decision).toBe("❌");
-    expect(r.out).toContain("· model tests/architecture/model.ts doesn't load — module labels aren't checked");
+    expect(r.out).toContain(
+      "· model tests/architecture/model.ts doesn't load — module labels aren't checked",
+    );
     fix(f, { confirm: true });
     expect(ops(f)).not.toContain("DeleteLabel");
     expect(labelNames(f)).toEqual(["boundaries", "domain"]);
@@ -707,13 +1145,25 @@ describe("Метки решений — имя решения без вида, �
   it("обычная метка с именем решения — ❌, меткой решения становится только с --confirm", () => {
     const f = fake();
     f.tree.capabilities = ["documentation"];
-    const l = f.label("documentation", "0075ca", "Improvements or additions to documentation");
-    expect(check(f).out).toContain("· label «documentation» isn't a decision label, but decision documentation is in the default branch");
+    const l = f.label(
+      "documentation",
+      "0075ca",
+      "Improvements or additions to documentation",
+    );
+    expect(check(f).out).toContain(
+      "· label «documentation» isn't a decision label, but decision documentation is in the default branch",
+    );
     fix(f);
     expect(ops(f)).not.toContain("CreateLabel");
     expect(ops(f)).not.toContain("UpdateLabel");
     fix(f, { confirm: true });
-    expect(byOp(f, "UpdateLabel")).toEqual([{ id: l.id, color: CAP, description: "Решение: tests/capabilities/documentation" }]);
+    expect(byOp(f, "UpdateLabel")).toEqual([
+      {
+        id: l.id,
+        color: CAP,
+        description: "Решение: tests/capabilities/documentation",
+      },
+    ]);
   });
 
   /**
@@ -724,14 +1174,22 @@ describe("Метки решений — имя решения без вида, �
    */
   it("метка-разрез (описание «Разрез: …») с именем решения — строка ○ с разрезом, пункт ✅; fix её не трогает", () => {
     const f = fake();
-    Object.assign(f.tree, { model: `export default { modules: { web: { path: "apps/web" }, api: { path: "apps/api" }, domain: { path: "src/domain" } } };\n` });
+    Object.assign(f.tree, {
+      model: `export default { modules: { web: { path: "apps/web" }, api: { path: "apps/api" }, domain: { path: "src/domain" } } };\n`,
+    });
     f.label("api", "C5DEF5", "Разрез: приложения — API-сервер");
     f.label("web", "C5DEF5", "Разрез: приложения");
-    f.label("domain", ARCH, "Решение: tests/architecture — правило или модуль domain");
+    f.label(
+      "domain",
+      ARCH,
+      "Решение: tests/architecture — правило или модуль domain",
+    );
     const r = check(f);
     expect(r.code).toBe(0);
     expect(marks(r.out).Decision).toBe("✅");
-    expect(r.out).toContain("○ slice «приложения»: labels «api», «web» aren't decision labels, decisions of the same name aren't labeled");
+    expect(r.out).toContain(
+      "○ slice «приложения»: labels «api», «web» aren't decision labels, decisions of the same name aren't labeled",
+    );
     fix(f, { confirm: true });
     expect(f.mutations.filter((m) => /Label/.test(m.op))).toEqual([]);
   });
@@ -744,7 +1202,8 @@ describe("Метки решений — имя решения без вида, �
  */
 describe("Мерж в основную ветку — только с зелёными обязательными чеками", () => {
   const MERGE = "Merge into main — only with green required checks";
-  const NO_RULE = "· no rule with required checks: a branch with a red check can be merged";
+  const NO_RULE =
+    "· no rule with required checks: a branch with a red check can be merged";
   function bare(f: FakeGitHub = fake()): FakeGitHub {
     f.merge.rulesets = [];
     return f;
@@ -766,11 +1225,23 @@ describe("Мерж в основную ветку — только с зелён
         target: "BRANCH",
         enforcement: "ACTIVE",
         conditions: { refName: { include: ["~DEFAULT_BRANCH"], exclude: [] } },
-        rules: [{ type: "REQUIRED_STATUS_CHECKS", parameters: { requiredStatusChecks: { requiredStatusChecks: [{ context: "tests" }], strictRequiredStatusChecksPolicy: false } } }],
+        rules: [
+          {
+            type: "REQUIRED_STATUS_CHECKS",
+            parameters: {
+              requiredStatusChecks: {
+                requiredStatusChecks: [{ context: "tests" }],
+                strictRequiredStatusChecksPolicy: false,
+              },
+            },
+          },
+        ],
         bypassActors: [{ repositoryRoleDatabaseId: 5, bypassMode: "ALWAYS" }],
       },
     ]);
-    expect(x.out).toContain("+ create ruleset «elves» on main: required «tests», bypass — admin");
+    expect(x.out).toContain(
+      "+ create ruleset «elves» on main: required «tests», bypass — admin",
+    );
     expect(marks(x.out).Merge).toBe("✅");
   });
 
@@ -783,14 +1254,23 @@ describe("Мерж в основную ветку — только с зелён
     expect(check(g).out).toContain(NO_RULE);
     fix(g);
     expect(ops(g)).toEqual(["CreateRuleset"]);
-    expect(release).toMatchObject({ enforcement: "ACTIVE", strict: true, contexts: [] });
+    expect(release).toMatchObject({
+      enforcement: "ACTIVE",
+      strict: true,
+      contexts: [],
+    });
     expect(marks(check(g).out).Merge).toBe("✅");
   });
 
   it("чужое правило с обязательными чеками — ✅, со strict или без; свой ruleset не дублирует", () => {
     for (const strict of [true, false]) {
       const f = bare();
-      f.ruleset({ name: "main-policy", org: true, strict, contexts: ["build"] });
+      f.ruleset({
+        name: "main-policy",
+        org: true,
+        strict,
+        contexts: ["build"],
+      });
       expect(marks(check(f).out).Merge).toBe("✅");
       fix(f);
       expect(ops(f)).toEqual([]);
@@ -805,25 +1285,48 @@ describe("Мерж в основную ветку — только с зелён
 
   it("свой ruleset выключен, со strict или без обхода admin — ❌ по каждой причине; fix правит всё одной правкой", () => {
     const f = fake();
-    Object.assign(f.merge.rulesets[0]!, { enforcement: "DISABLED", strict: true, admin: false });
+    Object.assign(f.merge.rulesets[0]!, {
+      enforcement: "DISABLED",
+      strict: true,
+      admin: false,
+    });
     const r = check(f);
     expect(marks(r.out).Merge).toBe("❌");
     expect(r.out).toContain("· ruleset «elves» — DISABLED, not in effect");
-    expect(r.out).toContain("· ruleset «elves»: strict is on — GitHub won't merge a branch that fell behind");
-    expect(r.out).toContain("· ruleset «elves»: admin can't bypass — no direct push to main");
+    expect(r.out).toContain(
+      "· ruleset «elves»: strict is on — GitHub won't merge a branch that fell behind",
+    );
+    expect(r.out).toContain(
+      "· ruleset «elves»: admin can't bypass — no direct push to main",
+    );
     const x = fix(f);
     expect(ops(f)).toEqual(["UpdateRuleset"]);
-    expect(x.out).toContain("+ ruleset «elves»: default branch, required «tests», bypass — admin");
-    expect(f.merge.rulesets[0]).toMatchObject({ enforcement: "ACTIVE", strict: false, admin: true, contexts: ["tests"] });
+    expect(x.out).toContain(
+      "+ ruleset «elves»: default branch, required «tests», bypass — admin",
+    );
+    expect(f.merge.rulesets[0]).toMatchObject({
+      enforcement: "ACTIVE",
+      strict: false,
+      admin: true,
+      contexts: ["tests"],
+    });
     expect(marks(check(f).out).Merge).toBe("✅");
     // ruleset, поставленный прежним fix: действует, с обходом, но со strict — единственная причина
     const g = fake();
     g.merge.rulesets[0]!.strict = true;
     const only = check(g);
     expect(only.code).toBe(1);
-    expect(only.out.split("\n").filter((l) => l.startsWith("   · "))).toEqual(["   · ruleset «elves»: strict is on — GitHub won't merge a branch that fell behind"]);
+    expect(only.out.split("\n").filter((l) => l.startsWith("   · "))).toEqual([
+      "   · ruleset «elves»: strict is on — GitHub won't merge a branch that fell behind",
+    ]);
     fix(g);
-    expect(byOp(g, "UpdateRuleset").map((u) => u.rules[0].parameters.requiredStatusChecks.strictRequiredStatusChecksPolicy)).toEqual([false]);
+    expect(
+      byOp(g, "UpdateRuleset").map(
+        (u) =>
+          u.rules[0].parameters.requiredStatusChecks
+            .strictRequiredStatusChecksPolicy,
+      ),
+    ).toEqual([false]);
     expect(check(g).code).toBe(0);
   });
 
@@ -835,7 +1338,9 @@ describe("Мерж в основную ветку — только с зелён
     ];
     const r = check(f);
     expect(r.code).toBe(0);
-    expect(r.out).toContain(`➖ ${MERGE} — the last merged PRs have no common green check — nothing to make required`);
+    expect(r.out).toContain(
+      `➖ ${MERGE} — the last merged PRs have no common green check — nothing to make required`,
+    );
     expect(r.out).not.toContain("strict");
   });
 
@@ -843,7 +1348,8 @@ describe("Мерж в основную ветку — только с зелён
   it("обязательный чек не пришёл на открытый PR с завершёнными чеками — ❌, PR ждал бы его вечно; fix убирает его и добавляет новый стабильный", () => {
     const f = fake();
     f.merge.rulesets[0]!.contexts = ["e2e", "tests"];
-    for (const pr of f.merge.merged) pr.checks = { tests: "SUCCESS", e2e: "SUCCESS", lint: "SUCCESS" };
+    for (const pr of f.merge.merged)
+      pr.checks = { tests: "SUCCESS", e2e: "SUCCESS", lint: "SUCCESS" };
     f.merge.open = [
       { number: 140, checks: { tests: "SUCCESS", lint: "FAILURE" } },
       // чеки ещё идут — отсутствие e2e и lint у такой головы ничего не значит
@@ -851,10 +1357,18 @@ describe("Мерж в основную ветку — только с зелён
     ];
     const r = check(f);
     expect(marks(r.out).Merge).toBe("❌");
-    expect(r.out).toContain("· required «e2e» didn't come to PR #140 — the PR would wait for it forever");
-    expect(r.out).toContain("· green on the last 10 merged PRs, but not required: «lint»");
+    expect(r.out).toContain(
+      "· required «e2e» didn't come to PR #140 — the PR would wait for it forever",
+    );
+    expect(r.out).toContain(
+      "· green on the last 10 merged PRs, but not required: «lint»",
+    );
     fix(f);
-    expect(byOp(f, "UpdateRuleset").map((u) => u.rules[0].parameters.requiredStatusChecks.requiredStatusChecks)).toEqual([[{ context: "lint" }, { context: "tests" }]]);
+    expect(
+      byOp(f, "UpdateRuleset").map(
+        (u) => u.rules[0].parameters.requiredStatusChecks.requiredStatusChecks,
+      ),
+    ).toEqual([[{ context: "lint" }, { context: "tests" }]]);
     expect(marks(check(f).out).Merge).toBe("✅");
   });
 
@@ -863,7 +1377,9 @@ describe("Мерж в основную ветку — только с зелён
     Object.assign(f.merge, { private: true, upgrade: true });
     const r = check(f);
     expect(r.code).toBe(0);
-    expect(r.out).toContain(`➖ ${MERGE} — branch rules are unavailable: Upgrade to GitHub Pro or make this repository public to enable this feature.`);
+    expect(r.out).toContain(
+      `➖ ${MERGE} — branch rules are unavailable: Upgrade to GitHub Pro or make this repository public to enable this feature.`,
+    );
     fix(f);
     expect(ops(f)).toEqual([]);
   });
@@ -875,7 +1391,8 @@ describe("Мерж в основную ветку — только с зелён
  * шлёт один запрос REST.
  */
 describe("Способ мержа — только rebase", () => {
-  const STEP = "keep only rebase: turn off merge commit and squash, turn on rebase";
+  const STEP =
+    "keep only rebase: turn off merge commit and squash, turn on rebase";
 
   it("разрешены merge commit или squash, выключен rebase — ❌ по каждой причине; fix оставляет только rebase одним запросом REST", () => {
     const f = fake();
@@ -883,19 +1400,35 @@ describe("Способ мержа — только rebase", () => {
     const r = check(f);
     expect(r.code).toBe(1);
     expect(marks(r.out).PR).toBe("❌");
-    expect(r.out).toContain("· rebase is off — GitHub will refuse gh pr merge --rebase");
+    expect(r.out).toContain(
+      "· rebase is off — GitHub will refuse gh pr merge --rebase",
+    );
     expect(r.out).toContain("· merge commit is allowed");
     expect(r.out).toContain("· squash is allowed");
     const x = fix(f);
     expect(x.code).toBe(0);
-    expect(byOp(f, "UpdateRepository")).toEqual([{ allow_merge_commit: false, allow_squash_merge: false, allow_rebase_merge: true }]);
+    expect(byOp(f, "UpdateRepository")).toEqual([
+      {
+        allow_merge_commit: false,
+        allow_squash_merge: false,
+        allow_rebase_merge: true,
+      },
+    ]);
     expect(x.out).toContain(`+ ${STEP}`);
-    expect(f.merge.methods).toEqual({ merge: false, squash: false, rebase: true });
+    expect(f.merge.methods).toEqual({
+      merge: false,
+      squash: false,
+      rebase: true,
+    });
     expect(marks(x.out).PR).toBe("✅");
     // одна причина — тот же запрос
     const g = fake();
     g.merge.methods.squash = true;
-    expect(check(g).out.split("\n").filter((l) => l.startsWith("   · "))).toEqual(["   · squash is allowed"]);
+    expect(
+      check(g)
+        .out.split("\n")
+        .filter((l) => l.startsWith("   · ")),
+    ).toEqual(["   · squash is allowed"]);
     fix(g);
     expect(ops(g)).toEqual(["UpdateRepository"]);
   });
@@ -906,18 +1439,26 @@ describe("Способ мержа — только rebase", () => {
     f.failing.UpdateRepository = "Must have admin rights to Repository.";
     const x = fix(f);
     expect(x.code).toBe(1);
-    expect(x.out).toContain(`! ${STEP}: PATCH repos/${REPO}: Must have admin rights to Repository. — in the UI: https://github.com/${REPO}/settings`);
+    expect(x.out).toContain(
+      `! ${STEP}: PATCH repos/${REPO}: Must have admin rights to Repository. — in the UI: https://github.com/${REPO}/settings`,
+    );
     expect(marks(x.out).PR).toBe("❌");
     expect(f.merge.methods.merge).toBe(true);
   });
 });
 
 function REC_ITEM(n: number): string {
-  const items = Object.entries(REC).find(([k]) => k.startsWith("ProjectItems "))![1].data.node.items.nodes;
-  return items.find((it: { content: { number: number } }) => it.content.number === n).id;
+  const items = Object.entries(REC).find(([k]) =>
+    k.startsWith("ProjectItems "),
+  )![1].data.node.items.nodes;
+  return items.find(
+    (it: { content: { number: number } }) => it.content.number === n,
+  ).id;
 }
 function openIssueId(n: number): string {
-  const issues = Object.entries(REC).find(([k]) => k.startsWith("RepoIssues "))![1].data.repository.issues.nodes;
+  const issues = Object.entries(REC).find(([k]) =>
+    k.startsWith("RepoIssues "),
+  )![1].data.repository.issues.nodes;
   return issues.find((i: { number: number }) => i.number === n).id;
 }
 
@@ -931,14 +1472,39 @@ describe("Канон проекта — на языке проекта из .age
   it("project fix в проекте на en создаёт статусы Backlog, In progress, Done", () => {
     const f = fake();
     f.unlinkAll();
-    f.rec['TemplateProject {"login":"miroshnik","number":6}'] = { data: { repositoryOwner: { projectV2: null } }, errors: [{ message: "Could not resolve to a ProjectV2 with the number 6." }] };
+    f.rec['TemplateProject {"login":"miroshnik","number":6}'] = {
+      data: { repositoryOwner: { projectV2: null } },
+      errors: [
+        { message: "Could not resolve to a ProjectV2 with the number 6." },
+      ],
+    };
     const r = fix(f, { cwd: checkout(EN), create: true });
-    const status = f.project().fields.nodes.find((x: { name: string }) => x.name === "Status");
-    expect(status.options.map((o: { name: string }) => o.name)).toEqual(["Backlog", "In progress", "Done"]);
-    expect(byOp(f, "UpdateView")[0]).toEqual({ viewId: f.project().views.nodes[0].id, name: "Table" });
-    expect(byOp(f, "CreateView").map((v) => v.name)).toEqual(["Board", "Roadmap"]);
-    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual(["Actual, h", "Tokens, M"]);
-    expect(marks(r.out)).toMatchObject({ Project: "✅", Status: "✅", Fields: "✅", Open: "✅" });
+    const status = f
+      .project()
+      .fields.nodes.find((x: { name: string }) => x.name === "Status");
+    expect(status.options.map((o: { name: string }) => o.name)).toEqual([
+      "Backlog",
+      "In progress",
+      "Done",
+    ]);
+    expect(byOp(f, "UpdateView")[0]).toEqual({
+      viewId: f.project().views.nodes[0].id,
+      name: "Table",
+    });
+    expect(byOp(f, "CreateView").map((v) => v.name)).toEqual([
+      "Board",
+      "Roadmap",
+    ]);
+    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual([
+      "Actual, h",
+      "Tokens, M",
+    ]);
+    expect(marks(r.out)).toMatchObject({
+      Project: "✅",
+      Status: "✅",
+      Fields: "✅",
+      Open: "✅",
+    });
     expect(r.out).toContain("«Table»: View options → Group by → Status → Save");
   });
 
@@ -948,19 +1514,55 @@ describe("Канон проекта — на языке проекта из .age
     const ids = (names: string[]) => names.map((n) => f.field(n)?.id ?? null);
     const options = f.field("Status").options.map((o: { id: string }) => o.id);
     const fields = ids(["Факт, ч", "Токены, млн"]);
-    const before = f.items().map((it: { status: { name: string } | null }) => it.status?.name ?? null);
-    expect(marks(check(f, REPO, en).out)).toMatchObject({ Views: "❌", Status: "❌", Fields: "❌" });
+    const before = f
+      .items()
+      .map(
+        (it: { status: { name: string } | null }) => it.status?.name ?? null,
+      );
+    expect(marks(check(f, REPO, en).out)).toMatchObject({
+      Views: "❌",
+      Status: "❌",
+      Fields: "❌",
+    });
 
-    expect(fix(f, { cwd: en }).out).toContain("Confirmation needed from the user");
+    expect(fix(f, { cwd: en }).out).toContain(
+      "Confirmation needed from the user",
+    );
     const r = fix(f, { confirm: true, cwd: en });
     expect(r.code).toBe(0);
-    expect(f.field("Status").options.map((o: { id: string; name: string }) => [o.id, o.name])).toEqual(options.map((id: string, i: number) => [id, ["Backlog", "In progress", "Done"][i]]));
+    expect(
+      f
+        .field("Status")
+        .options.map((o: { id: string; name: string }) => [o.id, o.name]),
+    ).toEqual(
+      options.map((id: string, i: number) => [
+        id,
+        ["Backlog", "In progress", "Done"][i],
+      ]),
+    );
     expect(ids(["Actual, h", "Tokens, M"])).toEqual(fields);
     // старое поле оценки — на любом языке словаря: --confirm его удаляет, а не переименовывает (#835)
     expect(ids(["Оценка, ч", "Estimate, h"])).toEqual([null, null]);
-    expect(f.project().views.nodes.map((v: { name: string }) => v.name).sort()).toEqual(["Board", "Roadmap", "Table"]);
-    const ru = { Бэклог: "Backlog", "В работе": "In progress", Готово: "Done" } as Record<string, string>;
-    expect(f.items().map((it: { status: { name: string } | null }) => it.status?.name ?? null)).toEqual(before.map((n: string | null) => (n === null ? null : (ru[n] ?? null))));
+    expect(
+      f
+        .project()
+        .views.nodes.map((v: { name: string }) => v.name)
+        .sort(),
+    ).toEqual(["Board", "Roadmap", "Table"]);
+    const ru = {
+      Бэклог: "Backlog",
+      "В работе": "In progress",
+      Готово: "Done",
+    } as Record<string, string>;
+    expect(
+      f
+        .items()
+        .map(
+          (it: { status: { name: string } | null }) => it.status?.name ?? null,
+        ),
+    ).toEqual(
+      before.map((n: string | null) => (n === null ? null : (ru[n] ?? null))),
+    );
     expect(check(f, REPO, en).code).toBe(0);
   });
 
@@ -1002,7 +1604,9 @@ describe("Без манифеста .agents/elves.json project check и fix от
     const { f, calls } = counted();
     const r = fix(f, { confirm: true, cwd: checkout(null) });
     expect(r.code).toBe(2);
-    expect(r.err).toContain("project fix writes or checks the canon's names in the project language — no .agents/elves.json in ");
+    expect(r.err).toContain(
+      "project fix writes or checks the canon's names in the project language — no .agents/elves.json in ",
+    );
     expect(f.mutations).toEqual([]);
     expect(calls()).toBe(0);
   });
@@ -1012,6 +1616,9 @@ describe("Без манифеста .agents/elves.json project check и fix от
     const dir = checkout(EN);
     const sub = path.join(dir, "src/app");
     mkdirSync(sub, { recursive: true });
-    expect(marks(check(fake(), REPO, sub).out)).toMatchObject({ Status: "❌", Fields: "❌" });
+    expect(marks(check(fake(), REPO, sub).out)).toMatchObject({
+      Status: "❌",
+      Fields: "❌",
+    });
   });
 });

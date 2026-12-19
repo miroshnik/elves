@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
-import { documentsOf, FRAGMENT_FILES, indentOf, readFragmentFile } from "../../lib/yaml-fragments.ts";
+import {
+  documentsOf,
+  FRAGMENT_FILES,
+  indentOf,
+  readFragmentFile,
+} from "../../lib/yaml-fragments.ts";
 
 /** Блок `concurrency` workflow или job: место, путь YAML, группа и `queue`, события `on:` его документа (null — `on:` нет). */
 interface Found {
@@ -20,13 +25,18 @@ const PR_EVENTS = new Set(["pull_request", "pull_request_target"]);
 // фрагмент без `on:` идёт под любым событием — проверяем и PR, и push
 const ANY_EVENT = ["pull_request", "push"];
 
-const skippable = (l: string): boolean => !l.trim() || l.trimStart().startsWith("#");
+const skippable = (l: string): boolean =>
+  !l.trim() || l.trimStart().startsWith("#");
 
 /** Ключ со строки `i` и строки под ним глубже отступом — YAML одного ключа, отступ снят. */
 function keyChunk(lines: string[], i: number): unknown {
   const indent = indentOf(lines[i]!);
   let end = i + 1;
-  while (end < lines.length && (skippable(lines[end]!) || indentOf(lines[end]!) > indent)) end++;
+  while (
+    end < lines.length &&
+    (skippable(lines[end]!) || indentOf(lines[end]!) > indent)
+  )
+    end++;
   const text = lines
     .slice(i, end)
     .map((l) => (indentOf(l) >= indent ? l.slice(indent) : ""))
@@ -71,8 +81,18 @@ function blocksIn(file: string, text: string, offset = 0): Found[] {
     const parents = parentsOf(lines, i);
     if (!parents) return;
     const value = keyChunk(lines, i);
-    const spec = typeof value === "string" ? { group: value } : ((value ?? {}) as { group?: unknown; queue?: unknown });
-    out.push({ file, line: offset + i + 1, where: [...parents, "concurrency"].join("."), group: String(spec.group ?? ""), queue: spec.queue, events });
+    const spec =
+      typeof value === "string"
+        ? { group: value }
+        : ((value ?? {}) as { group?: unknown; queue?: unknown });
+    out.push({
+      file,
+      line: offset + i + 1,
+      where: [...parents, "concurrency"].join("."),
+      group: String(spec.group ?? ""),
+      queue: spec.queue,
+      events,
+    });
   });
   return out;
 }
@@ -89,7 +109,10 @@ function withKeys(blocks: Found[]): Block[] {
 }
 
 /** Блоки файла от корня проекта по тексту. */
-const blocksOf = (file: string, text: string): Block[] => withKeys(documentsOf(file, text).flatMap((d) => blocksIn(file, d.text, d.offset)));
+const blocksOf = (file: string, text: string): Block[] =>
+  withKeys(
+    documentsOf(file, text).flatMap((d) => blocksIn(file, d.text, d.offset)),
+  );
 
 const BLOCKS = FRAGMENT_FILES.flatMap((f) => blocksOf(f, readFragmentFile(f)));
 
@@ -118,7 +141,9 @@ function violation(b: Block): string | null {
   const events = b.events?.length ? b.events : ANY_EVENT;
   const shared = events.filter((e) => !ownOn(b.group, e));
   if (!shared.length) return null;
-  const on = b.events?.length ? shared.join(", ") : `${shared.join(", ")} — on: не задан`;
+  const on = b.events?.length
+    ? shared.join(", ")
+    : `${shared.join(", ")} — on: не задан`;
   return `${b.file}:${b.line} — группа «${b.group}» общая (${on}) и без queue: max: ожидающий прогон вытеснит следующий`;
 }
 
@@ -129,7 +154,10 @@ const check = (b: Block): void => {
 
 const one = (file: string, text: string): Block => {
   const [b, ...rest] = blocksOf(file, text);
-  if (!b || rest.length) throw new Error(`${file}: ждали один блок concurrency, нашли ${rest.length + (b ? 1 : 0)}`);
+  if (!b || rest.length)
+    throw new Error(
+      `${file}: ждали один блок concurrency, нашли ${rest.length + (b ? 1 : 0)}`,
+    );
   return b;
 };
 
@@ -139,7 +167,8 @@ const ONE_WORKFLOW =
 
 describe("Каждый блок concurrency с общей группой — queue: max", () => {
   invariant(it, {
-    registry: "блоки concurrency в .github/workflows и YAML-фрагментах skills/**/*.md и docs/*.md",
+    registry:
+      "блоки concurrency в .github/workflows и YAML-фрагментах skills/**/*.md и docs/*.md",
     items: BLOCKS,
     key: (b) => b.key,
     name: (b) => `${b.key} не вытесняет ожидающий прогон`,
@@ -154,7 +183,10 @@ describe("Каждый блок concurrency с общей группой — que
       },
       {
         name: "job с общей группой без queue: max",
-        item: one("ci.yml", "on: push\njobs:\n  publish:\n    concurrency: { group: docs-publish, cancel-in-progress: false }\n"),
+        item: one(
+          "ci.yml",
+          "on: push\njobs:\n  publish:\n    concurrency: { group: docs-publish, cancel-in-progress: false }\n",
+        ),
       },
     ],
     // блок, ушедший от разбора (другой отступ, другой вид фрагмента), выпал бы из реестра молча
@@ -164,55 +196,121 @@ describe("Каждый блок concurrency с общей группой — que
       "docs/ci-concurrency.md jobs.deploy-dev.concurrency «deploy-dev»",
       "skills/spec/ci.md concurrency «ci-${{ github.event.pull_request.number || github.run_id }}»",
     ],
-    outside: [{ item: "docs/ci-concurrency.md concurrency «${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}»", reason: ONE_WORKFLOW }],
+    outside: [
+      {
+        item: "docs/ci-concurrency.md concurrency «${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}»",
+        reason: ONE_WORKFLOW,
+      },
+    ],
   });
 
   describe("примеры", () => {
     it("общая группа без queue: max — ошибка с файлом и строкой", () => {
-      expect(violation(one("deploy.yml", "on: push\n\nconcurrency:\n  group: deploy\n"))).toBe(
+      expect(
+        violation(
+          one("deploy.yml", "on: push\n\nconcurrency:\n  group: deploy\n"),
+        ),
+      ).toBe(
         "deploy.yml:3 — группа «deploy» общая (push) и без queue: max: ожидающий прогон вытеснит следующий",
       );
-      const md = "# CI\n\nТекст.\n\n```yaml\non: push\njobs:\n  deploy:\n    concurrency: deploy-prod\n```\n";
-      expect(violation(one("docs/x.md", md))).toStartWith("docs/x.md:9 — группа «deploy-prod» общая (push)");
+      const md =
+        "# CI\n\nТекст.\n\n```yaml\non: push\njobs:\n  deploy:\n    concurrency: deploy-prod\n```\n";
+      expect(violation(one("docs/x.md", md))).toStartWith(
+        "docs/x.md:9 — группа «deploy-prod» общая (push)",
+      );
     });
 
     it("общая группа с queue: max — блоком и строкой job — не вытесняет", () => {
-      expect(violation(one("cd.yml", "on: push\nconcurrency:\n  group: cd-${{ github.ref }}\n  queue: max\n"))).toBeNull();
-      expect(violation(one("cd.yml", "on: push\njobs:\n  deploy:\n    concurrency: { group: deploy-dev, queue: max } # окружение\n"))).toBeNull();
+      expect(
+        violation(
+          one(
+            "cd.yml",
+            "on: push\nconcurrency:\n  group: cd-${{ github.ref }}\n  queue: max\n",
+          ),
+        ),
+      ).toBeNull();
+      expect(
+        violation(
+          one(
+            "cd.yml",
+            "on: push\njobs:\n  deploy:\n    concurrency: { group: deploy-dev, queue: max } # окружение\n",
+          ),
+        ),
+      ).toBeNull();
     });
 
     it("группа по PR с запасным github.ref в workflow только на pull_request — своя", () => {
-      expect(violation(one("ci.yml", "on:\n  pull_request:\nconcurrency:\n  group: ci-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n"))).toBeNull();
+      expect(
+        violation(
+          one(
+            "ci.yml",
+            "on:\n  pull_request:\nconcurrency:\n  group: ci-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\n",
+          ),
+        ),
+      ).toBeNull();
     });
 
     it("запасное run_id — своя группа у прогона main", () => {
-      expect(violation(one("ci.yml", "on: [pull_request, push]\nconcurrency:\n  group: ci-${{ github.event.pull_request.number || github.run_id }}\n"))).toBeNull();
+      expect(
+        violation(
+          one(
+            "ci.yml",
+            "on: [pull_request, push]\nconcurrency:\n  group: ci-${{ github.event.pull_request.number || github.run_id }}\n",
+          ),
+        ),
+      ).toBeNull();
     });
 
     it("github.ref своя только у pull_request: у pull_request_target это ветка базы", () => {
-      expect(violation(one("a.yml", "on: pull_request\nconcurrency: ${{ github.workflow }}-${{ github.ref }}\n"))).toBeNull();
-      expect(violation(one("b.yml", "on: pull_request_target\nconcurrency: ${{ github.workflow }}-${{ github.ref }}\n"))).toContain("общая (pull_request_target)");
+      expect(
+        violation(
+          one(
+            "a.yml",
+            "on: pull_request\nconcurrency: ${{ github.workflow }}-${{ github.ref }}\n",
+          ),
+        ),
+      ).toBeNull();
+      expect(
+        violation(
+          one(
+            "b.yml",
+            "on: pull_request_target\nconcurrency: ${{ github.workflow }}-${{ github.ref }}\n",
+          ),
+        ),
+      ).toContain("общая (pull_request_target)");
     });
 
     it("фрагмент без on: идёт под любым событием — группа по PR без запасного run_id общая", () => {
-      const b = one("docs/x.md", "```yml\nconcurrency:\n  group: ${{ github.event.pull_request.number || github.ref }}\n```\n");
+      const b = one(
+        "docs/x.md",
+        "```yml\nconcurrency:\n  group: ${{ github.event.pull_request.number || github.ref }}\n```\n",
+      );
       expect(violation(b)).toBe(
         "docs/x.md:2 — группа «${{ github.event.pull_request.number || github.ref }}» общая (push — on: не задан) и без queue: max: ожидающий прогон вытеснит следующий",
       );
     });
 
     it("concurrency в тексте скрипта и в прозе — не блок", () => {
-      const yml = "on: push\njobs:\n  x:\n    steps:\n      - run: |\n          concurrency: shared\n";
+      const yml =
+        "on: push\njobs:\n  x:\n    steps:\n      - run: |\n          concurrency: shared\n";
       expect(blocksOf("x.yml", yml)).toEqual([]);
-      expect(blocksOf("docs/x.md", "Группа `concurrency:` — по PR.\n\n```ts\nconcurrency: 1\n```\n")).toEqual([]);
+      expect(
+        blocksOf(
+          "docs/x.md",
+          "Группа `concurrency:` — по PR.\n\n```ts\nconcurrency: 1\n```\n",
+        ),
+      ).toEqual([]);
     });
 
     it("одинаковые блоки одного файла различает номер", () => {
-      const job = "```yaml\njobs:\n  publish:\n    concurrency: { group: publish, queue: max }\n```\n";
-      expect(blocksOf("docs/x.md", job + "\n" + job).map((b) => b.key)).toEqual([
-        "docs/x.md jobs.publish.concurrency «publish»",
-        "docs/x.md jobs.publish.concurrency «publish» (2)",
-      ]);
+      const job =
+        "```yaml\njobs:\n  publish:\n    concurrency: { group: publish, queue: max }\n```\n";
+      expect(blocksOf("docs/x.md", job + "\n" + job).map((b) => b.key)).toEqual(
+        [
+          "docs/x.md jobs.publish.concurrency «publish»",
+          "docs/x.md jobs.publish.concurrency «publish» (2)",
+        ],
+      );
     });
   });
 });

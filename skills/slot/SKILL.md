@@ -34,17 +34,17 @@ names the script, `update` puts it back.
 
 ## What the agent does
 
-| Moment | Action |
-|---|---|
-| Checks before a commit, a full run, e2e | the project's scripts: they are already queued. A long one in the background (`run_in_background`, a timeout up to 2 h): waiting in the queue doesn't eat the tool timeout |
-| A targeted run (`bun test <file>`) | past the queue — it's cheap |
-| A heavy command that isn't a project script | the call above |
-| Bringing a task's stack up | `task-env up` and `e2e` hold a slot until the containers are healthy; not `docker compose up` by hand |
-| `slot: waiting for the machine queue — running …` | not a hang: it names who holds the slots and for how long. Don't kill someone else's run or delete its ticket |
-| `slot: waited …` | the time in the queue; compare run speed without it — by CI or by `user` from `time` |
-| `slot: waiting for the machine load — …` | the slot is free, but dev servers, builds or Docker load the machine; the run goes when the load drops or the wait limit passes |
-| `slot: the machine is overloaded — …` at the start, `the machine's load at the end of the run` at the end | the run went past that limit: its timeouts are the load, not a defect — rerun when the machine is idle, don't fix tests or code for them |
-| `slot: running without the queue — …` | no place for the ticket; the command runs anyway |
+| Moment                                                                                                    | Action                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checks before a commit, a full run, e2e                                                                   | the project's scripts: they are already queued. A long one in the background (`run_in_background`, a timeout up to 2 h): waiting in the queue doesn't eat the tool timeout |
+| A targeted run (`bun test <file>`)                                                                        | past the queue — it's cheap                                                                                                                                                |
+| A heavy command that isn't a project script                                                               | the call above                                                                                                                                                             |
+| Bringing a task's stack up                                                                                | `task-env up` and `e2e` hold a slot until the containers are healthy; not `docker compose up` by hand                                                                      |
+| `slot: waiting for the machine queue — running …`                                                         | not a hang: it names who holds the slots and for how long. Don't kill someone else's run or delete its ticket                                                              |
+| `slot: waited …`                                                                                          | the time in the queue; compare run speed without it — by CI or by `user` from `time`                                                                                       |
+| `slot: waiting for the machine load — …`                                                                  | the slot is free, but dev servers, builds or Docker load the machine; the run goes when the load drops or the wait limit passes                                            |
+| `slot: the machine is overloaded — …` at the start, `the machine's load at the end of the run` at the end | the run went past that limit: its timeouts are the load, not a defect — rerun when the machine is idle, don't fix tests or code for them                                   |
+| `slot: running without the queue — …`                                                                     | no place for the ticket; the command runs anyway                                                                                                                           |
 
 The sandbox stays on: its runs and the ones outside it see each other's
 tickets. Nothing to clean up by hand — a dead process's ticket doesn't count.

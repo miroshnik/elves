@@ -27,9 +27,21 @@ function root(): string {
 }
 
 /** Процесс с проверкой: упал — ошибка с его выводом, а не молчаливый пустой результат. */
-function run(cmd: string, args: string[], cwd: string, env: Record<string, string> = {}): string {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, ...env } });
-  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: код ${r.status ?? r.signal ?? r.error?.message}\n${r.stdout}${r.stderr}`);
+function run(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  env: Record<string, string> = {},
+): string {
+  const r = spawnSync(cmd, args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+  if (r.status !== 0)
+    throw new Error(
+      `${cmd} ${args.join(" ")}: код ${r.status ?? r.signal ?? r.error?.message}\n${r.stdout}${r.stderr}`,
+    );
   return r.stdout;
 }
 
@@ -41,7 +53,12 @@ export function npmTarball(): string {
   run(process.execPath, ["--no-env-file", pkg.bin, "pack", PACK_TAG], pkg.dir);
   const out = path.join(dir, "tarball");
   mkdirSync(out);
-  const [info] = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", out], pkg.dir, { npm_config_cache: path.join(dir, "npm-cache"), npm_config_update_notifier: "false" })) as { filename: string }[];
+  const [info] = JSON.parse(
+    run("npm", ["pack", "--json", "--pack-destination", out], pkg.dir, {
+      npm_config_cache: path.join(dir, "npm-cache"),
+      npm_config_update_notifier: "false",
+    }),
+  ) as { filename: string }[];
   return (tarball = path.join(out, info!.filename));
 }
 
@@ -49,12 +66,31 @@ export function npmTarball(): string {
  * Проект без копии флоу: package.json с пакетом в devDependencies и файлы, затем `bun install` — пакет из tarball, как
  * из реестра; Playwright — ссылкой на Playwright Elves (своего node_modules у временного проекта нет). Возвращает каталог.
  */
-export function packageProject(name: string, files: Record<string, string> = {}, pkg: Record<string, unknown> = {}): string {
+export function packageProject(
+  name: string,
+  files: Record<string, string> = {},
+  pkg: Record<string, unknown> = {},
+): string {
   const from = npmTarball();
   const dir = path.join(root(), "projects", name);
   rmSync(dir, { recursive: true, force: true });
-  writeTree(dir, { "package.json": JSON.stringify({ name, private: true, ...pkg, devDependencies: { "@miroshnik/elves": `file:${from}` } }, null, 2) + "\n", ...files });
-  run(process.execPath, ["install"], dir, { BUN_INSTALL_CACHE_DIR: path.join(root(), "bun-cache") });
+  writeTree(dir, {
+    "package.json":
+      JSON.stringify(
+        {
+          name,
+          private: true,
+          ...pkg,
+          devDependencies: { "@miroshnik/elves": `file:${from}` },
+        },
+        null,
+        2,
+      ) + "\n",
+    ...files,
+  });
+  run(process.execPath, ["install"], dir, {
+    BUN_INSTALL_CACHE_DIR: path.join(root(), "bun-cache"),
+  });
   for (const dep of ["@playwright/test", "playwright", "playwright-core"]) {
     const at = path.join(dir, "node_modules", dep);
     mkdirSync(path.dirname(at), { recursive: true });

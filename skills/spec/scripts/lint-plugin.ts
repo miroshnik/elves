@@ -15,7 +15,11 @@ function projectRoot(): string {
   const cwd = process.cwd();
   for (let d = cwd; ; d = path.dirname(d)) {
     const bunfig = path.join(d, "bunfig.toml");
-    if (existsSync(bunfig) && readFileSync(bunfig, "utf8").includes("lint-plugin")) return d;
+    if (
+      existsSync(bunfig) &&
+      readFileSync(bunfig, "utf8").includes("lint-plugin")
+    )
+      return d;
     if (path.dirname(d) === d) return cwd;
   }
 }

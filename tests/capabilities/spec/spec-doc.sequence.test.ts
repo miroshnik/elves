@@ -1,9 +1,22 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { runScript, setLanguage, tmpDir, junitReport, writeTree } from "../../lib/spec.ts";
+import {
+  runScript,
+  setLanguage,
+  tmpDir,
+  junitReport,
+  writeTree,
+} from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -28,13 +41,23 @@ function traced(files: Record<string, string> = {}) {
     { from: "send-email", to: "resend", message: "письмо" },
   ];
   writeTree(dir, {
-    ".spec-meta/1.jsonl": JSON.stringify({ file: MAIN, test: "заказ оплачивается", id: "payment", sequence }) + "\n",
+    ".spec-meta/1.jsonl":
+      JSON.stringify({
+        file: MAIN,
+        test: "заказ оплачивается",
+        id: "payment",
+        sequence,
+      }) + "\n",
     [DESCRIBED]: "Счета.\n",
     ...files,
   });
-  writeFileSync(path.join(dir, "r.xml"), junitReport(dir, { [MAIN]: [[["Оплата"], "заказ оплачивается"]] }));
+  writeFileSync(
+    path.join(dir, "r.xml"),
+    junitReport(dir, { [MAIN]: [[["Оплата"], "заказ оплачивается"]] }),
+  );
 }
-const doc = (...args: string[]) => runScript("spec-doc", ["r.xml", "--root", dir, ...args], dir);
+const doc = (...args: string[]) =>
+  runScript("spec-doc", ["r.xml", "--root", dir, ...args], dir);
 
 const DIAGRAM = [
   "sequenceDiagram",
@@ -53,14 +76,23 @@ describe("Сиквенс-схема сценария — на странице c
   it("схема из трассы — под тестом сценария", () => {
     traced();
     expect(doc("--strict").code).toBe(0);
-    expect(read("docs/spec/capabilities/billing.md")).toContain(["- ✅ заказ оплачивается", "  ```mermaid", ...DIAGRAM.map((l) => "  " + l), "  ```"].join("\n"));
+    expect(read("docs/spec/capabilities/billing.md")).toContain(
+      [
+        "- ✅ заказ оплачивается",
+        "  ```mermaid",
+        ...DIAGRAM.map((l) => "  " + l),
+        "  ```",
+      ].join("\n"),
+    );
   });
 
   it("метка `<!-- spec: sequence-<id> -->` в `<папка>.md` ставит схему туда, под тестом её тогда нет", () => {
     traced({ [DESCRIBED]: "Счета.\n\n<!-- spec: sequence-payment -->\n" });
     expect(doc("--strict").code).toBe(0);
     const page = read("docs/spec/capabilities/billing.md");
-    expect(page).toContain(["Счета.", "", "```mermaid", ...DIAGRAM, "```"].join("\n"));
+    expect(page).toContain(
+      ["Счета.", "", "```mermaid", ...DIAGRAM, "```"].join("\n"),
+    );
     expect(page.split("sequenceDiagram").length).toBe(2);
     expect(page).not.toContain("<!-- spec:");
   });
@@ -69,7 +101,9 @@ describe("Сиквенс-схема сценария — на странице c
     traced({ [DESCRIBED]: "Счета.\n\n<!-- spec: sequence-refund -->\n" });
     const r = doc("--strict");
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain(`spec-doc: mark <!-- spec: sequence-refund --> in ${DESCRIBED}: no scenario refund in the folder's tests`);
+    expect(r.stderr).toContain(
+      `spec-doc: mark <!-- spec: sequence-refund --> in ${DESCRIBED}: no scenario refund in the folder's tests`,
+    );
     expect(doc().code).toBe(0);
   });
 });

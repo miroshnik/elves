@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { elves, sandbox, type Sandbox } from "../../lib/elves.ts";
 import { realProject, type RealProject } from "../../lib/real-project.ts";
@@ -19,7 +26,8 @@ beforeEach(() => {
 afterEach(() => sb.cleanup());
 
 // вывод упавшего скрипта (null — прошёл): падение объясняет себя, а не показывает код 1
-const failed = (r: { code: number | null; output: string }) => (r.code === 0 ? null : r.output.slice(-4000));
+const failed = (r: { code: number | null; output: string }) =>
+  r.code === 0 ? null : r.output.slice(-4000);
 
 /**
  * Половину багов флоу нашли проекты, а не тесты Elves: в Elves нет `.gitignore` с шаблонами агентов, ключей в
@@ -33,8 +41,28 @@ describe("Флоу работает в проекте, устроенном ка
     expect(check.code).toBe(0);
     // `.gitignore` прячет CLAUDE.md, .claude/ и vendor/ — файлы флоу всё равно в коммите, с ними правила ask проекта
     // без auto (#840); копии флоу нет
-    expect(app.git("status", "--porcelain", "--ignored", "--", ".agents", ".claude", "AGENTS.md", ".worktreeinclude")).toBe("");
-    expect(app.git("ls-files", "--", ".agents", ".claude", ".worktreeinclude").split("\n")).toEqual([".agents/elves.json", ".agents/slot.sh", ".claude/settings.json", ".worktreeinclude"]);
+    expect(
+      app.git(
+        "status",
+        "--porcelain",
+        "--ignored",
+        "--",
+        ".agents",
+        ".claude",
+        "AGENTS.md",
+        ".worktreeinclude",
+      ),
+    ).toBe("");
+    expect(
+      app
+        .git("ls-files", "--", ".agents", ".claude", ".worktreeinclude")
+        .split("\n"),
+    ).toEqual([
+      ".agents/elves.json",
+      ".agents/slot.sh",
+      ".claude/settings.json",
+      ".worktreeinclude",
+    ]);
     // PR установки трогает только файлы флоу: тестов и исключений проекта в нём нет
     const diff = app.run("spec:diff", "--base", "HEAD~1");
     expect(failed(diff)).toBeNull();
@@ -56,18 +84,28 @@ describe("Флоу работает в проекте, устроенном ка
     expect(failed(app.run("spec:claims"))).toBeNull();
     // поломка: маршрут без теста и модуль пакета, который никто не импортирует
     app.write({
-      "src/server.ts": app.read("src/server.ts").replace("\n};\n", '\n  "DELETE /orders/:id": ({ id = "" }) => orders.delete(id),\n};\n'),
-      "packages/prices/src/discount.ts": "export const discount = (net: number): number => Math.round(net * 0.9);\n",
+      "src/server.ts": app
+        .read("src/server.ts")
+        .replace(
+          "\n};\n",
+          '\n  "DELETE /orders/:id": ({ id = "" }) => orders.delete(id),\n};\n',
+        ),
+      "packages/prices/src/discount.ts":
+        "export const discount = (net: number): number => Math.round(net * 0.9);\n",
     });
     // deadCode — стандарт: краснеет test:spec, test его не гоняет
     expect(failed(app.run("test"))).toBeNull();
     const spec = app.run("test:spec");
     expect(spec.code).toBe(1);
-    expect(spec.output).toContain("(fail) Нет кода без потребителя > нет файлов без потребителя");
+    expect(spec.output).toContain(
+      "(fail) Нет кода без потребителя > нет файлов без потребителя",
+    );
     expect(spec.output).toContain("packages/prices/src/discount.ts");
     const claims = app.run("spec:claims");
     expect(claims.code).toBe(1);
     expect(claims.output).toContain("not called by capability tests: 1");
-    expect(app.read(".spec-claims.xml")).toMatch(/name="DELETE \/orders\/:id вызывается тестом capability"[^>]*>\s*<failure/);
+    expect(app.read(".spec-claims.xml")).toMatch(
+      /name="DELETE \/orders\/:id вызывается тестом capability"[^>]*>\s*<failure/,
+    );
   });
 });

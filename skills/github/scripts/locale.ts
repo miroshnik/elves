@@ -39,14 +39,24 @@ export interface Names {
    * `task new` creates it); `externalBlocker` — a task waiting for something outside the repository that isn't an issue:
    * `task queue` skips it.
    */
-  labels: { questions: string; questionsDescription: string; epicDescription: string; externalBlocker: string };
+  labels: {
+    questions: string;
+    questionsDescription: string;
+    epicDescription: string;
+    externalBlocker: string;
+  };
   status: { backlog: string; inProgress: string; done: string };
   /** `estimate` — the old estimate field (#835): not the canon's, `project check` recognizes it to name it. */
   fields: { estimate: string; actual: string; tokens: string };
   views: { board: string; table: string; roadmap: string };
   labelMarkers: { decision: string; slice: string; architecturePath: string };
   /** `externalBlocker` — the start of the comment with the reason of the label of the same name. */
-  comments: { state: string; actual: string; closedByPr: string; externalBlocker: string };
+  comments: {
+    state: string;
+    actual: string;
+    closedByPr: string;
+    externalBlocker: string;
+  };
   subagentPrompt: { task: string; epic: string };
   /** A bug about a red default branch: the title "<base> is red: <checks>". */
   mainRed: { title: string; check: string; checks: string; step: string };
@@ -269,7 +279,14 @@ interface SpecNames {
       hints: string;
     };
     ignoreNoReason: string;
-    env: { inCode: string; declaredName: string; undeclared: string; declared: string; readName: string; unread: string };
+    env: {
+      inCode: string;
+      declaredName: string;
+      undeclared: string;
+      declared: string;
+      readName: string;
+      unread: string;
+    };
   };
   /** Registries, test names and offenders of the architecture model check (`architecture.ts`). */
   architecture: {
@@ -442,8 +459,12 @@ export function manifestOf(root: string): ManifestRead {
   const file = ".agents/elves.json";
   if (!existsSync(path.join(root, file))) return { file: null, fields: {} };
   try {
-    const value: unknown = JSON.parse(readFileSync(path.join(root, file), "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value) ? { file, fields: value as Record<string, unknown> } : { file, fields: {}, error: "not a JSON object" };
+    const value: unknown = JSON.parse(
+      readFileSync(path.join(root, file), "utf8"),
+    );
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? { file, fields: value as Record<string, unknown> }
+      : { file, fields: {}, error: "not a JSON object" };
   } catch (e) {
     return { file, fields: {}, error: (e as Error).message };
   }
@@ -455,7 +476,10 @@ export function manifestOf(root: string): ManifestRead {
  */
 function projectLanguage(dir: string = process.cwd()): string {
   const { fields } = manifestOf(projectRoot(dir));
-  return typeof fields["language"] === "string" && LANGUAGE_CODE.test(fields["language"]) ? fields["language"] : DEFAULT_LANGUAGE;
+  return typeof fields["language"] === "string" &&
+    LANGUAGE_CODE.test(fields["language"])
+    ? fields["language"]
+    : DEFAULT_LANGUAGE;
 }
 
 /**
@@ -496,7 +520,12 @@ function names(language: string): Names {
 
 /** The dictionary's languages, `en` first. */
 function languages(): string[] {
-  return [DEFAULT_LANGUAGE, ...Object.keys(LOCALES).filter((l) => l !== DEFAULT_LANGUAGE).sort()];
+  return [
+    DEFAULT_LANGUAGE,
+    ...Object.keys(LOCALES)
+      .filter((l) => l !== DEFAULT_LANGUAGE)
+      .sort(),
+  ];
 }
 
 /** The names of all dictionary languages — for parsing. */
@@ -511,13 +540,17 @@ function every(pick: (n: Names) => string): string[] {
 
 /** Substitutes `{var}` in a name template; an unknown variable stays as is. */
 function fill(template: string, vars: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? String(vars[k]) : m));
+  return template.replace(/\{(\w+)\}/g, (m, k: string) =>
+    Object.hasOwn(vars, k) ? String(vars[k]) : m,
+  );
 }
 
 /** The word form for a number by the language's rules (CLDR: one, few, many, other); no such form — other. */
 function plural(language: string, forms: Plural, n: number): string {
   const form = new Intl.PluralRules(language).select(n);
-  return (forms as Partial<Record<Intl.LDMLPluralRule, string>>)[form] ?? forms.other;
+  return (
+    (forms as Partial<Record<Intl.LDMLPluralRule, string>>)[form] ?? forms.other
+  );
 }
 
 /** "12 tests": the number and the word form. */
@@ -541,13 +574,18 @@ function scenarioItems(md: string): string[] | null {
   let fence: string | null = null;
   const lines = md.split(/\r?\n/).map((l) => {
     const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
-    if (f && (fence === null || (f[0] === fence[0] && f.length >= fence.length))) {
+    if (
+      f &&
+      (fence === null || (f[0] === fence[0] && f.length >= fence.length))
+    ) {
       fence = fence === null ? f : null;
       return "";
     }
     return fence === null ? l : "";
   });
-  const heads = every((n) => n.sections.scenarios).map((h) => new RegExp(`^${escapeRe(h).replace(/ +/g, "\\s+")}\\s*$`));
+  const heads = every((n) => n.sections.scenarios).map(
+    (h) => new RegExp(`^${escapeRe(h).replace(/ +/g, "\\s+")}\\s*$`),
+  );
   const start = lines.findIndex((l) => heads.some((h) => h.test(l.trim())));
   if (start < 0) return null;
   const out: string[] = [];
@@ -559,4 +597,21 @@ function scenarioItems(md: string): string[] | null {
   return out;
 }
 
-export default { LANGUAGE_CODE, DEFAULT_LANGUAGE, projectRoot, manifestOf, projectLanguage, missingManifest, batchProject, autoProject, names, languages, everyNames, every, fill, count, escapeRe, scenarioItems };
+export default {
+  LANGUAGE_CODE,
+  DEFAULT_LANGUAGE,
+  projectRoot,
+  manifestOf,
+  projectLanguage,
+  missingManifest,
+  batchProject,
+  autoProject,
+  names,
+  languages,
+  everyNames,
+  every,
+  fill,
+  count,
+  escapeRe,
+  scenarioItems,
+};

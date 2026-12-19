@@ -34,7 +34,7 @@ the `en` ones; a project in another language has those of
   issue (a release, a client's answer, a deadline) — the label
   `external blocker` (`gh label create`, if the repository lacks it) and a
   comment that starts with `External blocker:` and gives the reason; once
-  lifted, the label goes. *Relates to* — only in the UI, only when nothing is
+  lifted, the label goes. _Relates to_ — only in the UI, only when nothing is
   blocked.
 - **No GitHub repository** — say so and ask where to keep tasks.
 

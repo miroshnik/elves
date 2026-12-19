@@ -1,10 +1,34 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
-import { elves, elvesPackage, bunxPackage, copyPackage, REPO, sandbox, type ElvesPackage, type Run, type Sandbox } from "../../lib/elves.ts";
-import { npmTarball, PACK_TAG, PACK_VERSION, packageProject } from "../../lib/npm.ts";
+import {
+  elves,
+  elvesPackage,
+  bunxPackage,
+  copyPackage,
+  REPO,
+  sandbox,
+  type ElvesPackage,
+  type Run,
+  type Sandbox,
+} from "../../lib/elves.ts";
+import {
+  npmTarball,
+  PACK_TAG,
+  PACK_VERSION,
+  packageProject,
+} from "../../lib/npm.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir } from "../../lib/spec.ts";
 
@@ -26,7 +50,8 @@ beforeAll(() => {
 afterAll(() => packages.cleanup());
 
 const read = (p: string) => readFileSync(p, "utf8");
-const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const ID = ["-c", "user.email=spec@example.test", "-c", "user.name=spec"];
 
 // клон владельца, из которого выпускается релиз; origin — upstream: тест коммитит туда после клонирования и ставит теги
@@ -36,13 +61,23 @@ function owner() {
   git(sb.tmp, "clone", "-q", up.dir, clone);
   const bin = path.join(clone, "bin/elves.ts");
   const tag = (name: string) => up.repo.git("tag", name);
-  const rule = (text: string) => ({ "AGENTS.md": read(path.join(up.dir, "AGENTS.md")) + `\n${text}\n` });
-  return { up, clone, tag, rule, release: (args: string[] = ["--dry-run"]) => elves(sb, ["release", ...args], { bin }) };
+  const rule = (text: string) => ({
+    "AGENTS.md": read(path.join(up.dir, "AGENTS.md")) + `\n${text}\n`,
+  });
+  return {
+    up,
+    clone,
+    tag,
+    rule,
+    release: (args: string[] = ["--dry-run"]) =>
+      elves(sb, ["release", ...args], { bin }),
+  };
 }
 
 // прошлый релиз — дата в прошлом: в день, совпавший с ней, релиз был бы патчем того же дня (.1), а не тегом дня
 const PREV = "v2025.01.15";
-const today = () => `v${new Date().toISOString().slice(0, 10).replaceAll("-", ".")}`;
+const today = () =>
+  `v${new Date().toISOString().slice(0, 10).replaceAll("-", ".")}`;
 
 // тег релиза — день запуска по UTC: день берём до и после запуска, чтобы полночь между ними не роняла тест
 function dated(run: () => Run) {
@@ -57,8 +92,20 @@ describe("Релиз — тег по дате на origin/main и список �
     o.tag(PREV);
     o.up.repo.commit(o.rule("Новое правило."), "docs(agents): новое правило");
     o.up.repo.commit({ "tests/x.test.ts": "// тест\n" }, "test: только тесты");
-    o.up.repo.commit({ "bin/elves.ts": read(path.join(o.up.dir, "bin/elves.ts")) + "// правка\n" }, "fix(install): правка установщика");
-    o.up.repo.commit({ "skills/est/SKILL.md": read(path.join(o.up.dir, "skills/est/SKILL.md")) + "\nшаг\n" }, "feat(est): новый шаг");
+    o.up.repo.commit(
+      {
+        "bin/elves.ts":
+          read(path.join(o.up.dir, "bin/elves.ts")) + "// правка\n",
+      },
+      "fix(install): правка установщика",
+    );
+    o.up.repo.commit(
+      {
+        "skills/est/SKILL.md":
+          read(path.join(o.up.dir, "skills/est/SKILL.md")) + "\nшаг\n",
+      },
+      "feat(est): новый шаг",
+    );
     const { r, tag, days } = dated(() => o.release());
     expect(r.code).toBe(0);
     expect(days).toContain(tag);
@@ -76,7 +123,17 @@ describe("Релиз — тег по дате на origin/main и список �
     o.up.repo.git("switch", "-q", "-c", "feat/7-x");
     o.up.repo.commit(o.rule("Правило из PR."), "wip: черновик");
     o.up.repo.git("switch", "-q", "main");
-    o.up.repo.git(...ID, "merge", "-q", "--no-ff", "-m", "Merge pull request #7 from miroshnik/feat/7-x", "-m", "feat(agents): правило из PR", "feat/7-x");
+    o.up.repo.git(
+      ...ID,
+      "merge",
+      "-q",
+      "--no-ff",
+      "-m",
+      "Merge pull request #7 from miroshnik/feat/7-x",
+      "-m",
+      "feat(agents): правило из PR",
+      "feat/7-x",
+    );
     const r = o.release();
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("- feat(agents): правило из PR (#7)");
@@ -87,8 +144,17 @@ describe("Релиз — тег по дате на origin/main и список �
   it("PR, влитый rebase, — коммитами ветки, каждый с номером задачи из Refs", () => {
     const o = owner();
     o.tag(PREV);
-    o.up.repo.commit(o.rule("Правило из PR."), "feat(agents): правило из PR\n\nRefs #7");
-    o.up.repo.commit({ "bin/elves.ts": read(path.join(o.up.dir, "bin/elves.ts")) + "// правка\n" }, "fix(install): правка под правило\n\nПричина в одну строку.\nRefs #7");
+    o.up.repo.commit(
+      o.rule("Правило из PR."),
+      "feat(agents): правило из PR\n\nRefs #7",
+    );
+    o.up.repo.commit(
+      {
+        "bin/elves.ts":
+          read(path.join(o.up.dir, "bin/elves.ts")) + "// правка\n",
+      },
+      "fix(install): правка под правило\n\nПричина в одну строку.\nRefs #7",
+    );
     const r = o.release();
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("- feat(agents): правило из PR (#7)");
@@ -102,12 +168,16 @@ describe("Релиз — тег по дате на origin/main и список �
     o.up.repo.commit(o.rule("Срочно."), "fix(agents): срочно");
     const a = dated(() => o.release());
     // день сменился после тега — тогда патча нет, тег нового дня
-    expect([`${first}.1`, a.days[1] !== first ? a.days[1] : null]).toContain(a.tag);
+    expect([`${first}.1`, a.days[1] !== first ? a.days[1] : null]).toContain(
+      a.tag,
+    );
     if (a.tag !== `${first}.1`) return;
     o.tag(a.tag);
     o.up.repo.commit(o.rule("Ещё срочнее."), "fix(agents): ещё срочнее");
     const b = dated(() => o.release());
-    expect([`${first}.2`, b.days[1] !== first ? b.days[1] : null]).toContain(b.tag);
+    expect([`${first}.2`, b.days[1] !== first ? b.days[1] : null]).toContain(
+      b.tag,
+    );
   });
 
   it("origin/main уже в релизе или с прошлого релиза флоу не менялся — отказ, код 1", () => {
@@ -133,7 +203,10 @@ describe("Релиз — тег по дате на origin/main и список �
   it("release — GitHub Release командой gh: тег, коммит origin/main, заголовок и список изменений", () => {
     const o = owner();
     o.tag(PREV);
-    const sha = o.up.repo.commit(o.rule("Новое правило."), "docs(agents): новое правило");
+    const sha = o.up.repo.commit(
+      o.rule("Новое правило."),
+      "docs(agents): новое правило",
+    );
     // gh песочницы записывает свои аргументы
     const out = path.join(sb.tmp, "gh-args.json");
     const script = `#!/bin/sh\nexec "${process.execPath}" -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))' "${out}" "$@"\n`;
@@ -142,10 +215,22 @@ describe("Релиз — тег по дате на origin/main и список �
     expect(r.code).toBe(0);
     expect(days).toContain(tag);
     const args: string[] = JSON.parse(read(out));
-    expect(args.slice(0, 9)).toEqual(["release", "create", tag, "--repo", "miroshnik/elves", "--target", sha, "--title", tag]);
+    expect(args.slice(0, 9)).toEqual([
+      "release",
+      "create",
+      tag,
+      "--repo",
+      "miroshnik/elves",
+      "--target",
+      sha,
+      "--title",
+      tag,
+    ]);
     expect(args[9]).toBe("--notes");
     expect(args[10]).toContain("- docs(agents): новое правило");
-    expect(r.stdout).toContain(`https://github.com/miroshnik/elves/releases/tag/${tag}`);
+    expect(r.stdout).toContain(
+      `https://github.com/miroshnik/elves/releases/tag/${tag}`,
+    );
   });
 
   it("не из клона Elves — отказ, код 2", () => {
@@ -163,12 +248,20 @@ describe("Релиз — тег по дате на origin/main и список �
 describe("Релиз публикуется в npm пакетом @miroshnik/elves: версия — тег релиза, публикует CI по тегу", () => {
   it("bun install проекта с @miroshnik/elves в devDependencies приносит пакет с бинарём elves", () => {
     const proj = packageProject("release-bin");
-    const installed = JSON.parse(read(path.join(proj, "node_modules/@miroshnik/elves/package.json")));
+    const installed = JSON.parse(
+      read(path.join(proj, "node_modules/@miroshnik/elves/package.json")),
+    );
     expect(installed.version).toBe(PACK_VERSION);
-    const r = spawnSync(path.join(proj, "node_modules/.bin/elves"), ["--help"], { cwd: proj, encoding: "utf8" });
+    const r = spawnSync(
+      path.join(proj, "node_modules/.bin/elves"),
+      ["--help"],
+      { cwd: proj, encoding: "utf8" },
+    );
     expect(exitOf(r)).toBe(0);
     expect(r.stdout).toStartWith("elves — ");
-    expect(r.stdout).toContain("\n  bun --no-env-file node_modules/.bin/elves spec-doc ");
+    expect(r.stdout).toContain(
+      "\n  bun --no-env-file node_modules/.bin/elves spec-doc ",
+    );
   });
 
   /**
@@ -179,11 +272,25 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
   it("установка на машину из пакета npm даёт плагину исполняемый `elves`", () => {
     const proj = packageProject("release-command");
     mkdirSync(path.join(sb.home, ".claude"));
-    const i = spawnSync(path.join(proj, "node_modules/.bin/elves"), ["install", "-g"], { cwd: sb.proj, env: sb.env, encoding: "utf8" });
-    expect({ code: exitOf(i), stderr: i.stderr }).toEqual({ code: 0, stderr: "" });
+    const i = spawnSync(
+      path.join(proj, "node_modules/.bin/elves"),
+      ["install", "-g"],
+      { cwd: sb.proj, env: sb.env, encoding: "utf8" },
+    );
+    expect({ code: exitOf(i), stderr: i.stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
     const agentPath = `${sb.env.PATH}:${path.join(sb.home, ".claude/skills/elves/bin")}`;
-    const r = spawnSync("sh", ["-c", "elves --help"], { cwd: sb.proj, env: { ...sb.env, PATH: agentPath }, encoding: "utf8" });
-    expect({ code: exitOf(r), stderr: r.stderr }).toEqual({ code: 0, stderr: "" });
+    const r = spawnSync("sh", ["-c", "elves --help"], {
+      cwd: sb.proj,
+      env: { ...sb.env, PATH: agentPath },
+      encoding: "utf8",
+    });
+    expect({ code: exitOf(r), stderr: r.stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
     expect(r.stdout).toStartWith("elves — ");
   });
 
@@ -197,16 +304,40 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
     const pkg = copyPackage(base, path.join(sb.tmp, "package"));
     const versionOf = (tag: string) => {
       const r = elves(sb, ["pack", tag], { bin: pkg.bin, cwd: pkg.dir });
-      expect({ tag, code: r.code, stderr: r.stderr }).toEqual({ tag, code: 0, stderr: "" });
+      expect({ tag, code: r.code, stderr: r.stderr }).toEqual({
+        tag,
+        code: 0,
+        stderr: "",
+      });
       const json = JSON.parse(read(path.join(pkg.dir, "package.json")));
       expect(json.gitHead).toBe(pkg.sha);
-      const plugin = JSON.parse(read(path.join(pkg.dir, ".claude-plugin/plugin.json")));
-      expect({ tag, name: plugin.name, version: plugin.version }).toEqual({ tag, name: "elves", version: json.version });
+      const plugin = JSON.parse(
+        read(path.join(pkg.dir, ".claude-plugin/plugin.json")),
+      );
+      expect({ tag, name: plugin.name, version: plugin.version }).toEqual({
+        tag,
+        name: "elves",
+        version: json.version,
+      });
       return json.version as string;
     };
-    const tags = ["v2025.12.31.3", "v2026.01.05", "v2026.01.05.1", "v2026.10.15", "v2026.10.15.2", "v2026.10.15.12"];
+    const tags = [
+      "v2025.12.31.3",
+      "v2026.01.05",
+      "v2026.01.05.1",
+      "v2026.10.15",
+      "v2026.10.15.2",
+      "v2026.10.15.12",
+    ];
     const versions = tags.map(versionOf);
-    expect(versions).toEqual(["2025.1231.3", "2026.105.0", "2026.105.1", "2026.1015.0", "2026.1015.2", "2026.1015.12"]);
+    expect(versions).toEqual([
+      "2025.1231.3",
+      "2026.105.0",
+      "2026.105.1",
+      "2026.1015.0",
+      "2026.1015.2",
+      "2026.1015.12",
+    ]);
     expect([...versions].sort(Bun.semver.order)).toEqual(versions);
   });
 
@@ -227,18 +358,51 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
    */
   it("В пакете нет `dist/`: `files` его не называет, `elves pack <tag>` ставит версию, `gitHead` и версию плагина и ничего не собирает; `npm.yml` публикует исходники через `npm publish` с provenance", () => {
     const pkg = copyPackage(base, path.join(sb.tmp, "package"));
-    expect(JSON.parse(read(path.join(pkg.dir, "package.json"))).files).not.toContain("dist");
+    expect(
+      JSON.parse(read(path.join(pkg.dir, "package.json"))).files,
+    ).not.toContain("dist");
     const r = elves(sb, ["pack", PACK_TAG], { bin: pkg.bin, cwd: pkg.dir });
     expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: "" });
-    expect(git(pkg.dir, "status", "--porcelain").split("\n").map((l) => l.trim())).toEqual(["M .claude-plugin/plugin.json", "M package.json"]);
-    expect(JSON.parse(read(path.join(pkg.dir, "package.json")))).toMatchObject({ version: PACK_VERSION, gitHead: pkg.sha });
-    expect(JSON.parse(read(path.join(pkg.dir, ".claude-plugin/plugin.json"))).version).toBe(PACK_VERSION);
-    const packed = execFileSync("tar", ["-tzf", npmTarball()], { encoding: "utf8" }).trim().split("\n");
-    expect(packed.filter((f) => f.startsWith("package/dist/") || /\.js$/.test(f))).toEqual([]);
-    expect(packed).toEqual(expect.arrayContaining(["package/package.json", "package/bin/elves.ts", "package/skills/spec/scripts/harness.ts", "package/skills/github/scripts/github.ts"]));
-    const steps = (Bun.YAML.parse(read(path.join(REPO, ".github/workflows/npm.yml"))) as { jobs: { publish: { steps: { run?: string }[] } } }).jobs.publish.steps;
-    expect(steps.flatMap((s) => (s.run ? [s.run] : [])).at(-1)).toBe("npm publish");
-    expect(JSON.parse(read(path.join(REPO, "package.json"))).publishConfig).toEqual({ access: "public", provenance: true });
+    expect(
+      git(pkg.dir, "status", "--porcelain")
+        .split("\n")
+        .map((l) => l.trim()),
+    ).toEqual(["M .claude-plugin/plugin.json", "M package.json"]);
+    expect(JSON.parse(read(path.join(pkg.dir, "package.json")))).toMatchObject({
+      version: PACK_VERSION,
+      gitHead: pkg.sha,
+    });
+    expect(
+      JSON.parse(read(path.join(pkg.dir, ".claude-plugin/plugin.json")))
+        .version,
+    ).toBe(PACK_VERSION);
+    const packed = execFileSync("tar", ["-tzf", npmTarball()], {
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n");
+    expect(
+      packed.filter((f) => f.startsWith("package/dist/") || /\.js$/.test(f)),
+    ).toEqual([]);
+    expect(packed).toEqual(
+      expect.arrayContaining([
+        "package/package.json",
+        "package/bin/elves.ts",
+        "package/skills/spec/scripts/harness.ts",
+        "package/skills/github/scripts/github.ts",
+      ]),
+    );
+    const steps = (
+      Bun.YAML.parse(read(path.join(REPO, ".github/workflows/npm.yml"))) as {
+        jobs: { publish: { steps: { run?: string }[] } };
+      }
+    ).jobs.publish.steps;
+    expect(steps.flatMap((s) => (s.run ? [s.run] : [])).at(-1)).toBe(
+      "npm publish",
+    );
+    expect(
+      JSON.parse(read(path.join(REPO, "package.json"))).publishConfig,
+    ).toEqual({ access: "public", provenance: true });
   });
 
   /**
@@ -252,7 +416,18 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
     const text = read(path.join(REPO, ".github/workflows/npm.yml"));
     const wf = Bun.YAML.parse(text) as {
       on: Record<string, unknown>;
-      jobs: Record<string, { permissions?: Record<string, string>; steps: { uses?: string; with?: Record<string, unknown>; run?: string; env?: Record<string, string> }[] }>;
+      jobs: Record<
+        string,
+        {
+          permissions?: Record<string, string>;
+          steps: {
+            uses?: string;
+            with?: Record<string, unknown>;
+            run?: string;
+            env?: Record<string, string>;
+          }[];
+        }
+      >;
     };
     expect(wf.on).toEqual({ push: { tags: ["v*"] } });
     const [job, ...others] = Object.values(wf.jobs);
@@ -260,12 +435,26 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
     expect(job!.permissions?.["id-token"]).toBe("write");
     expect(text).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN/);
     expect(job!.steps.flatMap((s) => (s.env ? [s.env] : []))).toEqual([]);
-    const node = job!.steps.find((s) => s.uses?.startsWith("actions/setup-node@"));
-    expect(node?.with).toMatchObject({ "registry-url": "https://registry.npmjs.org", "package-manager-cache": false });
-    expect(Number(String(node?.with?.["node-version"]).split(".")[0])).toBeGreaterThanOrEqual(24);
-    expect(job!.steps.flatMap((s) => (s.run ? [s.run] : []))).toEqual(['bun --no-env-file bin/elves.ts pack "$GITHUB_REF_NAME"', "npm publish"]);
+    const node = job!.steps.find((s) =>
+      s.uses?.startsWith("actions/setup-node@"),
+    );
+    expect(node?.with).toMatchObject({
+      "registry-url": "https://registry.npmjs.org",
+      "package-manager-cache": false,
+    });
+    expect(
+      Number(String(node?.with?.["node-version"]).split(".")[0]),
+    ).toBeGreaterThanOrEqual(24);
+    expect(job!.steps.flatMap((s) => (s.run ? [s.run] : []))).toEqual([
+      'bun --no-env-file bin/elves.ts pack "$GITHUB_REF_NAME"',
+      "npm publish",
+    ]);
     const pkg = JSON.parse(read(path.join(REPO, "package.json")));
-    expect(pkg).toMatchObject({ name: "@miroshnik/elves", publishConfig: { access: "public", provenance: true }, repository: { url: "git+https://github.com/miroshnik/elves.git" } });
+    expect(pkg).toMatchObject({
+      name: "@miroshnik/elves",
+      publishConfig: { access: "public", provenance: true },
+      repository: { url: "git+https://github.com/miroshnik/elves.git" },
+    });
     expect(pkg.private).toBeUndefined();
   });
 });

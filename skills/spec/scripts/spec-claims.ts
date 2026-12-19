@@ -30,7 +30,13 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -78,8 +84,14 @@ function readJournal(dir: string): Map<string, Set<string>> {
   for (const f of files.filter((f) => f.endsWith(".jsonl")).sort()) {
     for (const line of readFileSync(path.join(dir, f), "utf8").split("\n")) {
       if (!line.trim()) continue;
-      const { id, test } = JSON.parse(line) as { id: string; test: string | null };
-      calls.set(id, (calls.get(id) ?? new Set()).add(test ?? "(not from a test)"));
+      const { id, test } = JSON.parse(line) as {
+        id: string;
+        test: string | null;
+      };
+      calls.set(
+        id,
+        (calls.get(id) ?? new Set()).add(test ?? "(not from a test)"),
+      );
     }
   }
   return calls;
@@ -88,8 +100,11 @@ function readJournal(dir: string): Map<string, Set<string>> {
 /** The registry's ids: an entry is a string or an object with `id`. */
 async function idsOf(entries: string): Promise<string[]> {
   const raw = await load(path.resolve(entries));
-  if (!Array.isArray(raw)) throw new Error(`${entries}: the registry is an array of entry points`);
-  return raw.map((e) => (typeof e === "string" ? e : String((e as { id?: unknown }).id)));
+  if (!Array.isArray(raw))
+    throw new Error(`${entries}: the registry is an array of entry points`);
+  return raw.map((e) =>
+    typeof e === "string" ? e : String((e as { id?: unknown }).id),
+  );
 }
 
 /** The registry's ids at a commit, read in a temporary worktree by this script's `--ids`; a string — why there are none. */
@@ -117,10 +132,25 @@ function idsAt(commit: string, entries: string): string[] | string {
       if (!existsSync(path.join(root, rel))) return "it isn't there";
       for (const at of new Set(["", prefix])) {
         const modules = path.join(top, at, "node_modules");
-        if (existsSync(modules) && !existsSync(path.join(dir, at, "node_modules"))) symlinkSync(modules, path.join(dir, at, "node_modules"));
+        if (
+          existsSync(modules) &&
+          !existsSync(path.join(dir, at, "node_modules"))
+        )
+          symlinkSync(modules, path.join(dir, at, "node_modules"));
       }
-      const r = spawnSync(process.execPath, ["--no-env-file", fileURLToPath(import.meta.url), "--entries", rel, "--ids"], { cwd: root, encoding: "utf8" });
-      if (r.status !== 0) return (r.stderr ?? "").trim().split("\n").at(-1) || `code ${r.status}`;
+      const r = spawnSync(
+        process.execPath,
+        [
+          "--no-env-file",
+          fileURLToPath(import.meta.url),
+          "--entries",
+          rel,
+          "--ids",
+        ],
+        { cwd: root, encoding: "utf8" },
+      );
+      if (r.status !== 0)
+        return (r.stderr ?? "").trim().split("\n").at(-1) || `code ${r.status}`;
       return JSON.parse(r.stdout.trim().split("\n").at(-1)!) as string[];
     });
   } catch (e) {
@@ -132,30 +162,54 @@ function idsAt(commit: string, entries: string): string[] | string {
 }
 
 /** `--since`: the entry points the branch adds, each called by a capability test or an exception. */
-async function checkNew(ref: string, entries: string, journal: string, exceptions: Exception[]): Promise<number> {
-  const none = (why: string) => (console.error(`spec-claims: ${why} — the new entry points aren't known, the whole registry is checked in CI`), 3);
+async function checkNew(
+  ref: string,
+  entries: string,
+  journal: string,
+  exceptions: Exception[],
+): Promise<number> {
+  const none = (why: string) => (
+    console.error(
+      `spec-claims: ${why} — the new entry points aren't known, the whole registry is checked in CI`,
+    ),
+    3
+  );
   const base = git(process.cwd(), ["merge-base", ref, "HEAD"])?.trim();
   if (!base) throw new Error(`--since ${ref}: no merge-base with HEAD`);
-  if (entries.endsWith(".json") && !existsSync(entries)) return none(`no registry ${entries}: a build writes it`);
+  if (entries.endsWith(".json") && !existsSync(entries))
+    return none(`no registry ${entries}: a build writes it`);
   const now = [...new Set(await idsOf(entries))].sort();
   const before = idsAt(base, entries);
-  if (typeof before === "string") return none(`no registry ${entries} on ${base.slice(0, 7)} (${before})`);
+  if (typeof before === "string")
+    return none(`no registry ${entries} on ${base.slice(0, 7)} (${before})`);
   const known = new Set([...before, ...exceptions.map((e) => e.item)]);
   const added = now.filter((id) => !known.has(id));
-  const calls = existsSync(journal) ? readJournal(journal) : new Map<string, Set<string>>();
+  const calls = existsSync(journal)
+    ? readJournal(journal)
+    : new Map<string, Set<string>>();
   const unclaimed = added.filter((id) => !claimedIn(calls, id));
   for (const id of unclaimed) {
     const from = [...(calls.get(id) ?? [])].sort();
-    console.error(`spec-claims: ✗ ${id} is not called by any capability test${from.length ? ` (calls: ${from.join(", ")})` : ""} — add a test that calls it, not a mock; a test of another runner (e2e) calls it — run that test: its log counts`);
+    console.error(
+      `spec-claims: ✗ ${id} is not called by any capability test${from.length ? ` (calls: ${from.join(", ")})` : ""} — add a test that calls it, not a mock; a test of another runner (e2e) calls it — run that test: its log counts`,
+    );
   }
-  console.error(`spec-claims: new entry points since ${base.slice(0, 7)}: ${added.length}, not called by capability tests: ${unclaimed.length}${unclaimed.length ? ` — ${unclaimed.join(", ")}` : ""}`);
+  console.error(
+    `spec-claims: new entry points since ${base.slice(0, 7)}: ${added.length}, not called by capability tests: ${unclaimed.length}${unclaimed.length ? ` — ${unclaimed.join(", ")}` : ""}`,
+  );
   return unclaimed.length ? 1 : 0;
 }
 
 /** The entry point is called by a capability test: a call from a standard or a helper isn't claimed behavior. */
-const claimedIn = (calls: Map<string, Set<string>>, id: string): boolean => [...(calls.get(id) ?? [])].some((t) => t.startsWith(CAPABILITIES));
+const claimedIn = (calls: Map<string, Set<string>>, id: string): boolean =>
+  [...(calls.get(id) ?? [])].some((t) => t.startsWith(CAPABILITIES));
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const esc = (s: string) =>
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
 /** JUnit as in `bun test`: a suite per file, a nested suite — describe, testcase with file. */
 function junit(file: string, describe: string, cases: Case[]): string {
@@ -181,17 +235,24 @@ ${body}
 
 const DEFAULT_STANDARD = "tests/standards/entry-points";
 /** A registry `tests/standards/<topic>/<section>.entries.<ext>` — its topic and section (#751). */
-const SECTION_ENTRIES = /(?:^|\/)(tests\/standards\/[^/]+)\/([^/]+)\.entries\.(?:[cm]?[jt]s|json)$/;
+const SECTION_ENTRIES =
+  /(?:^|\/)(tests\/standards\/[^/]+)\/([^/]+)\.entries\.(?:[cm]?[jt]s|json)$/;
 
 /**
  * Where the report goes: explicit `--standard`/`--section` win; without them a registry
  * `tests/standards/<topic>/<section>.entries.ts` names its topic and section — a registry moved to another topic takes
  * its report along, a default path hidden in the script would leave it under the old one (#751); otherwise — `tests/standards/entry-points`.
  */
-function reportPlace(entries: string, standard?: string, section?: string): { standard: string; section: string } {
+function reportPlace(
+  entries: string,
+  standard?: string,
+  section?: string,
+): { standard: string; section: string } {
   const m = SECTION_ENTRIES.exec(entries.split(path.sep).join("/"));
   const topic = (standard ?? m?.[1] ?? DEFAULT_STANDARD).replace(/\/+$/, "");
-  const name = section ?? (standard === undefined && m ? m[2]! : path.posix.basename(topic));
+  const name =
+    section ??
+    (standard === undefined && m ? m[2]! : path.posix.basename(topic));
   return { standard: topic, section: name };
 }
 
@@ -217,25 +278,35 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const v = opts.values;
-  if (v.help) return console.log(HELP), 0;
-  if (!v.entries) return console.error(USAGE), 2;
+  if (v.help) return (console.log(HELP), 0);
+  if (!v.entries) return (console.error(USAGE), 2);
   let entries: string[];
   let repeated: string[];
   let exceptions: Exception[] = [];
   let calls: Map<string, Set<string>>;
   try {
-    if (v.since !== undefined) return await checkNew(v.since, v.entries, v.journal, v.exceptions ? exceptionFiles(v.exceptions) : []);
+    if (v.since !== undefined)
+      return await checkNew(
+        v.since,
+        v.entries,
+        v.journal,
+        v.exceptions ? exceptionFiles(v.exceptions) : [],
+      );
     const ids = await idsOf(v.entries);
-    if (v.ids) return console.log(JSON.stringify(ids)), 0;
+    if (v.ids) return (console.log(JSON.stringify(ids)), 0);
     const count = new Map<string, number>();
     for (const id of ids) count.set(id, (count.get(id) ?? 0) + 1);
     entries = [...count.keys()].sort();
-    repeated = entries.filter((id) => count.get(id)! > 1).map((id) => `${id} ×${count.get(id)}`);
+    repeated = entries
+      .filter((id) => count.get(id)! > 1)
+      .map((id) => `${id} ×${count.get(id)}`);
     if (v.exceptions) {
       exceptions = exceptionFiles(v.exceptions);
     }
     if (!existsSync(v.journal)) {
-      throw new Error(`no log ${v.journal} — the harness's journal writes it during the test run (shard logs go into one directory)`);
+      throw new Error(
+        `no log ${v.journal} — the harness's journal writes it during the test run (shard logs go into one directory)`,
+      );
     }
     calls = readJournal(v.journal);
   } catch (e) {
@@ -249,8 +320,13 @@ export async function main(argv: string[]): Promise<number> {
   const excepted = new Map(exceptions.map((e) => [e.item, e]));
   const cases: Case[] = [];
   cases.push({
-    name: locale.fill(N.spec.harness.registryNotEmpty, { registry: N.spec.claims.registry, tag: "" }),
-    failure: entries.length ? undefined : "the entry-point registry is empty — the selection from the code is wrong",
+    name: locale.fill(N.spec.harness.registryNotEmpty, {
+      registry: N.spec.claims.registry,
+      tag: "",
+    }),
+    failure: entries.length
+      ? undefined
+      : "the entry-point registry is empty — the selection from the code is wrong",
   });
   cases.push({
     name: N.spec.claims.unique,
@@ -262,7 +338,9 @@ export async function main(argv: string[]): Promise<number> {
     const from = [...(calls.get(id) ?? [])].sort();
     cases.push({
       name: locale.fill(N.spec.claims.called, { entry: id }),
-      failure: claimed(id) ? undefined : `${id} is not called by any capability test${from.length ? ` (calls: ${from.join(", ")})` : ""} — add a test or remove the entry point`,
+      failure: claimed(id)
+        ? undefined
+        : `${id} is not called by any capability test${from.length ? ` (calls: ${from.join(", ")})` : ""} — add a test or remove the entry point`,
     });
   }
   const registered = new Set(entries);
@@ -276,18 +354,33 @@ export async function main(argv: string[]): Promise<number> {
       ? `ids from the log are not in the registry: ${unknown.join("; ")} — the log's id format diverged from the registry, the registry is incomplete, or the log is left over from a previous run (resetJournal)`
       : undefined,
   });
-  for (const e of [...excepted.values()].sort((a, b) => (a.item < b.item ? -1 : 1))) {
+  for (const e of [...excepted.values()].sort((a, b) =>
+    a.item < b.item ? -1 : 1,
+  )) {
     let failure: string | undefined;
-    if (!Number.isInteger(e.issue) || e.issue <= 0) failure = `exception ${e.item} has no issue`;
+    if (!Number.isInteger(e.issue) || e.issue <= 0)
+      failure = `exception ${e.item} has no issue`;
     else if (!e.reason?.trim()) failure = `exception ${e.item} has no reason`;
-    else if (!entries.includes(e.item)) failure = `entry point ${e.item} is not in the registry — remove the exception: delete ${e.file}`;
-    else if (claimed(e.item)) failure = `${e.item} is already called by a capability test — remove the exception: delete ${e.file} (#${e.issue})`;
-    cases.push({ name: locale.fill(N.spec.harness.exception, { tag: "", item: e.item, issue: e.issue }), failure });
+    else if (!entries.includes(e.item))
+      failure = `entry point ${e.item} is not in the registry — remove the exception: delete ${e.file}`;
+    else if (claimed(e.item))
+      failure = `${e.item} is already called by a capability test — remove the exception: delete ${e.file} (#${e.issue})`;
+    cases.push({
+      name: locale.fill(N.spec.harness.exception, {
+        tag: "",
+        item: e.item,
+        issue: e.issue,
+      }),
+      failure,
+    });
   }
 
   const { standard, section } = reportPlace(v.entries, v.standard, v.section);
   // a section of a topic (#685) — its file `<section>.test.ts`: spec-doc shows it under the section with `<section>.md`
-  writeFileSync(v.report, junit(`${standard}/${section}.test.ts`, N.spec.claims.describe, cases));
+  writeFileSync(
+    v.report,
+    junit(`${standard}/${section}.test.ts`, N.spec.claims.describe, cases),
+  );
   const unclaimed = entries.filter((id) => !excepted.has(id) && !claimed(id));
   const failed = cases.filter((c) => c.failure);
   console.error(

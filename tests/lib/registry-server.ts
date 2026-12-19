@@ -18,8 +18,10 @@ const server = Bun.serve({
   fetch(req) {
     const url = new URL(req.url);
     const file = /^\/-\/([\w.-]+\.tgz)$/.exec(url.pathname)?.[1];
-    if (file && existsSync(path.join(dir, file))) return new Response(readFileSync(path.join(dir, file)));
-    if (decodeURIComponent(url.pathname) !== `/${NAME}`) return new Response("{}", { status: 404 });
+    if (file && existsSync(path.join(dir, file)))
+      return new Response(readFileSync(path.join(dir, file)));
+    if (decodeURIComponent(url.pathname) !== `/${NAME}`)
+      return new Response("{}", { status: 404 });
     const versions = Object.fromEntries(
       readdirSync(dir)
         .filter((f) => f.endsWith(".tgz"))
@@ -32,7 +34,17 @@ const server = Bun.serve({
             shasum: createHash("sha1").update(data).digest("hex"),
           };
           const manifest = path.join(dir, `${version}.json`);
-          return [version, { ...(existsSync(manifest) ? JSON.parse(readFileSync(manifest, "utf8")) : {}), name: NAME, version, dist }];
+          return [
+            version,
+            {
+              ...(existsSync(manifest)
+                ? JSON.parse(readFileSync(manifest, "utf8"))
+                : {}),
+              name: NAME,
+              version,
+              dist,
+            },
+          ];
         }),
     );
     const latest = Object.keys(versions).sort().at(-1) ?? "";

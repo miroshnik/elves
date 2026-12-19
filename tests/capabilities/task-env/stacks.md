@@ -187,10 +187,10 @@ up`; отставанием флоу это не считается.
 
 Нехватка памяти VM и лимит контейнера снаружи одинаковы — `OOMKilled: true`, код 137. Разница внутри:
 
-| | `memory.events` контейнера | журнал ядра VM (`dmesg`) | что делать |
-|---|---|---|---|
-| свой лимит | `oom` > 0, `oom_kill` > 0 | `constraint=CONSTRAINT_MEMCG` | поднять лимит или чинить код |
-| память VM | `oom` 0, `oom_kill` 1 | `constraint=CONSTRAINT_NONE`, `global_oom` | снять стеки, увеличить VM или поднять `env.memoryMb` |
+|            | `memory.events` контейнера | журнал ядра VM (`dmesg`)                   | что делать                                           |
+| ---------- | -------------------------- | ------------------------------------------ | ---------------------------------------------------- |
+| свой лимит | `oom` > 0, `oom_kill` > 0  | `constraint=CONSTRAINT_MEMCG`              | поднять лимит или чинить код                         |
+| память VM  | `oom` 0, `oom_kill` 1      | `constraint=CONSTRAINT_NONE`, `global_oom` | снять стеки, увеличить VM или поднять `env.memoryMb` |
 
 Счётчики — `docker exec <контейнер> cat /sys/fs/cgroup/memory.events`, пока контейнер идёт; у упавшего их нет, и остаётся
 журнал ядра: `docker run --rm --privileged --entrypoint dmesg traefik:v3.7`. Жертва — самый большой процесс с

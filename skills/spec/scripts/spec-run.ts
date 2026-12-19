@@ -18,7 +18,12 @@
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 
-import { readyCommand, SandboxRefusal, sandboxLine, sandboxRefusal } from "../../github/scripts/command.ts";
+import {
+  readyCommand,
+  SandboxRefusal,
+  sandboxLine,
+  sandboxRefusal,
+} from "../../github/scripts/command.ts";
 
 const USAGE = "spec-run --artifact <name>";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
@@ -36,7 +41,11 @@ interface Artifact {
   name: string;
   expired: boolean;
   created_at: string;
-  workflow_run: { id: number; repository_id: number; head_repository_id: number } | null;
+  workflow_run: {
+    id: number;
+    repository_id: number;
+    head_repository_id: number;
+  } | null;
 }
 
 /** A run (`runs/<id>` — its latest attempt) or one attempt of it (`runs/<id>/attempts/<k>`). */
@@ -61,12 +70,20 @@ class Fail extends Error {
 
 function api<T>(endpoint: string): T {
   try {
-    return JSON.parse(execFileSync("gh", ["api", endpoint], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })) as T;
+    return JSON.parse(
+      execFileSync("gh", ["api", endpoint], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    ) as T;
   } catch (e) {
     const stderr = (e as { stderr?: string }).stderr?.trim();
     const refusal = sandboxRefusal(stderr ?? "");
     if (refusal) throw refusal;
-    throw new Fail(`gh api ${endpoint}: ${stderr || (e as Error).message.split("\n")[0]}`, 2);
+    throw new Fail(
+      `gh api ${endpoint}: ${stderr || (e as Error).message.split("\n")[0]}`,
+      2,
+    );
   }
 }
 
@@ -80,16 +97,25 @@ const time = (iso: string | undefined): number => Date.parse(iso ?? "");
  * page, and newer artifacts keep coming while a run lasts — an older source stays on it.
  */
 function runIds(artifact: string, before?: number): number[] {
-  const { artifacts } = api<{ artifacts: Artifact[] }>(`repos/{owner}/{repo}/actions/artifacts?name=${encodeURIComponent(artifact)}&per_page=100`);
+  const { artifacts } = api<{ artifacts: Artifact[] }>(
+    `repos/{owner}/{repo}/actions/artifacts?name=${encodeURIComponent(artifact)}&per_page=100`,
+  );
   const own = artifacts
-    .filter((a) => !a.expired && a.workflow_run && a.workflow_run.head_repository_id === a.workflow_run.repository_id && !(time(a.created_at) > (before ?? Infinity)))
+    .filter(
+      (a) =>
+        !a.expired &&
+        a.workflow_run &&
+        a.workflow_run.head_repository_id === a.workflow_run.repository_id &&
+        !(time(a.created_at) > (before ?? Infinity)),
+    )
     .sort((a, b) => time(b.created_at) - time(a.created_at));
   // a rerun uploads the artifact again under the same run id: the run counts by its newest upload
   return [...new Set(own.map((a) => a.workflow_run!.id))];
 }
 
 /** The outcome — a separate request for the run: the artifact is uploaded mid-run and doesn't prove a green outcome. */
-const runOf = (id: number): Run => api<Run>(`repos/{owner}/{repo}/actions/runs/${id}`);
+const runOf = (id: number): Run =>
+  api<Run>(`repos/{owner}/{repo}/actions/runs/${id}`);
 
 /** The moment the shards' source is fixed at and the run it belongs to. */
 interface Anchor {
@@ -109,7 +135,8 @@ function anchor(): Anchor | null {
   if (!run) return null;
   const first = api<Run>(`repos/{owner}/{repo}/actions/runs/${run}/attempts/1`);
   const at = time(first.run_started_at);
-  if (Number.isNaN(at)) throw new Fail(`run ${run}: attempt 1 has no run_started_at`, 2);
+  if (Number.isNaN(at))
+    throw new Fail(`run ${run}: attempt 1 has no run_started_at`, 2);
   return { run, at, iso: first.run_started_at! };
 }
 
@@ -128,11 +155,14 @@ function asOf(id: number, at: number): Run | null {
 
 /** Green by the moment `at` (none — now): succeeded and finished by then, a later finish counts as unfinished. */
 const greenBy = (run: Run, at?: number): boolean =>
-  run.status === "completed" && run.conclusion === "success" && !(at !== undefined && time(run.updated_at) > at);
+  run.status === "completed" &&
+  run.conclusion === "success" &&
+  !(at !== undefined && time(run.updated_at) > at);
 
 /** The run's state for the "no green run" line: its outcome, or status, and whether it finished after the moment. */
 function stateOf(run: Run, at?: number): string {
-  const late = at !== undefined && run.status === "completed" && time(run.updated_at) > at;
+  const late =
+    at !== undefined && run.status === "completed" && time(run.updated_at) > at;
   return `${run.id} ${run.conclusion ?? run.status}${late ? " (finished later)" : ""} ${run.html_url}`;
 }
 
@@ -152,7 +182,9 @@ function latest(artifact: string): number {
       continue;
     }
     if (greenBy(run, at)) {
-      console.error(`spec-run: artifact ${artifact}: run ${run.id} succeeded${when} — ${run.html_url}`);
+      console.error(
+        `spec-run: artifact ${artifact}: run ${run.id} succeeded${when} — ${run.html_url}`,
+      );
       process.stdout.write(`${run.id}\n`);
       return 0;
     }
@@ -167,17 +199,28 @@ export async function main(argv: string[]): Promise<number> {
   try {
     let opts;
     try {
-      opts = parseArgs({ args: argv, options: { artifact: { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
+      opts = parseArgs({
+        args: argv,
+        options: {
+          artifact: { type: "string" },
+          help: { type: "boolean", short: "h", default: false },
+        },
+      });
     } catch (e) {
       throw new Fail(`${(e as Error).message}\n${USAGE}`, 2);
     }
     const v = opts.values;
-    if (v.help) return console.log(HELP), 0;
-    if (!v.artifact) throw new Fail(`--artifact <name> is required\n${USAGE}`, 2);
+    if (v.help) return (console.log(HELP), 0);
+    if (!v.artifact)
+      throw new Fail(`--artifact <name> is required\n${USAGE}`, 2);
     return latest(v.artifact);
   } catch (e) {
     // gh in the sandbox (#868): one line with this very call to run outside it, not gh's TLS error
-    if (e instanceof SandboxRefusal) return console.error(sandboxLine(e, readyCommand(import.meta.path, argv))), 2;
+    if (e instanceof SandboxRefusal)
+      return (
+        console.error(sandboxLine(e, readyCommand(import.meta.path, argv))),
+        2
+      );
     console.error(`spec-run: ${(e as Error).message}`);
     return e instanceof Fail ? e.code : 2;
   }

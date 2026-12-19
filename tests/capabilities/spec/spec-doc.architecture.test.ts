@@ -1,9 +1,23 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { runScript, SCRIPTS, setLanguage, tmpDir, junitReport, writeTree } from "../../lib/spec.ts";
+import {
+  runScript,
+  SCRIPTS,
+  setLanguage,
+  tmpDir,
+  junitReport,
+  writeTree,
+} from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -49,7 +63,8 @@ const MODULES_ONLY = `{
 
 // правило архитектуры проекта — сверка модели с кодом; её страница — в списке правил
 const RULE = "tests/architecture/modules/modules.test.ts";
-const rules = () => junitReport(dir, { [RULE]: [[[], "каталог src/web — модуль web"]] });
+const rules = () =>
+  junitReport(dir, { [RULE]: [[[], "каталог src/web — модуль web"]] });
 
 function doc(content: string, ...args: string[]) {
   writeFileSync(path.join(dir, "r.xml"), content);
@@ -64,7 +79,11 @@ const block = (...lines: string[]) => lines.join("\n");
  */
 describe("Архитектура — страница из модели `tests/architecture/model.ts`: таблица модулей и правила", () => {
   it("на странице — таблица модулей (назначение, каталог, API, зависимости, пакеты) и за ней правила, схем нет", () => {
-    writeTree(dir, { [MODEL]: model(FULL), "tests/architecture/modules/modules.md": "Модель не расходится с кодом.\n" });
+    writeTree(dir, {
+      [MODEL]: model(FULL),
+      "tests/architecture/modules/modules.md":
+        "Модель не расходится с кодом.\n",
+    });
     expect(doc(rules()).code).toBe(0);
     const page = read("docs/spec/architecture.md");
     expect(page).toStartWith("<!-- spec-doc:");
@@ -90,7 +109,11 @@ describe("Архитектура — страница из модели `tests/a
   });
 
   it("страница архитектуры — первой строкой «Из чего состоит» в оглавлении, на ней — правила из `tests/architecture/<name>`", () => {
-    writeTree(dir, { [MODEL]: model(FULL), "tests/architecture/modules/modules.md": "Модель не расходится с кодом.\n" });
+    writeTree(dir, {
+      [MODEL]: model(FULL),
+      "tests/architecture/modules/modules.md":
+        "Модель не расходится с кодом.\n",
+    });
     expect(doc(rules()).code).toBe(0);
     expect(read("docs/spec/README.md")).toContain(
       block(
@@ -100,7 +123,9 @@ describe("Архитектура — страница из модели `tests/a
         "- [modules](architecture/modules.md) — Модель не расходится с кодом.",
       ),
     );
-    expect(read("docs/spec/architecture.md")).toContain("## Правила\n\n- [modules](architecture/modules.md) — Модель не расходится с кодом.\n");
+    expect(read("docs/spec/architecture.md")).toContain(
+      "## Правила\n\n- [modules](architecture/modules.md) — Модель не расходится с кодом.\n",
+    );
 
     // в общем документе — под тем же разделом, уровнями ниже
     const out = doc(rules(), "--stdout").stdout;
@@ -112,9 +137,18 @@ describe("Архитектура — страница из модели `tests/a
     expect(doc(rules()).code).toBe(0);
     expect(read("docs/spec/architecture.md")).not.toContain("mailer");
 
-    writeTree(dir, { [MODEL]: model(MODULES_ONLY.replace("modules: {", 'modules: {\n    mailer: { path: "src/mailer", purpose: "письма" },')) });
+    writeTree(dir, {
+      [MODEL]: model(
+        MODULES_ONLY.replace(
+          "modules: {",
+          'modules: {\n    mailer: { path: "src/mailer", purpose: "письма" },',
+        ),
+      ),
+    });
     expect(doc(rules()).code).toBe(0);
-    expect(read("docs/spec/architecture.md")).toContain("| mailer | письма | `src/mailer` | — | — | — |");
+    expect(read("docs/spec/architecture.md")).toContain(
+      "| mailer | письма | `src/mailer` | — | — | — |",
+    );
 
     rmSync(path.join(dir, MODEL));
     const r = doc(rules());
@@ -133,7 +167,9 @@ describe("Архитектура — страница из модели `tests/a
     writeTree(dir, { [MODEL]: 'export default { name: "Счета" };\n' });
     const empty = doc(rules());
     expect(empty.code).toBe(2);
-    expect(empty.stderr).toContain(`spec-doc: model ${MODEL} has no export default with modules`);
+    expect(empty.stderr).toContain(
+      `spec-doc: model ${MODEL} has no export default with modules`,
+    );
   });
 
   it("в проекте на en вступление, таблица модулей и строка оглавления — по-английски", () => {
@@ -165,24 +201,39 @@ describe("Архитектура — страница из модели `tests/a
       "# Architecture\n\nGenerated from the model `tests/architecture/model.ts` (the `spec` skill, `spec-doc`): a table of modules. " +
         "Edit the model; the architecture rules check it against the code.\n",
     );
-    expect(page).toContain("| Module | Purpose | Directory | API | Depends on | Packages |\n");
-    expect(page).toContain("## Rules\n\n- [modules](architecture/modules.md)\n");
+    expect(page).toContain(
+      "| Module | Purpose | Directory | API | Depends on | Packages |\n",
+    );
+    expect(page).toContain(
+      "## Rules\n\n- [modules](architecture/modules.md)\n",
+    );
   });
 });
 
 // главный файл capability billing и его описание — место для метки
 const BILLING = "tests/capabilities/billing/billing.test.ts";
-const billing = () => junitReport(dir, { [BILLING]: [[["Счета"], "выставляется за месяц"]] });
+const billing = () =>
+  junitReport(dir, { [BILLING]: [[["Счета"], "выставляется за месяц"]] });
 const DESCRIBED = "tests/capabilities/billing/billing.md";
 
 /** Место в рассказе получает только схема сценария; метка, которую никто не заменит, иначе осталась бы незамеченной. */
 describe("Неизвестная метка в `<папка>.md` не остаётся незамеченной", () => {
   it("меток `<!-- spec: c4-… -->` нет: spec-doc называет файл и метку как неизвестную, --strict — код 1", () => {
-    for (const mark of ["c4-context", "c4-container", "c4-component", "c4-modules"]) {
-      writeTree(dir, { [MODEL]: model(FULL), [DESCRIBED]: `Счета.\n\n<!-- spec: ${mark} -->\n` });
+    for (const mark of [
+      "c4-context",
+      "c4-container",
+      "c4-component",
+      "c4-modules",
+    ]) {
+      writeTree(dir, {
+        [MODEL]: model(FULL),
+        [DESCRIBED]: `Счета.\n\n<!-- spec: ${mark} -->\n`,
+      });
       const strict = doc(billing(), "--strict");
       expect(strict.code).toBe(1);
-      expect(strict.stderr).toContain(`spec-doc: unknown mark <!-- spec: ${mark} --> in ${DESCRIBED} — available: sequence-<id>\n`);
+      expect(strict.stderr).toContain(
+        `spec-doc: unknown mark <!-- spec: ${mark} --> in ${DESCRIBED} — available: sequence-<id>\n`,
+      );
       expect(doc(billing()).code).toBe(0);
     }
   });
