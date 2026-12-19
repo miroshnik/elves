@@ -1,0 +1,5 @@
+{
+  "item": "elves check --help",
+  "issue": 966,
+  "reason": "повторы на 2026-12-19 — 9: docs/installation.md (2), skills/spec/ci.md (2), elves update --help (1), github task queue --help (1), skills/github/reference.md (1), skills/spec/reference.md (1), skills/task-env/SKILL.md (1)"
+}

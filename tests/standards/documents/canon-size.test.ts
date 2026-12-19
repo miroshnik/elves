@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "bun:test";
 
+import { pathRules } from "../../../bin/elves.ts";
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -27,6 +28,26 @@ const SKILLS: Doc[] = readdirSync(path.join(ROOT, "skills"))
   .map((name) => `skills/${name}/SKILL.md`)
   .filter((file) => existsSync(path.join(ROOT, file)))
   .map((file) => ({ file, text: read(file), limit: SKILL_LIMIT }));
+
+/**
+ * Бюджет справки в словах: md скилла помимо SKILL.md и справка `docs/` с `paths:`. На старте — по факту 2026-12-19 (#963):
+ * справка не растёт, а задача, которая её ужала, опускает и число.
+ */
+const REFERENCE_LIMITS: Record<string, number> = {
+  "docs/bun.md": 473,
+  "docs/ci-concurrency.md": 609,
+  "docs/parallel-checkouts.md": 1987,
+  "docs/testing.md": 3324,
+  "skills/github/reference.md": 20623,
+  "skills/spec/canon.md": 2959,
+  "skills/spec/checks.md": 6796,
+  "skills/spec/ci.md": 2362,
+  "skills/spec/reference.md": 8192,
+};
+const REFERENCES: Doc[] = [
+  ...pathRules(ROOT).map((r) => `docs/${r.file}`),
+  ...SKILLS.flatMap(({ file }) => readdirSync(path.join(ROOT, path.dirname(file))).filter((f) => f.endsWith(".md") && f !== "SKILL.md").map((f) => `${path.dirname(file)}/${f}`)),
+].map((file) => ({ file, text: read(file), limit: REFERENCE_LIMITS[file] ?? 0 }));
 
 /** Слова файла — всё, что между пробелами, как `wc -w`: в контекст попадает весь файл, блоки кода и frontmatter тоже. */
 export const wordsOf = (text: string): number => text.split(/\s+/).filter(Boolean).length;
@@ -61,6 +82,10 @@ const overBudget = (d: Doc, hint: string) => {
 };
 const checkCore = (d: Doc) => overBudget(d, "вынести подробность целой темой в её md (docs/<тема>.md, reference.md скилла) со ссылкой отсюда; удалять — неиспользуемое по est usage");
 const checkSkill = (d: Doc) => overBudget(d, "справку — целой темой в reference.md скилла или в --help, в SKILL.md — когда и что звать; удалять — неиспользуемое по est usage");
+const checkReference = (d: Doc) => {
+  if (!d.limit) throw new Error(`${d.file}: у справки нет бюджета — строка в REFERENCE_LIMITS (tests/standards/documents/canon-size)`);
+  overBudget(d, "убрать повтор другого дома, то, чего во флоу больше нет, и разделы без чтений (one-home)");
+};
 
 /**
  * Правило репозитория Elves на случай упора в бюджет: удаляется неиспользуемое — по отчёту `est usage` (#845), а бюджет —
@@ -137,6 +162,32 @@ describe("Ядро канона и SKILL.md умещаются в бюджет �
     check: checkSkill,
     violator: { name: "SKILL.md длиннее 2 500 слов", item: skill(2501) },
     includes: ["skills/github/SKILL.md", "skills/spec/SKILL.md", "skills/est/SKILL.md", "skills/task-env/SKILL.md"],
+  });
+
+  invariant(it, {
+    registry: "справки — md скиллов помимо SKILL.md и docs/ с paths:",
+    rule: "бюджет справки",
+    items: REFERENCES,
+    key: (d) => d.file,
+    name: (d) => `${d.file} — в своём бюджете слов`,
+    check: checkReference,
+    violator: [
+      { name: "справка длиннее бюджета", item: { file: "skills/x/reference.md", text: filler(101), limit: 100 } },
+      { name: "справка без бюджета", item: { file: "skills/x/reference.md", text: filler(1), limit: 0 } },
+    ],
+    includes: ["skills/github/reference.md", "skills/spec/reference.md", "docs/testing.md"],
+  });
+
+  invariant(it, {
+    registry: "бюджеты справок",
+    rule: "строка бюджета",
+    items: Object.keys(REFERENCE_LIMITS),
+    key: (file) => file,
+    name: (file) => `бюджет ${file} — у существующей справки`,
+    check: (file) => {
+      if (!REFERENCES.some((d) => d.file === file)) throw new Error(`${file}: справки нет — убрать строку из REFERENCE_LIMITS (tests/standards/documents/canon-size)`);
+    },
+    violator: { name: "бюджет удалённой справки", item: "skills/spec/migration.md" },
   });
 
   invariant(it, {
