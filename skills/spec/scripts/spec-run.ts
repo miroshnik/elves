@@ -1,27 +1,16 @@
 #!/usr/bin/env bun
 /**
- * spec-run — the green run that checked the merge commit's tree, for publishing the spec on a PR merge (without CI on
- * main): the run id goes to stdout, `gh run download` downloads the artifact `docs-spec-<tree hash>` from it. A PR run
- * checks the merge-ref and names the artifact by its tree; the merge commit has the same tree only if nothing was merged
- * into main between the run's start and the merge — then main is checked as a whole. A PR that fell behind was merged —
- * there is no such artifact, and publishing is skipped: from its head's run it would roll the spec branch back (the pages
- * of a PR merged earlier would vanish from it).
+ * spec-run — the newest green run of this repository with an unexpired artifact of a name, for spec-shard (the `spec`
+ * job's reports — durations of the last green run): the run id goes to stdout, `gh run download` downloads the artifact
+ * from it. Without waiting: a run in progress isn't green yet, the previous green one does. In Actions
+ * (`GITHUB_RUN_ID`) — green by the start of the current run's first attempt: every shard of the run gets one answer
+ * whenever it reaches the step, a re-run of failed shards too. None — code 0, stdout empty, the reason in stderr: the
+ * shards are split by count.
  *
- * Among this repository's runs with an unexpired artifact of the tree: a green one exists — it (the newest); one is
- * running — polling until its outcome, not finished by the ceiling — an error; otherwise (no artifact, expired, from a
- * fork, the run isn't green) — skip: code 0, stdout empty, the reason in a stderr line.
- *
- * `--artifact <name>` — for spec-shard: the newest green run of this repository with an unexpired artifact of that name
- * (the `spec` job's reports — durations of the last green run). Without waiting: a run in progress isn't green yet, the
- * previous green one does. In Actions (`GITHUB_RUN_ID`) — green by the start of the current run's first attempt: every
- * shard of the run gets one answer whenever it reaches the step, a re-run of failed shards too. None — code 0, stdout
- * empty, the reason in stderr: the shards are split by count.
- *
- *   bun spec-run.ts --tree <hash> [--timeout 1800] [--interval 15]
  *   bun spec-run.ts --artifact <name>
  *
- * Codes: 0 — found or publishing skipped, 1 — the run didn't finish by the ceiling, 2 — a call error (arguments, gh; gh
- * in the Claude Code sandbox — one line with the whole command to run outside it, #868).
+ * Codes: 0 — found or none, 2 — a call error (arguments, gh; gh in the Claude Code sandbox — one line with the whole
+ * command to run outside it, #868).
  * Runs under Bun, no dependencies but the github skill's command line; needs `gh` with a token (in Actions — `GH_TOKEN`,
  * `actions: read`).
  */
@@ -31,17 +20,16 @@ import { parseArgs } from "node:util";
 
 import { readyCommand, SandboxRefusal, sandboxLine, sandboxRefusal } from "../../github/scripts/command.ts";
 
-const USAGE = "spec-run --tree <hash> [--timeout 1800] [--interval 15]\nspec-run --artifact <name>";
+const USAGE = "spec-run --artifact <name>";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-The green run that checked the merge commit's tree: its id to stdout, for gh run download of docs-spec-<tree hash>; no
-such run — skip: code 0, stdout empty, the reason in stderr. Code 1 — the run didn't finish by the ceiling, 2 — a call
-error. --artifact — the newest green run with an unexpired artifact of that name, without waiting (for spec-shard); in
-Actions (GITHUB_RUN_ID) — green by the start of this run's first attempt: one answer for all of its shards.
+The newest green run of this repository with an unexpired artifact of that name, without waiting: its id to stdout, for
+gh run download (spec-shard takes the durations from its reports); none — code 0, stdout empty, the reason in stderr.
+In Actions (GITHUB_RUN_ID) — green by the start of this run's first attempt: one answer for all of its shards. Code 2 —
+a call error.
 
 Examples:
-  spec-run --tree "$(git rev-parse 'HEAD^{tree}')"
   spec-run --artifact spec-reports`;
 
 interface Artifact {
@@ -103,7 +91,7 @@ function runIds(artifact: string, before?: number): number[] {
 /** The outcome — a separate request for the run: the artifact is uploaded mid-run and doesn't prove a green outcome. */
 const runOf = (id: number): Run => api<Run>(`repos/{owner}/{repo}/actions/runs/${id}`);
 
-/** The moment the shards' source is fixed at (`--artifact`) and the run it belongs to. */
+/** The moment the shards' source is fixed at and the run it belongs to. */
 interface Anchor {
   run: string;
   at: number;
@@ -149,8 +137,8 @@ function stateOf(run: Run, at?: number): string {
 }
 
 /**
- * The newest green run with the artifact (`--artifact`): runs are asked newest first, up to the first green one. In
- * Actions — as of the start of the current run (`anchor`).
+ * The newest green run with the artifact: runs are asked newest first, up to the first green one. In Actions — as of the
+ * start of the current run (`anchor`).
  */
 function latest(artifact: string): number {
   const by = anchor();
@@ -175,63 +163,18 @@ function latest(artifact: string): number {
   return 0;
 }
 
-const seconds = (name: string, value: string): number => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n < 0) throw new Fail(`--${name}: a number of seconds is needed, not «${value}»\n${USAGE}`, 2);
-  return n;
-};
-
 export async function main(argv: string[]): Promise<number> {
   try {
     let opts;
     try {
-      opts = parseArgs({
-        args: argv,
-        options: {
-          tree: { type: "string" },
-          artifact: { type: "string" },
-          timeout: { type: "string", default: "1800" },
-          interval: { type: "string", default: "15" },
-          help: { type: "boolean", short: "h", default: false },
-        },
-      });
+      opts = parseArgs({ args: argv, options: { artifact: { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
     } catch (e) {
       throw new Fail(`${(e as Error).message}\n${USAGE}`, 2);
     }
     const v = opts.values;
     if (v.help) return console.log(HELP), 0;
-    if (v.tree && v.artifact) throw new Fail(`--tree and --artifact don't go together\n${USAGE}`, 2);
-    if (v.artifact) return latest(v.artifact);
-    if (!v.tree) throw new Fail(`--tree <hash> or --artifact <name> is required\n${USAGE}`, 2);
-    if (!/^[0-9a-f]{40,64}$/.test(v.tree)) throw new Fail(`--tree: a full tree hash is needed (git rev-parse 'HEAD^{tree}'), not «${v.tree}»\n${USAGE}`, 2);
-    const timeout = seconds("timeout", v.timeout);
-    const interval = seconds("interval", v.interval);
-    const artifact = `docs-spec-${v.tree}`;
-    const at = `main tree ${v.tree.slice(0, 12)}`;
-    const deadline = Date.now() + timeout * 1000;
-    let said = "";
-    for (;;) {
-      const all = runIds(artifact).map(runOf);
-      // the listing is newest first: of several green runs the latest is taken
-      const ok = all.find((r) => r.status === "completed" && r.conclusion === "success");
-      if (ok) {
-        console.error(`spec-run: ${at}: run ${ok.id} succeeded — ${ok.html_url}`);
-        process.stdout.write(`${ok.id}\n`);
-        return 0;
-      }
-      const going = all.filter((r) => r.status !== "completed");
-      if (!going.length) {
-        // not an error: a PR that fell behind was merged — no run checked such a main, the spec branch waits for the next merge
-        const why = all.length ? all.map((r) => `${r.id} ${r.conclusion} ${r.html_url}`).join(", ") : `no artifact ${artifact}`;
-        console.error(`spec-run: ${at} not fully checked — publishing skipped: ${why}`);
-        return 0;
-      }
-      if (Date.now() >= deadline) throw new Fail(`${at}: run ${going.map((r) => r.id).join(", ")} didn't finish in ${timeout} s`, 1);
-      const now = `${at}: run ${going.map((r) => `${r.id} ${r.status}`).join(", ")} — waiting`;
-      // only a change of state goes to the log, not a line on every poll
-      if (now !== said) console.error(`spec-run: ${(said = now)}`);
-      await new Promise((resolve) => setTimeout(resolve, Math.min(interval * 1000, Math.max(0, deadline - Date.now()))));
-    }
+    if (!v.artifact) throw new Fail(`--artifact <name> is required\n${USAGE}`, 2);
+    return latest(v.artifact);
   } catch (e) {
     // gh in the sandbox (#868): one line with this very call to run outside it, not gh's TLS error
     if (e instanceof SandboxRefusal) return console.error(sandboxLine(e, readyCommand(import.meta.path, argv))), 2;

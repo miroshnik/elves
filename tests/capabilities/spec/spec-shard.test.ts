@@ -354,9 +354,18 @@ describe("Длительности — из отчётов последнего 
     expect(r.stderr).toBe("spec-run: artifact spec-reports: run 42 succeeded — https://github.test/runs/42\n");
   });
 
-  it("--tree и --artifact вместе — ошибка вызова, код 2", () => {
-    const r = lastGreen({ artifacts: [] }, IN_ACTIONS, "--tree", "7b3e9a1c5d2f4068b1a2c3d4e5f60718293a4b5c");
-    expect([r.code, r.stdout, r.calls]).toEqual([2, "", []]);
+  /** Режим `--tree` искал прогон, проверивший дерево мерж-коммита, — для публикации при мерже PR; ушёл с ней (#960). */
+  it("`spec-run` умеет одно — `--artifact`: режима `--tree` нет", () => {
+    const tree = lastGreen({ artifacts: [] }, IN_ACTIONS, "--tree", "7b3e9a1c5d2f4068b1a2c3d4e5f60718293a4b5c");
+    expect([tree.code, tree.stdout, tree.calls]).toEqual([2, "", []]);
+    expect(tree.stderr).toStartWith("spec-run: Unknown option '--tree'");
+    expect(tree.stderr).toEndWith("\nspec-run --artifact <name>\n");
+    const bare = runScript("spec-run", [], dir);
+    expect([bare.code, bare.stdout, bare.stderr]).toEqual([2, "", "spec-run: --artifact <name> is required\nspec-run --artifact <name>\n"]);
+    const help = runScript("spec-run", ["--help"], dir);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toStartWith("spec-run --artifact <name>\n");
+    expect(help.stdout).not.toMatch(/--tree|publish/);
   });
 });
 
