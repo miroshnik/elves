@@ -5,17 +5,14 @@ The Elves canon: each rule names the mechanism that holds it or stands in
 
 ## This file and skills
 
-- **Elves is for Claude Code, Bun and GitHub.** Bun's tools replace
-  packages, except Next.js while on Node; Playwright for e2e runs under
-  Bun: `elves check` gives ❌ to a project off Bun, a replaced package and
-  Playwright under Node.
+- **Elves is for Claude Code, Bun and GitHub.** `elves check` gives ❌ to a
+  project off Bun, a package Bun's own tool replaces (Next.js, on Node, is
+  the exception) and Playwright under Node.
 - **The canon lives in Elves.** The rules, skills and references come from
-  miroshnik/elves by `elves install -g`; a change to them from another
-  project's session is a task in Elves without that project's names, not an
-  edit of an Elves clone.
-- **References load by themselves.** `elves install -g` links every
-  reference with `paths:` into `~/.claude/rules`: Claude Code loads it with
-  matching files.
+  miroshnik/elves by `elves install -g`; another project's session changes
+  them by a task in Elves without that project's names, not in a clone.
+- **References load by themselves.** `elves install -g` links those with
+  `paths:` into `~/.claude/rules`, and Claude Code loads each with its files.
 
 ## First step of a session
 
@@ -44,22 +41,21 @@ The Elves canon: each rule names the mechanism that holds it or stands in
 
 ## Task tracking
 
-- **Tasks live in GitHub Issues.** Not in local lists, TODO files or the
-  agent's task list: the `elves:github` skill creates and edits them, and the
-  PreToolUse hook denies `gh issue view` and `gh issue edit --body` with the
-  command to run instead.
+- **Tasks live in GitHub Issues.** Not in TODO files or the agent's own list:
+  the `elves:github` skill creates and edits them, and the PreToolUse hook
+  denies `gh issue view` and `gh issue edit --body` with the command to run
+  instead.
 - **`github task next` is the entry.** It prints the task's state and the
-  one next step as a ready command, and every task command ends with the
-  same `Next:` line; I run what it prints.
+  one next step as a ready command, as the `Next:` line of every task command
+  does; I run it.
 - **One session, one task.** `github task start` pins the task to the
   session and refuses another one with the question «queue #N?»: "yes" gives
   that task its own executor, "do it here" gets a one-sentence refusal and
   the question again. My own regression and a fix for a green PR are the
   same task.
-- **Open questions first.** `github task start` stops on open questions of
-  the task or its epic: I ask the user all of them in one message, each with
-  options and a recommendation, and meanwhile do only what doesn't depend on
-  them.
+- **Open questions first.** `github task start` stops on them, the epic's
+  too: I ask the user all of them in one message, each with options and a
+  recommendation, and meanwhile do only what doesn't depend on them.
 - **A big task is an epic with subtasks.** `github task new --epic` makes a
   subtask and `--blocked-by` a dependency — dependencies are GitHub links
   only, a blocker that isn't an issue is the `external blocker` label — and
@@ -80,9 +76,8 @@ The Elves canon: each rule names the mechanism that holds it or stands in
   branch a worktree tool named; into `main` only through a PR, on which
   `github project fix` sets the `elves` ruleset with required checks and
   the rebase-only merge.
-- **Before a commit — `elves precommit`.** One call runs `lint`,
-  `typecheck`, `test:spec` and the affected tests through the machine queue;
-  the full run is CI's.
+- **Before a commit — `elves precommit`.** One call runs the project's
+  checks and the affected tests; the full run is CI's.
 - **The tail — `github task finish <N>`.** From the push to the close: the
   PR, CI, `github pr premerge`, the merge command, the deploy, the epic
   refresh, the session's last line; I call it again while its `Next:` says
@@ -102,8 +97,8 @@ The Elves canon: each rule names the mechanism that holds it or stands in
 ## Subagents and worktrees
 
 - **Heavy runs wait in the machine queue.** `elves install` wraps the
-  project's `lint`, `typecheck`, `test` and `test:*` in `slot`; I run checks
-  by those scripts, a full run in the background.
+  project's checks in `slot`; I run them by the `package.json` scripts, a full
+  run in the background.
 - **A task's services run in its own stack.** Apps, databases and e2e run in
   the task's Compose stack by `task-env up` and `task-env e2e`, not on a host
   port; `elves check` holds the compose file to the isolation rules, `github
@@ -124,7 +119,8 @@ The Elves canon: each rule names the mechanism that holds it or stands in
   and where; a secret from chat is never stored, and I remind about its
   rotation.
 - **Others' work isn't mine.** I don't touch, cancel or re-run others'
-  branches, worktrees, stacks, CI runs or unmerged work.
+  branches, worktrees, stacks, CI runs or unmerged work, and write no
+  `git config`: all worktrees share it, another author goes by `git -c`.
 - **A failed test gets its root cause fixed,** even when it is unrelated to
   my change or a rerun is green: no "pre-existing flake", timeouts or
   retries. A flake suspicion is the same run on the base branch, and a race
