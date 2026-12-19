@@ -1,17 +1,13 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
+import {
+  markdownLines,
+  proseLines,
+} from "../../../skills/github/scripts/markdown.ts";
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
 import {
   clis,
@@ -22,12 +18,12 @@ import {
   mapLimit,
 } from "../../lib/cli.ts";
 import type { Cli, Run } from "../../lib/cli.ts";
+import { flowDocs } from "../../lib/documents.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 /** Процессов разом: справка стартует за 0,1 с, ~90 запусков — пара секунд. */
 const PARALLEL = 8;
 
@@ -43,31 +39,16 @@ interface Help {
   short: Run;
 }
 
-/** Документы флоу — то, что ставит install (AGENTS.md, claude/, docs/*.md, *.md скиллов), и README. */
-function flowDocs(): { file: string; text: string }[] {
-  const docs = readdirSync(path.join(ROOT, "docs"))
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => `docs/${f}`);
-  const skills = readdirSync(path.join(ROOT, "skills")).flatMap((s) => {
-    const dir = path.join(ROOT, "skills", s);
-    return existsSync(path.join(dir, "SKILL.md"))
-      ? readdirSync(dir)
-          .filter((f) => f.endsWith(".md"))
-          .map((f) => `skills/${s}/${f}`)
-      : [];
-  });
-  return ["AGENTS.md", "claude/CLAUDE.md", "README.md", ...docs, ...skills].map(
-    (file) => ({ file, text: read(file) }),
-  );
-}
-
 /** Код документа: строки блоков ``` и `…` — там вызовы; проза («скилл github») — не вызов. `…` переносится строкой. */
 function codeOf(md: string): string[] {
-  const fence = /^\s*```[^\n]*\n([\s\S]*?)^\s*```/gm;
-  const blocks = [...md.matchAll(fence)].flatMap((m) => m[1]!.split("\n"));
-  const spans = [...md.replace(fence, "").matchAll(/`([^`]+)`/g)].map((m) =>
-    m[1]!.replace(/\s+/g, " "),
-  );
+  const blocks = markdownLines(md)
+    .filter((l) => l.kind === "code")
+    .map((l) => l.text);
+  const spans = [
+    ...proseLines(md)
+      .join("\n")
+      .matchAll(/`([^`]+)`/g),
+  ].map((m) => m[1]!.replace(/\s+/g, " "));
   return [...blocks, ...spans];
 }
 
