@@ -20,7 +20,7 @@ and check UI in the agent's browser. The rules hold for any stack, the
 examples are Playwright. Three things depend on the framework: which env files
 each command reads, what is baked into the build, and how to serve a
 production build locally — they are in "Framework: three questions". Checked
-against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
+against the Playwright and Next.js documentation.
 
 ## Run and result
 
@@ -167,10 +167,11 @@ against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
 
 - **Each command reads its own env files, and the production server
   sometimes none.** The dev server, the build and the production server of
-  one app take their environment from different places (table below). An env
-  pulled from the host (`vercel env pull`, `netlify env:import` and the like)
-  may carry production secrets and production addresses: a local production
-  build will take it and go to the production database.
+  one app take their environment from different places (section
+  "Framework: three questions"). An env pulled from the host (`vercel env
+  pull`, `netlify env:import` and the like) may carry production secrets and
+  production addresses: a local production build will take it and go to the
+  production database.
 - **Exports win over files.** `.env*` doesn't override a variable already set
   in the environment (Next.js, Vite and everything built on it, dotenv
   without `override`), and a production server that reads no files sees only
@@ -182,9 +183,9 @@ against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
   bun run build && bun run test:e2e
   ```
 - **What is baked into the build can't be changed by an export.** Public
-  variables (and in some frameworks private ones — see the table) are
-  substituted into the code at build time: the build for e2e uses the same
-  local environment as the run; changed an address or a port — rebuild.
+  variables (in some frameworks private ones too) are substituted into the
+  code at build time: the build for e2e uses the same local
+  environment as the run; changed an address or a port — rebuild.
 - **Where the env points — check with a command, don't rely on memory:**
 
   ```bash
@@ -209,14 +210,13 @@ against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
   what `elves check` holds — `docs/bun.md`.
 - **Against a production build, not the dev server.** In the task's e2e
   stack the app is a service of the compose file, and for e2e it serves the
-  production build (table below) — a profile or a build target by a variable
+  production build — a profile or a build target by a variable
   set on the `task-env e2e` command: the script passes its environment to
   Compose. Without the stack (CI) — `webServer.command` is the build and the
   production server, not `dev`. The dev server changes code under a run:
-  Next.js compiles a route on its first request, Vite (and SvelteKit, Nuxt,
-  React Router built on it) re-bundles dependencies and reloads the page when
-  it meets a new dependency mid-run — timeouts and warnings that production
-  doesn't have.
+  Next.js compiles a route on its first request, Vite re-bundles dependencies
+  and reloads the page when it meets a new one mid-run — timeouts and warnings
+  that production doesn't have.
 - **External services — stubs or emulators** via environment flags of the
   e2e server (the service's `environment` in the stack, otherwise
   `webServer.env`): email, payments, storage, LLM. A side effect ("email
@@ -255,7 +255,7 @@ against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
   A wait registered after the click misses a fast response; without a URL
   filter it catches someone else's request (analytics, prefetch).
 - **The first action after an SSR navigation may be lost** before hydration
-  (Next.js, Nuxt, SvelteKit, React Router, Astro islands): the button is
+  (Next.js and any other SSR framework): the button is
   already in the HTML, the handler isn't there yet. Put the action together
   with the check of its result into a retried block, not a pause:
 
@@ -329,9 +329,8 @@ look, the path through screens.
   the outside world — a third-party API's HTTP, email, the clock — and the
   way it really responds (codes, delays, error format per its docs).
 - **An entry point — through the same input as in production.** A form
-  handler gets a `Request` or `FormData` (a Next.js server action, a React
-  Router `action`, a SvelteKit form action), a route gets an HTTP request,
-  not a ready-made object passed straight into the validation schema:
+  handler gets a `Request` or `FormData` (a Next.js server action), a route
+  gets an HTTP request, not a ready-made object passed straight into the validation schema:
   otherwise the test doesn't see form parsing, type coercion and missing
   fields.
 
@@ -345,16 +344,13 @@ and write the answer into the project's `docs/` (an environment recipe):
 2. What is baked into the build and doesn't change without a rebuild.
 3. How to serve a production build locally and where its directory is.
 
-| Framework | Who reads `.env*` | Baked in at build | Production build locally | Directory |
-|---|---|---|---|---|
-| Next.js | `dev` — `.env.development*`, `build` and `start` — `.env.production*`, `.env.local` and `.env` — both; under `NODE_ENV=test` `.env.local` isn't read | `NEXT_PUBLIC_*` | `next build && next start` | `.next` |
-| Vite (SPA) | `dev` — `.env.development*`, `build` — `.env.production*` (`--mode` changes it), `.env[.local]` — both; production is static files, no environment | `VITE_*` (`import.meta.env`) | `vite build && vite preview` — for checking only, not a production server | `dist` |
-| SvelteKit (adapter-node) | `dev` and build — as in Vite; `node build` doesn't read `.env` — `node --env-file=<file> build` | all of `$env/static/*`, private too; `$env/dynamic/*` — at runtime | `vite build && node --env-file=.env.e2e build` | `.svelte-kit`, `build` |
-| Nuxt | `dev`, `build`, `generate`, `preview` — `.env` (another file — `--dotenv`); `node .output/server/index.mjs` — reads none | `runtimeConfig` set via `process.env.<another name>`; at runtime only `NUXT_*` overrides it | `nuxt build && nuxt preview` (reads `.env`) | `.nuxt`, `.output` |
+Next.js:
 
-A framework not in the table (React Router, Astro, a backend without a
-frontend) — the same three questions to its documentation; the answer goes
-into the project's `docs/`, not into memory.
+1. `dev` — `.env.development*`, `build` and `start` — `.env.production*`,
+   `.env.local` and `.env` — both; under `NODE_ENV=test` `.env.local` isn't
+   read; an exported variable wins.
+2. `NEXT_PUBLIC_*`.
+3. `next build && next start`, the directory — `.next`.
 
 ## Test knowledge in the project
 
