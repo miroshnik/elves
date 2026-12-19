@@ -231,20 +231,9 @@
       "none": "— none.",
       "rules": "Rules"
     },
-    "c4": {
+    "model": {
       "title": "Architecture",
-      "intro": "Generated from the model `tests/architecture/model.ts` (the `spec` skill, `spec-doc`): C4 diagrams and a table of modules. Edit the model; the architecture rules check it against the code.",
-      "system": "System",
-      "context": "System and external systems",
-      "containers": "Containers",
-      "components": "Modules",
-      "perimeter": "perimeter",
-      "viaModule": "via module {modules}",
-      "viaModules": "via modules {modules}",
-      "uses": "uses",
-      "dependsOn": "depends on",
-      "calls": "calls",
-      "library": "library",
+      "intro": "Generated from the model `tests/architecture/model.ts` (the `spec` skill, `spec-doc`): a table of modules. Edit the model; the architecture rules check it against the code.",
       "table": "| Module | Purpose | Directory | API | Depends on | Packages |",
       "summary": "model: {parts}",
       "moduleCount": {

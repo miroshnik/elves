@@ -36,7 +36,7 @@ no decision claims is dead and is deleted.
     alternatives. A section's prose is a file of its own, not a heading in
     `<topic>.md`: parallel tasks don't conflict in one file (like exceptions —
     a file per element), and `git mv` keeps its history. A
-    `<!-- spec: … -->` marker puts a generated diagram (C4, sequence) into the
+    `<!-- spec: sequence-<id> -->` marker puts a scenario's diagram into the
     story. Test files have no JSDoc headers;
   - `<section>.test.ts` — the section's statements: its part of the page
     follows the order of the `describe`s; `<section>.e2e.ts` comes right
@@ -67,9 +67,9 @@ no decision claims is dead and is deleted.
   ```
   tests/
     capabilities/<topic>/  what the system does: behavior — unit, integration, e2e
-    architecture/          what it's made of: model.ts — C1 external systems (adapters,
-                           hosts, environment keys, headers), C2 containers (links,
-                           deploy configs), C3 modules and libraries (directory,
+    architecture/          what it's made of: model.ts — external systems (adapters,
+                           hosts, environment keys, headers), containers (links,
+                           deploy configs), modules and libraries (directory,
                            purpose, API, what it depends on, packages); <topic>/ —
                            checks over the model
     standards/<topic>/     which rules all code obeys: form conventions,
@@ -252,8 +252,8 @@ no decision claims is dead and is deleted.
 - **Documentation is generated,** not written by hand: `spec-doc` builds a
   page per topic (the subject — `<topic>.md`; a part per section: why —
   `<section>.md`, what holds — `describe`, what checks it — the tests,
-  collapsed under it; for a standard — the examples' code and the exceptions), the architecture page from the model (C4 diagrams
-  and the module table) and sequence diagrams from scenario traces.
+  collapsed under it; for a standard — the examples' code and the exceptions), the architecture page from the model
+  (the module table and the rules) and sequence diagrams from scenario traces.
   `docs/spec` isn't committed: the spec is read in the `tests/` tree, the
   pages are built from a run's reports; review goes by `spec-diff`. Product documents
   (vision, business decisions, research) aren't spec and live separately.

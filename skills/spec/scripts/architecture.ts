@@ -40,7 +40,7 @@ export interface Module {
   library?: boolean;
 }
 
-/** External system (C1): who it is, which modules talk to it and how — hosts, packages, environment keys, headers. */
+/** External system: who it is, which modules talk to it and how — hosts, packages, environment keys, headers. */
 export interface External {
   purpose: string;
   /**
@@ -55,7 +55,7 @@ export interface External {
   headers?: string[];
 }
 
-/** Container (C2): a deployable unit — an app, a function, a cron, a worker, a database, a storage. */
+/** Container: a deployable unit — an app, a function, a cron, a worker, a database, a storage. */
 export interface Container {
   purpose: string;
   /** Code modules deployed in this container. */
@@ -69,7 +69,7 @@ export interface Container {
 }
 
 export interface Model {
-  /** The system's name on the C1 and C2 diagrams of the docs (default — "System"). */
+  /** The system's name — for the model's reader, no check or page uses it. */
   name?: string;
   /** Code directories from the root (default `src`): each directory with code in them belongs to a module. */
   roots?: string[];
@@ -79,9 +79,9 @@ export interface Model {
    */
   aliases?: Record<string, string | string[]>;
   modules: Record<string, Module>;
-  /** External systems (C1): a payment provider, mail, a geocoder… */
+  /** External systems: a payment provider, mail, a geocoder… */
   externals?: Record<string, External>;
-  /** Containers (C2): deployable units and the relations between them. */
+  /** Containers: deployable units and the relations between them. */
   containers?: Record<string, Container>;
 }
 
@@ -487,8 +487,8 @@ export function architecture(
     violator: { name: N.spec.architecture.allowedViolator, item: { mod: "__no_module__", pkg: "__unused__" } },
   });
 
-  if (model.externals) c1(add, N, model, src);
-  if (model.containers) c2(add, N, opts.root, model, src);
+  if (model.externals) externalChecks(add, N, model, src);
+  if (model.containers) containerChecks(add, N, opts.root, model, src);
   const exceptions = route(opts.exceptions ?? [], specs);
   const outside = route(opts.outside ?? [], specs);
   for (const [i, spec] of specs.entries()) invariant(it, { ...spec, exceptions: exceptions[i], outside: outside[i] });
@@ -546,7 +546,7 @@ function route<X extends { item: string; rule?: string }>(xs: readonly X[], spec
  * Each module's containers: from the containers' `modules`, for a library — also the containers of the modules that
  * depend on it (transitively: a library's library is built into the same ones). The lists are sorted.
  */
-export function moduleContainers(model: Model): Map<string, string[]> {
+function moduleContainers(model: Model): Map<string, string[]> {
   const cont = model.containers ?? {};
   const out = new Map(Object.keys(model.modules).map((m) => [m, new Set(Object.keys(cont).filter((c) => (cont[c]!.modules ?? []).includes(m)))]));
   for (let changed = true; changed; ) {
@@ -567,11 +567,11 @@ export function moduleContainers(model: Model): Map<string, string[]> {
 }
 
 /**
- * C2: a module is in exactly one container, a library — in at least one; module dependencies stay inside a container:
+ * Containers: a module is in exactly one, a library — in at least one; module dependencies stay inside a container:
  * the target is in every container of the source (across containers — only `uses`); the deployable units of the configs
  * and of the model match both ways; a storage client is only in a container with a `uses` relation to that storage.
  */
-function c2(add: Add, N: Names, root: string, model: Model, src: Source[]): void {
+function containerChecks(add: Add, N: Names, root: string, model: Model, src: Source[]): void {
   const cont = model.containers!;
   const of = moduleContainers(model);
   const containerOf = (m: string) => of.get(m) ?? [];
@@ -663,18 +663,17 @@ function c2(add: Add, N: Names, root: string, model: Model, src: Source[]): void
 }
 
 /** The external system's adapter modules: none — a perimeter. */
-export const adaptersOf = (e: External): string[] => (e.adapter === undefined ? [] : Array.isArray(e.adapter) ? e.adapter : [e.adapter]);
+const adaptersOf = (e: External): string[] => (e.adapter === undefined ? [] : Array.isArray(e.adapter) ? e.adapter : [e.adapter]);
 
 /** "adapter a" / "adapters a, b" — the form by the number of adapters. */
 const adapterWord = (a: string[], one: string, many: string): string => `${a.length === 1 ? one : many} ${a.join(", ")}`;
 
 /**
- * C1: an external system's host is only in its adapters (a host outside the model — red), an external system's package
- * is only with the adapters (a model without contradictions), only adapters read an external system's environment key
- * and header; a perimeter (no adapter) has none of these in the code. Registries come from the model and the code; a
+ * External systems: a system's host is only in its adapters (a host outside the model — red), its package is only with
+ * the adapters (a model without contradictions), only adapters read its environment key and header; a perimeter (no adapter) has none of these in the code. Registries come from the model and the code; a
  * registry the model doesn't declare (the external systems have no packages) isn't registered.
  */
-function c1(add: Add, N: Names, model: Model, src: Source[]): void {
+function externalChecks(add: Add, N: Names, model: Model, src: Source[]): void {
   const ext = model.externals!;
   const inAdapters = (s: Source, a: string[]) => owners(model, s.dir).some((m) => a.includes(m));
   const files = (xs: Source[]) => xs.map((s) => s.file).join(", ");
