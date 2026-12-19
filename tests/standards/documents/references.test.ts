@@ -23,7 +23,6 @@ describe("Справка docs/ для агента — правило Claude Cod
     },
     violator: { name: "справка без paths:", item: "judgment.md" },
     outside: [
-      { item: "docs/installation.md", reason: "установка для человека: на неё ведёт README, агент ставит флоу командой" },
       { item: "docs/prompt-cache.md", reason: "шаг владельца: команду печатает check -g, документ объясняет человеку цену выбора" },
     ],
     includes: ["docs/testing.md", "docs/ci-concurrency.md", "docs/parallel-checkouts.md", "docs/bun.md"],
