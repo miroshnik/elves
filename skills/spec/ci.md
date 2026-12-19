@@ -17,21 +17,18 @@ listing repeats `test`'s exclusions), and locally the same scripts run what
 CI runs. The scripts are wrapped in `slot` (the `slot` skill; no queue in
 CI). `bun test` writes a JUnit report per job, Playwright — blob reports; the
 `spec` job merges Playwright's with its own tool, takes the JUnit reports as
-they are and builds `docs/spec` with `--strict` — the check of the tree and
-the names; publishing `docs/spec` to the `spec` branch is the project's
-choice, not part of this fragment (section
-"Publishing the documentation — optional"). The skill's scripts are the project's package
+they are, builds `docs/spec` with `--strict` — the check of the tree and the
+names — and uploads it as the run's artifact `docs-spec`: the flow builds
+the pages, what happens to them next — a site, a branch, nothing — is the
+project's own step. The skill's scripts are the project's package
 (`@miroshnik/elves` in `devDependencies`). A job with the project's
 dependencies calls them `bun --no-env-file node_modules/.bin/elves <script>`
 — a step doesn't see `node_modules/.bin`; `spec-diff` doesn't install the
 project's dependencies — it takes the package alone at the project's version,
-`bunx @miroshnik/elves@<version>`. `spec-diff` is its own light job after
-`spec`: git history, Bun and the merged reports (harness tests are visible only in the
-report; their base is the `tests.json` of the `spec` branch, if the project
-publishes it — without the branch a line under «Base» says they weren't
-compared, the lists go by the sources). The
-`.spec-claims.xml` claims report goes there too: its tests are in `tests.json`,
-and without the report they show up as "deleted" in every PR.
+`bunx @miroshnik/elves@<version>`. `spec-diff` is its own light job next to
+the tests: git history and Bun — the names come from the sources of the two
+revisions, a test only a run names (a harness registry item) isn't in the
+lists.
 
 ```yaml
 on:
@@ -144,8 +141,10 @@ jobs:
       - run: bunx playwright merge-reports --reporter=json playwright-blob
         env: { PLAYWRIGHT_JSON_OUTPUT_NAME: .spec-playwright.json }
       - run: bun run spec:doc
+      - uses: actions/upload-artifact@v7 # the built pages: what to do with them is the project's step
+        with: { name: docs-spec, path: docs/spec/, retention-days: 1 }
       - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7 # the next run's shard durations
         with:
           name: spec-reports
           path: |
@@ -156,19 +155,15 @@ jobs:
 
   spec-diff:
     if: github.event_name == 'pull_request'
-    needs: spec
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 0 } # merge-base with the base branch, and the spec branch if the project publishes it
+        with: { fetch-depth: 0 } # merge-base with the base branch
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/download-artifact@v8
-        with: { name: spec-reports }
       - run: | # the project's version of the package, without its dependencies
           elves="bunx @miroshnik/elves@$(jq -r '.devDependencies["@miroshnik/elves"]' package.json)"
-          shopt -s nullglob; reports=(); for r in .spec-*.json .spec-*.xml; do reports+=(--report "$r"); done
-          $elves spec-diff --base "origin/${{ github.base_ref }}" "${reports[@]}" --full >> "$GITHUB_STEP_SUMMARY"
+          $elves spec-diff --base "origin/${{ github.base_ref }}" --full >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Every job has `timeout-minutes`, and a step that installs packages from the
@@ -295,154 +290,11 @@ jobs:
 - **`concurrency` — as any PR's**: the release PR is in its group by its
   number (`docs/ci-concurrency.md`).
 - **The task PR's spec diff is the agent's**: its body is `spec-diff` output
-  against the batch branch, the names by the sources; the release PR's
-  `spec-diff` with the reports names the whole batch — with the `spec` branch
-  as the base, the items only a run names among them.
+  against the batch branch; the release PR's `spec-diff` names the whole
+  batch.
 - **`elves check` holds a batch project to it** (`"batch": true` in
   `.agents/elves.json`, an Elves clone too): a `❌` line and exit code 1 for
   a workflow of `.github/workflows/*.y(a)ml` that runs on a PR into a batch
   branch — `on.pull_request` without a branch filter or with one that lets
   `batch/…` in; a paths filter or `types` without `synchronize` — `❌` too,
   it may run.
-
-## Publishing the documentation — optional
-
-The agents read the spec from the `tests/` tree — the prose of `<topic>.md`
-and `<section>.md` next to the tests, the names in `spec-diff`; the generated
-pages in a branch were read once in half a month (#838). A project that wants
-them readable on GitHub without a run publishes `docs/spec` to the `spec`
-branch: `spec-publish` puts it at the branch root, `Source: <SHA>` in the
-commit. With the branch, `spec-diff` also compares harness tests — their base
-is the branch's `tests.json`. Two additions to the main fragment: in the
-`spec` job, after `spec:doc`, `docs/spec` as an artifact on `main`
-
-```yaml
-      - if: github.event_name == 'push'
-        uses: actions/upload-artifact@v7
-        with: { name: docs-spec, path: docs/spec/, retention-days: 1 }
-```
-
-and the `spec-publish` job — the only one with a write token; it doesn't
-install the project's dependencies, it takes the package alone at the
-project's version:
-
-```yaml
-jobs:
-  spec-publish:
-    if: github.event_name == 'push'
-    needs: spec
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: { contents: write } # push to the spec branch — only here
-    concurrency: { group: spec-publish, queue: max } # a pending publication isn't displaced by the next one
-    steps:
-      - uses: actions/checkout@v7
-        with: { fetch-depth: 0 } # main runs are parallel: history for the "already newer" check
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/download-artifact@v8
-        with: { name: docs-spec, path: docs/spec }
-      - run: bunx @miroshnik/elves@"$(jq -r '.devDependencies["@miroshnik/elves"]' package.json)" spec-publish # the project's version, without its dependencies
-```
-
-- The job is named `spec-publish` (in a reusable workflow — `<job> /
-  spec-publish`): by this name `github pr premerge` doesn't count its red as
-  a red `main`, and `ci-wait` doesn't wait for it — publishing the
-  documentation isn't a check (#443).
-- Only `spec-publish` has a queue: `main` runs are parallel, publications
-  don't go in merge order, and the "already newer" check (`spec-publish`
-  prints `already newer`) keeps an old one from landing over a new one —
-  hence the checkout with history.
-- A project that stops publishing removes the job and the artifact step; the
-  `spec` branch stays as it was, and `spec-diff` would compare harness tests
-  against its old `tests.json` — `spec-diff` without `--report`, or delete
-  the branch.
-
-### No CI on `main` — publishing on PR merge
-
-A project whose whole CI runs on PRs, with no tests run on `main`, publishes
-from the PR's own run: the `spec` job hands `docs/spec` as an artifact on PRs
-too, and a light workflow on merge downloads it and calls `spec-publish`. With
-CI on `main` — the jobs above: it builds what actually ended up in `main`.
-Without it — this one; there is no need to bring back CI on `main` for the
-documentation.
-
-In the main fragment: `on` is only `pull_request`, there is no `spec-publish`
-job, and in the `spec` job the artifact is uploaded on every run, named after
-the tree the run checked, and lives longer than the PR waits for its merge:
-
-```yaml
-      - id: tree # the tree the run checked: the PR's merge-ref
-        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
-        with: { name: 'docs-spec-${{ steps.tree.outputs.tree }}', path: docs/spec/, retention-days: 30 }
-```
-
-Publishing is its own workflow, `.github/workflows/spec-publish.yml`:
-
-```yaml
-on:
-  pull_request:
-    types: [closed]
-    branches: [main]
-
-jobs:
-  spec-publish:
-    if: github.event.pull_request.merged == true # a PR closed without a merge doesn't publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 40 # spec-run waits up to 30 min for the PR run in progress
-    permissions: { contents: write, actions: read } # push to the spec branch, the PR run's artifact
-    concurrency: { group: spec-publish, queue: max } # a pending publication isn't displaced by the next one
-    env:
-      GH_TOKEN: ${{ github.token }}
-      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-    steps:
-      - uses: actions/checkout@v7
-        with: { ref: '${{ github.event.pull_request.merge_commit_sha }}', fetch-depth: 0 } # history for the "already newer" check
-      - uses: oven-sh/setup-bun@v2
-      - name: docs/spec from the run that checked the merge tree
-        run: |
-          elves="bunx @miroshnik/elves@$(jq -r '.devDependencies["@miroshnik/elves"]' package.json)" # without the project's dependencies
-          tree=$(git rev-parse 'HEAD^{tree}')
-          run=$($elves spec-run --tree "$tree")
-          [ -n "$run" ] || exit 0 # skip: the reason is in spec-run's line above
-          gh run download "$run" --name "docs-spec-$tree" --dir docs/spec
-          $elves spec-publish --source "$MERGE_SHA"
-```
-
-- Only a tree checked in full is published: the artifact is named after the
-  merge-ref tree the PR run tested, and publishing looks it up by the merge
-  commit's tree. Nothing was merged into `main` between the run's start and
-  the merge — the trees are equal with merge, squash and rebase. A PR that
-  fell behind is merged — there is no such artifact: `spec-run` writes
-  `main tree … not fully checked — publishing skipped`, the job is green, the `spec` branch
-  lags until the next merge with a matching tree but doesn't roll back. This
-  doesn't require the PR's branch to be up to date.
-- An artifact doesn't yet mean a green run: `spec-run` takes only a run of
-  this repository (not a fork) with the `success` conclusion; it waits for one
-  in progress (cap `--timeout`, 30 min); not finished by the cap — the job
-  fails with the reason.
-- `--source` is the merge SHA, not the PR head: after squash and rebase the
-  head doesn't land in `main`'s history, and `spec-diff` takes the base for
-  harness tests from the publication whose `Source:` is an ancestor of
-  merge-base.
-- `spec-publish` doesn't publish over a newer one: the published `Source:` is
-  a descendant of the new source → "already newer", exit code 0; that's why
-  the checkout has history.
-- After a skip, the publication is older than the merge-base of the following
-  PRs — `spec-diff` says so in a line under "Base".
-
-### The host builds every branch
-
-Vercel (and any host with git integration for all branches) also builds the
-`spec` branch — by the config from its tree, which has neither code nor a
-`package.json`: on every publication, a failed build and an email about it. A
-config without deploys goes into `docs/spec` before `spec-publish` (in both
-variants above):
-
-```yaml
-      - name: spec branch — no Vercel deploy
-        run: |
-          echo '{ "git": { "deploymentEnabled": false } }' > docs/spec/vercel.json
-```
-
-The main branch's `vercel.json` doesn't apply to `spec`: it has its own tree.

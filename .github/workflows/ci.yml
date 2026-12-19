@@ -1,5 +1,5 @@
 # CI Elves: тесты скиллов (bun test), типы, документация спеки собирается (--strict), дифф спеки в summary PR; docs/spec
-# Elves не публикует (#838: спеку читают из дерева tests/). Ветки и PR — параллельно, устаревший прогон PR отменяется;
+# никуда не выкладывается (#960: спеку читают из дерева tests/). Ветки и PR — параллельно, устаревший прогон PR отменяется;
 # прогон main не отменяется и не вытесняется (docs/ci-concurrency.md): группа у него своя, общего ресурса у тестов нет.
 # Elves — проект с пачками ("batch": true в .agents/elves.json, эпик #645): PR в ветку пачки
 # batch/… CI не запускает — его ворота — проверки перед коммитом у исполнителя и github pr premerge (docs/testing.md);
@@ -67,8 +67,6 @@ jobs:
         with:
           path: .test-timings.json
           key: test-timings-${{ github.run_id }}
-      # без --report: ветка spec на origin осталась от прежних публикаций, и база тестов харнесса по ней устарела бы —
-      # дифф по исходникам (skills/spec/ci.md, «Publishing the documentation — optional»)
       - name: Дифф спеки в summary
         if: github.event_name == 'pull_request'
         run: bun run spec:diff --base "origin/${{ github.base_ref }}" --full >> "$GITHUB_STEP_SUMMARY"

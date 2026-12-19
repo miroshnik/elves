@@ -241,7 +241,7 @@ describe("Код, до которого не доходит ни одна точ
   it("knip проекта со скриптом и шагом workflow на команде пакета — «нет вызовов неустановленных бинарников» зелёный", async () => {
     writeTree(dir, {
       "package.json": JSON.stringify({ name: "app", private: true, scripts: { test: `${PACKAGE_BUNX} slot 'bun test'` } }),
-      ".github/workflows/spec.yml": ["on: push", "jobs:", "  spec:", "    runs-on: ubuntu-latest", "    steps:", `      - run: ${PACKAGE_BUNX} spec-publish`, ""].join("\n"),
+      ".github/workflows/spec.yml": ["on: push", "jobs:", "  spec:", "    runs-on: ubuntu-latest", "    steps:", `      - run: ${PACKAGE_BUNX} spec-doc`, ""].join("\n"),
     });
     mkdirSync(path.join(dir, "node_modules/.bin"), { recursive: true });
     symlinkSync(KNIP, path.join(dir, "node_modules/.bin/knip"));

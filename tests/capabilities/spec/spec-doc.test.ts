@@ -3,8 +3,10 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
+import { elves, sandbox } from "../../lib/elves.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { runScript, SCRIPTS, setLanguage, tmpDir, junitReport, writeTree } from "../../lib/spec.ts";
+import { documentsOf, readFragmentFile } from "../../lib/yaml-fragments.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -780,22 +782,6 @@ describe("docs/spec обновляется сам и не трогает рук�
     expect(read("docs/spec/standards/audit.md")).toContain("# audit\n\n<details><summary>✅ 1 тест</summary>\n\n- ✅ каждая мутация пишет аудит");
   });
 
-  it("рядом с README — tests.json: все тесты дерева для spec-diff", () => {
-    doc(
-      "r.xml",
-      junitReport(dir, {
-        "tests/standards/audit/audit.test.ts": [[[], "b пишет аудит"], [[], "a пишет аудит"]],
-        "tests/capabilities/billing/billing.test.ts": [[["Счета"], "выставляется"]],
-        "tests/lib/f.test.ts": [[[], "фабрика"]],
-      }),
-    );
-    expect(JSON.parse(read("docs/spec/tests.json"))).toEqual([
-      { path: "tests/capabilities/billing/billing.test.ts", describes: ["Счета"], name: "выставляется" },
-      { path: "tests/standards/audit/audit.test.ts", describes: [], name: "a пишет аудит" },
-      { path: "tests/standards/audit/audit.test.ts", describes: [], name: "b пишет аудит" },
-    ]);
-  });
-
   it("удаляет свой устаревший файл и не трогает чужой", () => {
     writeTree(dir, {
       "docs/spec/capabilities/old.md": "<!-- spec-doc: сгенерировано из названий тестов, руками не править -->\n# old\n",
@@ -887,5 +873,67 @@ describe("Документация — на языке проекта", () => {
     expect(existsSync(path.join(dir, "docs/spec/capabilities/old.md"))).toBe(false);
     expect(existsSync(path.join(dir, "docs/spec/capabilities/manual.md"))).toBe(true);
     expect(read("docs/spec/capabilities/billing.md")).toStartWith("<!-- spec-doc: generated from test names, don't edit by hand -->\n# billing\n");
+  });
+});
+
+/**
+ * Страницы флоу собирает, но никуда не выкладывает (#960): ветку `spec` читали раз в полмесяца, а держали её скрипт
+ * с повторами пуша, job с токеном записи и второй вариант CI для проекта без прогона `main`. `docs/spec` — артефакт
+ * прогона; сайт, ветка или ничего — шаг проекта после него.
+ */
+describe("Страницы собираются и отдаются артефактом прогона — публикации во флоу нет", () => {
+  it("Скрипта `spec-publish` нет — ни в `skills/spec/scripts`, ни в командах `elves`; `spec-doc` собирает `docs/spec` как раньше", () => {
+    expect(existsSync(path.join(SCRIPTS, "spec-publish.ts"))).toBe(false);
+    const sb = sandbox();
+    try {
+      const gone = elves(sb, ["spec-publish", "--check"]);
+      expect([gone.code, gone.stdout]).toEqual([2, ""]);
+      expect(gone.stderr).toStartWith("unknown command: spec-publish\n");
+      expect(gone.stderr.split("\n").slice(1).join("\n")).not.toContain("spec-publish");
+      // сборка — та же команда пакета, что зовут `spec:doc` проекта и job `spec`
+      writeFileSync(path.join(dir, "r.xml"), billing());
+      const built = elves(sb, ["spec-doc", "r.xml", "--root", dir, "--strict"], { cwd: dir });
+      expect(built.code).toBe(1); // у темы нет описания — проверка дерева работает
+      expect(built.stderr).toContain("billing");
+    } finally {
+      sb.cleanup();
+    }
+    expect(read("docs/spec/README.md")).toStartWith("<!-- spec-doc:");
+    expect(read("docs/spec/capabilities/billing.md")).toContain("# billing\n\n## Счета\n\n<details><summary>✅ 2 теста</summary>\n\n- ✅ выставляется за месяц\n- ✅ черновик удаляется\n");
+  });
+
+  it("`ci.md` не описывает публикацию: основной фрагмент — проверки PR и `docs/spec` артефактом прогона; что с ним делать дальше, решает проект", () => {
+    const FILE = "skills/spec/ci.md";
+    const text = readFragmentFile(FILE);
+    type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
+    type Job = { permissions?: Record<string, string>; steps?: Step[] } | null;
+    type Workflow = { permissions?: Record<string, string>; jobs?: Record<string, Job> };
+    const workflows = documentsOf(FILE, text)
+      .map((d) => Bun.YAML.parse(d.text) as Workflow | null)
+      .filter((w): w is Workflow => !!w && typeof w === "object" && !Array.isArray(w) && "jobs" in w);
+    // основной фрагмент — первый workflow справочника: проверки и сборка страниц; job публикации нет ни в одном
+    const main = workflows[0]!;
+    expect(Object.keys(main.jobs!)).toEqual(["test-spec", "unit", "e2e", "spec", "spec-diff"]);
+    expect(workflows.flatMap((w) => Object.keys(w.jobs!))).not.toContain("spec-publish");
+    const steps = main.jobs!.spec!.steps!;
+    const build = steps.findIndex((s) => s.run === "bun run spec:doc");
+    expect(steps[build + 1]).toEqual({ uses: "actions/upload-artifact@v7", with: { name: "docs-spec", path: "docs/spec/", "retention-days": 1 } });
+    // писать в репозиторий не может ни одна job ни одного фрагмента: токен записи был только у публикации
+    const granted = workflows.flatMap((w) => [w.permissions, ...Object.values(w.jobs!).map((j) => j?.permissions)]).flatMap((p) => Object.values(p ?? {}));
+    expect([...new Set(granted)]).toEqual(["read"]);
+    const everyYaml = documentsOf(FILE, text).map((d) => d.text).join("\n");
+    expect(everyYaml).not.toMatch(/contents:\s*write|git push|spec-publish|spec-run --tree/);
+    // справочник называет следующий шаг делом проекта и не называет ни ветки, ни скрипта публикации
+    expect(text).toContain("what happens to them next — a site, a branch, nothing — is the\nproject's own step");
+    expect(text).not.toMatch(/spec-publish|`spec` branch|origin\/spec|Publishing the documentation/);
+  });
+
+  it("`SKILL.md`, `reference.md` и `canon.md` скилла `spec` называют источником спеки дерево `tests/` и собранный `docs/spec`, без ветки `spec`", () => {
+    const skill = (name: string) => readFragmentFile(`skills/spec/${name}`);
+    expect(skill("SKILL.md")).toContain("| Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports");
+    expect(skill("canon.md")).toContain("`docs/spec` isn't committed: the spec is read in the `tests/` tree, the\n  pages are built from a run's reports");
+    expect(skill("reference.md")).toContain("## `docs/spec` — built, not committed, not published\n");
+    const stale = /spec-publish|`spec` branch|origin\/spec|tests\.json|--spec-branch|spec-run --tree/;
+    expect(["SKILL.md", "reference.md", "canon.md", "checks.md", "migration.md", "ci.md"].filter((name) => stale.test(skill(name)))).toEqual([]);
   });
 });

@@ -124,20 +124,18 @@ const unnamedSeen = new Set<string>();
 export type Check = L.HarnessCall & { path: string };
 
 /**
- * Tests and harness checks of files; `unnamed` — files with a test or describe whose name can't be computed statically
- * (its tests only a run names). A file that can't be parsed and such a name — a line in stderr; `quiet` — not the
- * name (spec-red: a test only a run names isn't checked anyway).
+ * Tests and harness checks of files. A file that can't be parsed and a test or describe name that can't be computed
+ * statically (its tests only a run names) — a line in stderr; `quiet` — not the name (spec-red: a test only a run names
+ * isn't checked anyway).
  */
-function parseFiles(files: Map<string, string>, label: string, quiet = false): { tests: Test[]; checks: Check[]; unnamed: string[] } {
+function parseFiles(files: Map<string, string>, label: string, quiet = false): { tests: Test[]; checks: Check[] } {
   const tests: Test[] = [];
   const checks: Check[] = [];
-  const unnamed: string[] = [];
   for (const file of [...files.keys()].sort()) {
     try {
       const scan = L.scanJs(file, files.get(file)!);
       tests.push(...scan.tests);
       checks.push(...scan.checks.map((c) => ({ ...c, path: file })));
-      if (scan.unnamed.length) unnamed.push(file);
       for (const u of quiet ? [] : scan.unnamed) {
         const key = JSON.stringify([file, u.kind, u.name]);
         if (unnamedSeen.has(key)) continue;
@@ -148,7 +146,7 @@ function parseFiles(files: Map<string, string>, label: string, quiet = false): {
       console.error(`spec-diff: ${label}: ${file}: ${(e as Error).message}`);
     }
   }
-  return { tests, checks, unnamed };
+  return { tests, checks };
 }
 
 /** Test files changed outside tests/ (including untracked ones with --worktree), except the flow copy. */
@@ -528,24 +526,6 @@ export function freshChecks(
   return [...group(head, places[1])].filter(([k, g]) => g.checks.some((c) => !was.get(k)?.checks.includes(c))).map(([, g]) => ({ ...g, checks: g.checks.sort() }));
 }
 
-/**
- * Describes of new tests from the report with no harness call in the sources: the tests are written not by the runner
- * but by a script after the run (the spec-claims report) — the check is visible only in the report, and these tests
- * close the scenario with its name. A describe with a harness call in the sources is `freshChecks`' job: a new registry
- * item in an old check doesn't close a scenario.
- */
-export function reportedChecks(fresh: Test[], generated: Set<Test>, sourced: Check[]): HarnessDescribe[] {
-  const key = (folder: string, describes: string[]) => JSON.stringify([folder, describes]);
-  const inSource = new Set(sourced.map((c) => key(path.posix.dirname(c.path), c.describes)));
-  const out = new Map<string, HarnessDescribe>();
-  for (const t of fresh) {
-    const k = key(L.folderOf(t), t.describes);
-    if (!generated.has(t) || !t.describes.length || inSource.has(k)) continue;
-    out.set(k, { folder: L.folderOf(t), describes: t.describes, checks: [N.spec.diff.fromReport] });
-  }
-  return [...out.values()];
-}
-
 // the exceptions file — by the exceptionFile rule (speclib), as the harness reads it: exceptions/<item>.json — a harness
 // exception; a misplaced file isn't read as an exception — we don't show it either
 const readable = (rel: string) => {
@@ -699,33 +679,29 @@ export function decisionLines(base: Decisions, head: Decisions, limit = Infinity
  */
 export const SUMMARY_LIMIT = 100;
 
-/** Summary by folders: the number removed, changed and added; with a runner report — how many the harness generated. */
-function summaryLines(removed: Test[], changed: [Test, Test][], added: Test[], limit: number, harness?: Set<Test>): string[] {
-  type Row = { removed: number; changed: number; added: number; harness: number };
+/** Summary by folders: the number removed, changed and added. */
+function summaryLines(removed: Test[], changed: [Test, Test][], added: Test[], limit: number): string[] {
+  type Row = { removed: number; changed: number; added: number };
   const rows = new Map<string, Row>();
   const row = (t: Test) => {
     const f = placeOf(t);
-    if (!rows.has(f)) rows.set(f, { removed: 0, changed: 0, added: 0, harness: 0 });
+    if (!rows.has(f)) rows.set(f, { removed: 0, changed: 0, added: 0 });
     return rows.get(f)!;
   };
   const count = (ts: Test[], k: "removed" | "changed" | "added") => {
-    for (const t of ts) {
-      const r = row(t);
-      r[k]++;
-      if (harness?.has(t)) r.harness++;
-    }
+    for (const t of ts) row(t)[k]++;
   };
   count(removed, "removed");
   count(changed.map(([, n]) => n), "changed");
   count(added, "added");
   const total = removed.length + changed.length + added.length;
-  const cols = (r: Row) => [r.removed, r.changed, r.added, ...(harness ? [r.harness] : [])].join(" | ");
-  const sum = [...rows.values()].reduce((a, r) => ({ removed: a.removed + r.removed, changed: a.changed + r.changed, added: a.added + r.added, harness: a.harness + r.harness }));
+  const cols = (r: Row) => [r.removed, r.changed, r.added].join(" | ");
+  const sum = [...rows.values()].reduce((a, r) => ({ removed: a.removed + r.removed, changed: a.changed + r.changed, added: a.added + r.added }));
   return [
     locale.fill(N.spec.diff.summary, { tests: L.testsWord(LANG, total), limit }),
     "",
-    `| ${N.spec.diff.folder} | ${N.spec.diff.removed} | ${N.spec.diff.changed} | ${N.spec.diff.added} |${harness ? ` ${N.spec.diff.harnessColumn} |` : ""}`,
-    `|---|--:|--:|--:|${harness ? "--:|" : ""}`,
+    `| ${N.spec.diff.folder} | ${N.spec.diff.removed} | ${N.spec.diff.changed} | ${N.spec.diff.added} |`,
+    "|---|--:|--:|--:|",
     ...[...rows.keys()].sort().map((f) => `| \`${f}\` | ${cols(rows.get(f)!)} |`),
     `| **${N.spec.diff.total}** | ${cols(sum)} |`,
     "",
@@ -753,9 +729,9 @@ const outsideFilesLine = (outFiles: string[]): string =>
   locale.fill(N.spec.diff.outsideFiles, { tests: L.TESTS, files: outFiles.map((p) => `\`${p}\``).join(", ") });
 
 /**
- * The section for the PR body; `note` — a line under the base (where the harness tests come from). A test not among the
- * task's scenarios (`extra`) is a mark in the list: the test itself is already there, we don't print it a second time.
- * `notStatements` — the number of the PR's new names that aren't statements: a line after the lists.
+ * The section for the PR body. A test not among the task's scenarios (`extra`) is a mark in the list: the test itself
+ * is already there, we don't print it a second time. `notStatements` — the number of the PR's new names that aren't
+ * statements: a line after the lists.
  */
 export function render(
   baseLabel: string,
@@ -766,9 +742,7 @@ export function render(
   moved: Moved[] = [],
   opts: {
     limit?: number;
-    harness?: Set<Test>;
     extra?: Set<Test>;
-    note?: string;
     notStatements?: number;
   } = {},
 ): string {
@@ -776,7 +750,6 @@ export function render(
   changed = byPlace(changed, ([, n]) => n);
   added = byPlace(added, (t) => t);
   const lines = [N.prSpecSection, "", locale.fill(N.spec.diff.base, { base: baseLabel }), ""];
-  if (opts.note) lines.push(opts.note, "");
   if (!removed.length && !changed.length && !added.length && !outFiles.length && !moved.length) {
     lines.push(N.spec.diff.unchanged);
     return lines.join("\n") + "\n";
@@ -787,7 +760,7 @@ export function render(
     // a removed test is a removed requirement: named one by one in the PR body while there aren't more of them than
     // the threshold
     if (removed.length && removed.length <= limit) lines.push(`**${N.spec.diff.removed} (${removed.length}):**`, "", ...removed.map(entry), "");
-    lines.push(...summaryLines(removed, changed, added, limit, opts.harness));
+    lines.push(...summaryLines(removed, changed, added, limit));
     lines.push(...movedLines(moved));
     if (outFiles.length) lines.push(outsideFilesLine(outFiles), "");
     lines.push(...names);
@@ -812,17 +785,7 @@ export function render(
 /** A test in `--json` — the same in the lists and the scenarios: the file tells apart the sections of one folder. */
 const testJson = (t: Test) => ({ file: t.path, folder: L.folderOf(t), describes: t.describes, name: t.name });
 
-/** `unreported` — base tests only a run names, of files a partial report didn't run: not compared (`unreportedTests`). */
-function asJson(
-  baseLabel: string,
-  removed: Test[],
-  changed: [Test, Test][],
-  added: Test[],
-  outFiles: string[],
-  moved: Moved[],
-  notStatements: number,
-  unreported: Test[],
-): string {
+function asJson(baseLabel: string, removed: Test[], changed: [Test, Test][], added: Test[], outFiles: string[], moved: Moved[], notStatements: number): string {
   return (
     JSON.stringify(
       {
@@ -833,7 +796,6 @@ function asJson(
         moved: moved.map((m) => ({ from: m.from, ...testJson(m.test) })),
         out_of_tree_files: outFiles,
         not_statements: notStatements,
-        unreported: unreported.map(testJson),
       },
       null,
       2,
@@ -903,15 +865,9 @@ export interface Found {
  * Scenario ↔ new tests: each one whose it name or "describe › it" chain matches it (case-insensitive, without outer
  * quotes and a trailing mark) — one scenario is checked both on the server and in the UI; no test — the describe of a
  * new harness check, its name or chain. A scenario with the decision folder in front (`scenarioFolder`) is matched only
- * within that folder or topic's section (`inFolder`); without it — in any. Tests that check generated (`generated` — only from the report) are tests of
- * its scenario, not beyond the scenarios.
+ * within that folder or topic's section (`inFolder`); without it — in any.
  */
-export function matchScenarios(
-  scenarios: string[],
-  fresh: Test[],
-  checks: HarnessDescribe[] = [],
-  generated: Set<Test> = new Set(),
-): { found: Found[]; extra: Test[] } {
+export function matchScenarios(scenarios: string[], fresh: Test[], checks: HarnessDescribe[] = []): { found: Found[]; extra: Test[] } {
   const used = new Set<Test>();
   const usedChecks = new Set<HarnessDescribe>();
   const found = scenarios.map((scenario): Found => {
@@ -928,9 +884,7 @@ export function matchScenarios(
     if (harness) usedChecks.add(harness);
     return { scenario, tests, harness };
   });
-  const covered = (t: Test) =>
-    generated.has(t) && [...usedChecks].some((c) => c.folder === L.folderOf(t) && c.describes.length === t.describes.length && c.describes.every((d, i) => d === t.describes[i]));
-  return { found, extra: fresh.filter((t) => !used.has(t) && !covered(t)) };
+  return { found, extra: fresh.filter((t) => !used.has(t)) };
 }
 
 const harnessEntry = (c: HarnessDescribe) =>
@@ -965,7 +919,7 @@ function scenarioLines(scenarios: string[] | null, match: { found: Found[]; extr
 }
 
 const USAGE =
-  "spec-diff [--base origin/main] [--head HEAD | --worktree] [--root DIR] [--no-merge-base] [--json] [--scenarios issue.md | -] [--report report … --spec-branch origin/spec] [--limit 100 | --full]";
+  "spec-diff [--base origin/main] [--head HEAD | --worktree] [--root DIR] [--no-merge-base] [--json] [--scenarios issue.md | -] [--limit 100 | --full]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -975,59 +929,6 @@ spec; --scenarios — the task's scenarios against the added tests.
 Examples:
   spec-diff
   spec-diff --base origin/main --worktree --scenarios issue.md`;
-
-/**
- * Tests without repeats: from the sources first, from the report — only those not there (generated by the harness, in
- * `harness`).
- */
-function union(a: Test[], b: Test[], harness: Set<Test>): Test[] {
-  const keys = new Set(a.map((t) => t.path + "\0" + L.keyOf(t)));
-  const extra = b.filter((t) => !keys.has(t.path + "\0" + L.keyOf(t)));
-  for (const t of extra) harness.add(t);
-  return [...a, ...extra];
-}
-
-/**
- * Base tests only a run names that a partial report can't confirm or deny: their file in the head has a harness call
- * (#486) or a test whose name can't be computed statically — a template with a substitution in a loop (#498) — but no
- * test in the report: the run skipped it (`bun test <one folder>`), the spec branch still has its tests, and without
- * this they'd all be "removed". A file without such a call or test in the head — the check is removed, its tests are
- * honestly removed; a test the head has anyway (in the sources) isn't removed either way and stays in the comparison.
- * `runNamed` — the head's files whose tests only a run names; `files` — those of them absent from the report.
- */
-export function unreportedTests(base: Test[], head: Test[], harness: Set<Test>, runNamed: string[], reported: Test[]): { files: string[]; tests: Test[] } {
-  const ran = new Set(reported.map((t) => t.path));
-  const files = [...new Set(runNamed)].filter((p) => !ran.has(p)).sort();
-  const unrun = new Set(files);
-  const inHead = new Set(head.map(L.keyOf));
-  return { files, tests: base.filter((t) => harness.has(t) && unrun.has(t.path) && !inHead.has(L.keyOf(t))) };
-}
-
-/**
- * Base tests from the spec branch: `tests.json` of the commit whose `Source:` (the source SHA, spec-publish writes it)
- * is the merge-base or the nearest ancestor; no branch or file — null.
- */
-function specTestsAt(branch: string, base: string, top: string): { tests: Test[]; source: string } | null {
-  let log: string;
-  try {
-    log = gitText(["log", "--format=%H%x1f%B%x1e", branch, "--"], top);
-  } catch {
-    return null;
-  }
-  for (const rec of log.split("\x1e")) {
-    const [sha, body = ""] = rec.trim().split("\x1f");
-    const source = L.sourceOf(body);
-    if (!sha || !source) continue;
-    if (source !== base && spawnSync("git", ["merge-base", "--is-ancestor", source, base], { cwd: top }).status !== 0) continue;
-    try {
-      const list = JSON.parse(gitText(["show", `${sha}:tests.json`], top)) as { path: string; describes: string[]; name: string }[];
-      return { tests: list.map((x) => L.makeTest(x.path, x.describes, x.name)), source };
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
 
 export async function main(argv: string[]): Promise<number> {
   let opts;
@@ -1042,8 +943,6 @@ export async function main(argv: string[]): Promise<number> {
         "no-merge-base": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
         scenarios: { type: "string" },
-        report: { type: "string", multiple: true },
-        "spec-branch": { type: "string", default: "origin/spec" },
         full: { type: "boolean", default: false },
         limit: { type: "string" },
         help: { type: "boolean", short: "h", default: false },
@@ -1067,55 +966,17 @@ export async function main(argv: string[]): Promise<number> {
   let removed: Test[], changed: [Test, Test][], added: Test[], moved: Moved[], outFiles: string[];
   let decisions: string[];
   let decisionData: { base: Decisions; head: Decisions };
-  let harnessNote = "";
-  let unreported: Test[] = []; // base harness tests of files the report didn't run — out of the comparison
-  const harness = new Set<Test>(); // tests only from the report — generated by the harness, not in the sources
   let checks: HarnessDescribe[];
-  let sourced: Check[]; // harness calls in the head's sources: their describes aren't "report only"
   let notStatements: number;
   try {
     const { top, root, prefix } = findRoot(v.root);
     const base = v["no-merge-base"] ? v.base : gitText(["merge-base", v.base, v.worktree ? "HEAD" : v.head], top).trim();
     const baseFiles = testsAtRev(base, top, prefix);
     const baseScan = parseFiles(baseFiles, v.base);
-    let baseTests = baseScan.tests;
+    const baseTests = baseScan.tests;
     const headFiles = v.worktree ? testsInWorktree(root) : testsAtRev(v.head, top, prefix);
     const headScan = parseFiles(headFiles, v.worktree ? "working tree" : v.head);
-    let headTests = headScan.tests;
-    // a standard scenario is a harness check's describe: from the sources, without the report and the spec branch
-    sourced = headScan.checks;
-    // harness tests (registries, examples) aren't named in the sources: the head — from the runner report, the base —
-    // tests.json of the spec branch
-    if (v.report?.length) {
-      const branch = v["spec-branch"]!;
-      const specBase = specTestsAt(branch, base, top);
-      if (specBase) {
-        // like the sources (wanted): tests/lib isn't spec — its tests (e2e setup projects) don't get into tests.json
-        const inTree = (t: Test) => t.path.startsWith(L.TESTS + "/") && L.classify(t.path)[0] !== "lib";
-        const reported = L.mergeTests(v.report.flatMap((r) => L.loadReport(r, root))).filter(inTree);
-        baseTests = union(baseTests, specBase.tests, harness);
-        headTests = union(headTests, reported, harness);
-        // a skipped publish (spec-run: main's tree wasn't checked as a whole) — tests.json is older than the diff base:
-        // report the gap
-        const baseSha = gitText(["rev-parse", `${base}^{commit}`], top).trim();
-        const gap = specBase.source === baseSha ? "" : locale.fill(N.spec.diff.harnessGap, { sha: baseSha.slice(0, 12) });
-        harnessNote = locale.fill(N.spec.diff.harnessNote, { branch, source: specBase.source.slice(0, 12), gap });
-        // a partial run's report: the files it skipped whose tests only a run names (harness calls, names not computable
-        // statically) aren't compared — a line under the base, not "removed"
-        const runNamed = [...headScan.checks.map((c) => c.path), ...headScan.unnamed];
-        const partial = unreportedTests(baseTests, headTests, harness, runNamed, reported);
-        if (partial.files.length) {
-          const out = new Set(partial.tests);
-          baseTests = baseTests.filter((t) => !out.has(t));
-          unreported = partial.tests;
-          const folders = [...new Set(partial.files.map((f) => path.posix.dirname(f)))].map((f) => `\`${f}\``).join(", ");
-          const line = locale.fill(N.spec.diff.partialReport, { folders, n: partial.tests.length, branch, removed: N.spec.diff.removed });
-          harnessNote += "\n\n" + line;
-        }
-      } else {
-        harnessNote = locale.fill(N.spec.diff.noSpecBase, { branch });
-      }
-    }
+    const headTests = headScan.tests;
     const changedOut = outOfTreeFiles(base, v.head, top, prefix, v.worktree);
     const { pool, count, gone } = outOfTreePool(base, v.head, top, root, prefix, changedOut, v.worktree);
     ({ removed, changed, added, moved } = diff(baseTests, headTests, pool));
@@ -1155,17 +1016,11 @@ export async function main(argv: string[]): Promise<number> {
     }
   }
   const fresh = [...added, ...changed.map(([, n]) => n)];
-  const match = scenarios ? matchScenarios(scenarios, fresh, [...checks, ...reportedChecks(fresh, harness, sourced)], harness) : { found: [], extra: fresh };
+  const match = scenarios ? matchScenarios(scenarios, fresh, checks) : { found: [], extra: fresh };
 
   const label = v["no-merge-base"] ? v.base : `${v.base} (merge-base)`;
-  const shown = {
-    limit,
-    harness: v.report?.length ? harness : undefined,
-    extra: scenarios ? new Set(match.extra) : undefined,
-    note: harnessNote,
-    notStatements,
-  };
-  let text = v.json ? asJson(label, removed, changed, added, outFiles, moved, notStatements, unreported) : render(label, removed, changed, added, outFiles, moved, shown);
+  const shown = { limit, extra: scenarios ? new Set(match.extra) : undefined, notStatements };
+  let text = v.json ? asJson(label, removed, changed, added, outFiles, moved, notStatements) : render(label, removed, changed, added, outFiles, moved, shown);
   if (v.json) {
     const j = JSON.parse(text);
     j.decisions = Object.fromEntries(

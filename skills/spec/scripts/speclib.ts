@@ -1,6 +1,6 @@
 /**
- * speclib — shared by spec-doc, spec-diff, spec-publish, spec-shard and the harness: the tests/ tree,
- * the test model, the publication's `Source:`, parsing of runner reports (JUnit XML from `bun test`, Playwright JSON)
+ * speclib — shared by spec-doc, spec-diff, spec-shard and the harness: the tests/ tree,
+ * the test model, parsing of runner reports (JUnit XML from `bun test`, Playwright JSON)
  * and test files' durations from them, parsing of test sources with a parser (describe/it/test for
  * TS/JS: names and prose from JSDoc), the rule for a decision folder's exception files (`exceptionFile`) and the "a
  * name is a statement" rule (`isStatement`).
@@ -22,12 +22,6 @@ const posix = path.posix;
 
 export const TESTS = "tests";
 
-/**
- * Source SHA from a publication commit message (`Source: <sha>`, written by spec-publish): 40 chars — SHA-1, 64 —
- * SHA-256. One expression for spec-publish and spec-diff: if they diverge, one script stops recognizing the other's
- * publications.
- */
-export const sourceOf = (message: string): string | undefined => /^Source: ([0-9a-f]{40,64})$/m.exec(message)?.[1];
 export type Kind = "capability" | "architecture" | "standard" | "lib" | "out";
 export type Status = "passed" | "failed" | "skipped" | "todo";
 

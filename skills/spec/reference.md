@@ -190,15 +190,11 @@ name in several folders (server and UI) — all tests of this scenario; in
 `` `…` ``) and a trailing mark (`.`, `;`, `,` — before and after the quotes).
 No test — with the name or chain of a `describe` in which `invariant`,
 `examples`, `deadCode` or `architecture` is called (a scenario of a "registry
-+ invariant" standard): from the sources, without a report or the `spec`
-branch; only a describe where the check is new (the describe is new, renamed,
++ invariant" standard), from the sources; only a describe where the check
+is new (the describe is new, renamed,
 or the registry, the rule or the `rule` of a `deadCode` run changed), — the
 line names the registry, the rule, «code without a consumer» or
-«architecture model». No call in the sources (the `spec-claims` report is written by a
-script after the run) — the describes of new tests from the report
-(`--report`), the line says «from the report». Tests from the
-report that this check generated are tests of its scenario, not beyond the
-scenarios. No section — the check says so.
+«architecture model». No section — the check says so.
 
 Compares test names **statically** — parses the `tests/` files at two
 revisions via `git show`, no need to run tests or switch branches.
@@ -209,25 +205,9 @@ working tree instead of HEAD, to look before a commit. Before running —
 `git fetch origin`, otherwise `origin/main` is stale.
 
 Tests that the harness generates (per registry item, «not empty»,
-violator, exceptions, examples) aren't in the sources — only the report sees
-them. `--report <report>` (repeatable) adds them to the parsed ones: the head
-— from the PR run's report, the base — `tests.json` of the `spec` branch
-(written by `spec-doc`, published by `spec-publish` where the project
-publishes) from the commit whose
-`Source:` is the merge-base or its ancestor (`--spec-branch`, default
-`origin/spec`). No branch or no such commit — a diff by sources, and the line
-under «Base» says the harness tests weren't compared. `Source:` older than the diff base (publishing on a PR merge
-was skipped, `spec-run`) — the line names both commits: the lists may contain
-tests of PRs merged between them. A merge that didn't change the spec doesn't
-create a gap: `spec-publish` confirms the publication with a new `Source:`.
-A partial run's report (`bun test <one folder>`): a head file whose tests only
-a run names — an `invariant`, `examples`, `deadCode` or `architecture` call,
-or a test name that can't be computed statically (a template with a
-substitution in a loop) — but no test in the report wasn't run: its tests
-from `tests.json` aren't compared and aren't «Removed»; a line under «Base»
-names the folders and asks for a full run's report, `--json` lists the tests
-in `unreported`. A file without such a call or test in the head — its tests
-are removed.
+violator, exceptions, examples) aren't in the sources — only a run names
+them, and the lists don't: a new, removed or changed check is under «Harness
+checks», a changed registry — in the code diff.
 
 A test's identity is its place (the folder, in a topic's section —
 `<folder>#<section>`), the `describe` chain and `it`: a move between files of
@@ -280,8 +260,8 @@ names of added and changed tests that the same file didn't have at the base
 
 **A big PR.** More tests in the lists (removed, changed, added) than the
 `--limit` threshold (default 100) — a per-folder summary instead of the lists:
-a table with the columns «Folder», «Removed», «Changed», «Added», with
-`--report` also «Of them, from the harness». The removed ones go above the table
+a table with the columns «Folder», «Removed», «Changed», «Added». The
+removed ones go above the table
 as a list (a removed requirement is visible by name) as long as there are no
 more of them than the threshold; the decision
 sections and «Tests beyond scenarios» above the
@@ -312,60 +292,12 @@ each test.
 The section is inserted into the PR body as a whole (after `Closes #N`); on
 new commits with tests — regenerate it and replace it.
 
-## spec-publish — the branch, retries, exit codes
+## spec-run — the last green run's reports
 
-Optional — for a project that publishes its documentation (`ci.md`,
-"Publishing the documentation — optional"). The root of the `spec` branch is the contents of `docs/spec`; the commit
-message has `Source: <SHA>` it was built from (default `HEAD`; publishing on a
-PR merge without CI on `main` — the merge SHA, `ci.md`: `spec-diff` searches
-its ancestors). The working copy and `HEAD` aren't touched: the tree is
-assembled in a temporary index, the commit goes on top of the published one,
-the publication history is kept. The same source — no new commit
-(«no changes»); the same content from a new source — a commit with
-the same tree and a new `Source:` («no changes — … confirmed for …»):
-the branch names the last checked `main`,
-and a gap with the diff base in `spec-diff` is only a skipped publication. The
-published `Source:` is a descendant of the new source — «already newer»,
-exit code 0, the branch isn't touched: publications arrive out of
-merge order (`main` runs are parallel, `ci.md`); comparing is possible only
-with history (in a shallow clone the previous source is unknown — it
-publishes), the checkout in CI has it. A rejected push (another publication
-moved the branch between `fetch` and `push`, a hosting failure) is not a
-failure: the log gets the reason from `git push` stderr, a pause of
-`--interval` × the attempt number (5 s, 10 s…), the branch is re-read, and the
-decision is made again — built from a descendant gives «already newer», otherwise
-a commit on top of the new head; up to `--attempts` attempts. After the push
-the branch is read from the remote and compared with the directory: exactly
-what was built is published, not "the push went through"; the next publication
-already on top of ours (our commit in the branch's history) isn't a mismatch —
-a log line names the new head (#443). `--check` —
-comparison only (exit code 1 if the branch is behind or missing).
-Exit codes: 0 — published, matches or already newer, 1 — mismatch or the push
-rejected on all attempts, 2 — no directory or not git. Without a configured
-`git user` the commit is from the GitHub Actions bot.
-
-## spec-run — the green run for the merge tree
-
-Publishing on a PR merge without CI on `main` (`ci.md`): the id of the green
-run that checked the merge commit's tree (`git rev-parse 'HEAD^{tree}'`) — to
-stdout, for `gh run download`. A PR run names its artifact after the tree it
-checked (merge-ref): `docs-spec-<hash>`. The script takes the unexpired
-artifacts with this name from runs of this repository (not a fork) and asks
-for the outcome of each run: an artifact is uploaded mid-run and doesn't
-prove a green outcome. There is a run with `success` — that one; there is one
-in progress — polling until the outcome (only state changes go to the log),
-not finished by the ceiling — exit code 1. Otherwise — no artifact (a PR that
-fell behind was merged: no run checked such a `main`), expired, from a fork,
-the run isn't green — exit code 0, stdout empty, in stderr «main tree … not
-fully checked — publishing skipped» with the reason: the `spec` branch lags
-until the next
-merge with a matching tree, but isn't rolled back. Exit codes: 0 — found or
-publishing skipped, 1 — the run didn't finish by the ceiling, 2 — a call
-error or `gh`.
-
-`--artifact <name>` — for `spec-shard`: the newest green run of this
-repository with an unexpired artifact of that name (`spec-reports` — the
-merged reports of the `spec` job). Runs are asked newest first, up to the
+`spec-run --artifact <name>` — for `spec-shard`: the id of the newest green
+run of this repository with an unexpired artifact of that name
+(`spec-reports` — the merged reports of the `spec` job), to stdout for
+`gh run download`. Runs are asked newest first, up to the
 first `success`; one in progress isn't waited for — its outcome is unknown,
 the previous green one does. None — code 0, stdout empty, in stderr «no green
 run» with the runs asked: the shards split by count. In Actions
@@ -375,8 +307,9 @@ of failed jobs — the source of the shards it keeps (`ci.md`, "Shards by
 durations"). Artifacts uploaded after that start aren't asked; a run counts
 by its attempt started by then and only if it finished by then, so a re-run
 of the source started later doesn't change the answer. Outside Actions — the
-newest green run now. A `gh` error — exit code 2: the shard step fails
-instead of splitting by count next to shards split by durations.
+newest green run now. Exit codes: 0 — found or none, 2 — a call error or
+`gh`: the shard step fails instead of splitting by count next to shards
+split by durations.
 
 ## spec-shard — CI shards by durations
 
@@ -535,8 +468,7 @@ the project's CI" below.
    bunx @miroshnik/elves install
    ```
    Update — `update` in the current task's branch: the package version, a few
-   lines; then the reports and `spec:doc --strict`; if the format changed — CI
-   publishes the new one after the merge.
+   lines; then the reports and `spec:doc --strict`.
 2. **Scripts** in `package.json` and CI — the package's `elves` (Bun runs
    TypeScript itself, for any project `type`) under `bun --no-env-file`: `bun`
    reads the bin itself, past its shebang, and without the flag would load the
@@ -564,8 +496,7 @@ the project's CI" below.
    Before `spec:doc` locally — a full run with reports (`SKILL.md`, "Reports for
    spec-doc"). In `.gitignore`: `docs/spec/`, `.spec-*.json`, `.spec-*.xml`,
    `.spec-meta/`, `.spec-journal/`, `blob-report/`, `playwright-blob/`.
-3. **`docs/spec/` isn't committed to `main`; publishing it to the `spec`
-   branch is optional:** it is a derived copy of the tests, and in `main` parallel PRs
+3. **`docs/spec/` isn't committed:** it is a derived copy of the tests, and in `main` parallel PRs
    would conflict in its pages and table of contents. The reviewer sees the
    requirements delta in `spec-diff` (the PR body), a prose edit — in the
    test's JSDoc diff. Switching a project where `docs/spec` is already in
@@ -575,10 +506,8 @@ the project's CI" below.
    reports; a separate `spec` job after all shards merges Playwright's with
    its own tool (`playwright merge-reports` — all Playwright projects in one
    report), takes the JUnit reports as they are and builds `docs/spec` with
-   `--strict`; a project that publishes hands it on
-   `main` as an artifact to the `spec-publish` job — only that job has a write
-   token (`contents: write`), and it doesn't install the project's
-   dependencies (`ci.md`, "Publishing the documentation — optional"). A
+   `--strict` and uploads it as the run's artifact `docs-spec` — what
+   happens to the pages next is the project's own step (`ci.md`). A
    shard's files — from `spec-shard` by the last green run's durations
    (section "spec-shard — CI shards by durations"). A
    test failed — `spec` doesn't run: there is no point building documentation
@@ -587,8 +516,6 @@ the project's CI" below.
    fragment for a project on Bun, bun test in 3
    shards, Playwright in 2; concurrency per `docs/ci-concurrency.md` — the
    workflow fragment is in `ci.md` next to this file.
-   All CI on the PR, no tests on `main` — publishing on a PR merge from its
-   run's artifact, the second variant in `ci.md`.
 5. **Monorepo** — a topic's tests in package subfolders
    `tests/<kind>/<topic>/<package>/` (`canon.md`, "A decision is a topic with
    sections; the topic folder is its home"): a package has its own runner project with
@@ -843,58 +770,33 @@ the project's CI" below.
   takes the order of tests in a file by first appearance. Playwright with
   `fullyParallel` splits a file between shards, and the line order would
   depend on the order of reports on the command line (`shard-10` before
-  `shard-2` in a glob) — the published `docs/spec` would change without a test
+  `shard-2` in a glob) — the built `docs/spec` would change without a test
   edit. Blob reports → `merge-reports` → one JSON in declaration order.
   bun test writes no blob report, and it needs none: `spec-shard` gives a file
   to one shard, the shards' JUnit reports go to `spec-doc` as they are, a
   file's tests — in its report's order.
-- **`spec` after the tests, `spec-diff` separately.** Building and publishing
+- **`spec` after the tests, `spec-diff` separately.** Building
   `docs/spec` from a red run is pointless (❌ in the documentation), hence
   `needs`. `spec-diff` reads only git — a separate job without installing
   dependencies posts its section to the summary even when tests failed.
 
-## Publishing — the `spec` branch, not `main`
+## `docs/spec` — built, not committed, not published
 
-- **Optional (#838).** The agents read the spec in the `tests/` tree — the
-  prose of `<topic>.md` and `<section>.md`, the test names in `spec-diff`;
-  the branch was read once in half a month. The main CI fragment has no
-  publishing, `install`, `update` and `check` neither set it up nor require
-  it; without the branch `spec-diff` doesn't compare harness tests and says
-  so in a line.
 - **`docs/spec` is a derived copy of the tests.** In `main`, every branch
   regenerated the same pages and the table of contents: parallel PRs
   conflicted on every rebase, CI guarded "not behind", the agent regenerated
   and committed before every PR. The delta for review is already given by
   `spec-diff` in the PR body, a prose edit — by the diff of the test's JSDoc.
-- **The `spec` branch, written only by CI after the merge.** It is readable
-  on GitHub and by the agent (`git show origin/spec:README.md`), there are no
-  conflicts, every publication has `Source: <SHA main>`. The "reached the
-  reader" check isn't "the push went through", but the branch tree on the
-  remote equals the built directory.
-- **A merge that didn't change `docs/spec` is a commit too:** the same tree,
-  a new `Source:`. The branch names the last checked `main`, and a `Source:`
-  older than the diff base in `spec-diff` means a skipped publication. Without
-  a commit, the gap line would come after every such merge and would stop
-  being read; the price is a commit in the `spec` branch per merge. A repeat
-  from the same source makes no commit.
-- Rejected: GitHub Pages — not on every plan for a private repository; a CI
-  artifact — lives for days and the agent can't read it from git; a bot commit
-  to `main` — the same conflicts with open PRs and extra commits in history.
-- The write token is only in the publishing job: it doesn't install the
-  project's dependencies and doesn't run on PR runs.
-- **No CI on `main` — the artifact of the PR run that checked the merge
-  tree.** A project whose whole CI runs on PRs publishes, on PR merge, what
-  was built by the run whose tree (merge-ref) equals the merge commit's tree:
-  nothing was merged into `main` between the run's start and the merge — this
-  `main` is checked in full. A PR that fell behind is merged — the trees
-  differ, the publication is skipped: `spec` lags until the next merge with a
-  matching tree but doesn't roll back, and `spec-diff` names the gap under
-  "Base". `Source:` is the merge SHA: with squash and rebase the head
-  doesn't land in `main`'s history, and `spec-diff` looks for the publication
-  among merge-base's ancestors. Rejected: tests on merge — that is CI on
-  `main`; publishing from every PR run — unmerged work would land in `spec`;
-  publishing from the run of the behind PR's head — `spec` would lose the
-  pages of a PR merged earlier.
+- **The flow doesn't publish it (#960).** The agents read the spec in the
+  `tests/` tree — the prose of `<topic>.md` and `<section>.md`, the test
+  names in `spec-diff`; the branch with the published pages was read once in
+  half a month (#838), and it cost a script with push retries, a CI job with a
+  write token, a second CI variant for a project without CI on `main` and a
+  `spec-diff` mode over the branch's test list. The `spec` job hands the
+  built pages over as the run's artifact; a project that wants them on a
+  site or a branch adds its own step after it.
+- Rejected: a bot commit to `main` — the same conflicts with open PRs and
+  extra commits in history.
 
 ## Identity and renames
 
