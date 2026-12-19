@@ -160,9 +160,9 @@ describe("Окружение Bash агента не настроено — об 
     expect(r.stdout).toContain(`  ${NOT_SET_UP} — can't write CLAUDE_ENV_FILE`);
   });
 
-  /** Хук `SessionStart` — плагина Elves (#860): машина без его ссылки — без хука, а значит, и без окружения. */
+  /** Хук `SessionStart` — плагина Elves (#860): машина без его каталога — без хука, а значит, и без окружения. */
   it("машина без плагина Elves — check -g называет, что без него нет хука SessionStart и окружения Bash агента", () => {
-    rmSync(path.join(sb.home, ".claude/skills/elves"));
+    rmSync(path.join(sb.home, ".claude/skills/elves"), { recursive: true });
     const r = elves(sb, ["check", "-g"]);
     expect(r.code).toBe(1);
     expect(r.stdout).toContain("  + ~/.claude/skills/elves — the Elves plugin: the skills elves:<name>, the SessionStart hook (the flow check and the agent's Bash environment)");

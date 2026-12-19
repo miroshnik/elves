@@ -15,4 +15,4 @@ README читают первым, а правят последним: новый
 для e2e и Next.js, пока его сервер идёт под Node, и проверкой `elves check`, которая его держит (эпик #906, #911): Эльфы
 под ним написаны, проверены и запускаются, универсальности нет. До #911 README называл только агента, а Bun и GitHub —
 нигде как требование: проект не на Bun узнавал об этом от `check`, а не из витрины. В каноне стек — правило «Elves is
-for Claude Code, Bun and GitHub» с механизмом `elves check` (`canon-rules`); другому агенту — `docs/other-agents.md`.
+for Claude Code, Bun and GitHub» с механизмом `elves check` (`canon-rules`).

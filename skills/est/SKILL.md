@@ -37,8 +37,8 @@ hand. The fields are where the repository has a board; without one the actual
 is the comment alone.
 
 Run: `bun --no-env-file <skill folder>/scripts/est.ts <subcommand> …` (Bun, no
-dependencies) — the skill folder is the one holding this file (`~/.agents/skills/est`,
-the plugin's `~/.claude/skills/elves/skills/est` or an Elves clone; in Claude Code —
+dependencies) — the skill folder is the one holding this file (the plugin's
+`~/.claude/skills/elves/skills/est` or an Elves clone; in Claude Code —
 `${CLAUDE_SKILL_DIR}`); below abbreviated to `est`. `--repo
 owner/repo` can be omitted when you work in the repository's folder: the
 repository comes from `git remote origin`. Which repositories exist and where

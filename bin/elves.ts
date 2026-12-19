@@ -23,24 +23,20 @@
  * package.json script, bunx), and `elves slot '<command>'` doesn't pass their keys on to the command; not `#!/usr/bin/env
  * -S bun --no-env-file` — `env -S` isn't everywhere (busybox) (tests/standards/scripts/no-env-file, #592).
  *
- * On the machine (`-g`, #557) the installed Elves is `~/.agents/elves/` — a copy of the release or, with `--link`, a
- * symlink to the clone: the canon (AGENTS.md, claude/CLAUDE.md, docs/*.md) with Claude Code's rules
- * `~/.claude/rules/elves*.md` — they load without the external-imports dialog in every project of the machine, a
- * reference with `paths:` when the agent works with a matching file (`pathRules`, #846) — and the Elves plugin (#860):
- * one link `~/.claude/skills/elves` to it, which Claude Code loads as `elves@skills-dir` — the skills `elves:<name>`,
- * the hooks of `hooks/hooks.json` (SessionStart, PreToolUse) and the executor agent; `~/.agents/skills/<name>` — links
- * into its skills, the path of the Agent Skills standard (as `bunx skills`) the owner's rules and printed commands name.
- * Elves is for Claude Code (#848): other agents' rule files aren't written, the ones
- * a previous version wrote go (`oldAgentRules`); another agent — docs/other-agents.md. A
+ * On the machine (`-g`, #557) the installed Elves is the Elves plugin `~/.claude/skills/elves` (PLUGIN, #860, #957) —
+ * a copy of the release or, with `--link`, a symlink to the clone: the canon (AGENTS.md, claude/CLAUDE.md, docs/*.md),
+ * the skills `elves:<name>`, the hooks of `hooks/hooks.json` (SessionStart, PreToolUse) and the executor agent. Claude
+ * Code loads it in place as `elves@skills-dir`, and the canon — by the rules `~/.claude/rules/elves*.md`, links into it:
+ * without the external-imports dialog in every project of the machine, a reference with `paths:` when the agent works
+ * with a matching file (`pathRules`, #846). Elves is for Claude Code (#848): nothing is put for another agent. A
  * project is thin (#552): no copy of the flow, the repository holds only `@miroshnik/elves` in devDependencies
  * (PACKAGE: the project's version of the harness and the skills' scripts for its tests and CI), the manifest, the
- * machine queue's shim `.agents/slot.sh`, a block in the project's `AGENTS.md` linking to the canon on the machine,
- * `.worktreeinclude` and, without auto, the ask rules in `.claude/settings.json` (`askRules`, #840);
+ * machine queue's shim `.agents/slot.sh`, `.worktreeinclude` and, without auto, the ask rules in `.claude/settings.json` (`askRules`, #840);
  * updating the project is bumping the package version — a few lines in the branch of the current task. Claude Code
  * cloud sessions are outside the flow (#837): every command refuses there (CLOUD_REFUSAL), and the cloud session's
  * hook a previous version put into a project's `.claude/settings.json` goes (`oldCloudHook`).
- * `.agents/elves.json` — on the machine the Elves SHA it was installed from, the list of installed skills (by it a
- * reinstall removes skills Elves no longer has and leaves others' alone), for a machine with `--link` — the clone path;
+ * `.agents/elves.json` — in the machine's copy the SHA and the release tag it was installed from (a `--link` clone is
+ * known by the link itself, `machineInstall`);
  * in a project — only `auto`: whether the agent runs a task entirely by itself — answers to questions by
  * recommendation, commit, push, fixing CI and merging its own PR on green checks (AGENTS.md, "What I do without asking
  * and what needs a yes"), `language` — the language the agent works in in the project: dialog, tasks, prompts,
@@ -108,7 +104,7 @@ const SOURCE = "miroshnik/elves";
  */
 const PACKAGE = "@miroshnik/elves";
 /**
- * The command the output names — and the canon, the AGENTS.md block, the shim and the `.gitignore` block with it: the
+ * The command the output names — and the canon, the shim and the `.gitignore` block with it: the
  * npm package through bunx, then the subcommand (#559). The package is a release itself (`npmRelease`), `check` and
  * `update` from it go by the latest release. `bunx github:${SOURCE}` — the launcher from main (`toRelease`) — is the
  * fallback.
@@ -117,43 +113,30 @@ const RUN = `bunx ${PACKAGE}`;
 
 /** The install's manifest: `.agents/elves.json`. */
 const MANIFEST = ".agents/elves.json";
-/** The rules canon on the machine: a copy of AGENTS.md, claude/CLAUDE.md and docs/*.md. */
-const CANON = ".agents/elves";
-/** Claude Code's rules: symlinks to the canon's AGENTS.md and claude/CLAUDE.md; references with `paths:` — `ruleOf`. */
-const RULES = { agents: ".claude/rules/elves.md", claude: ".claude/rules/elves-claude.md" };
-/** The personal configuration directory, from the home directory (tests/standards/scripts/config-dir). */
-const CONFIG = ".config/elves";
-
-const BEGIN = "<!-- elves:begin";
-const END = "<!-- elves:end -->";
 /**
- * The block in a project's AGENTS.md: the canon and the skills are on the machine (`install -g`), not in the
- * repository — an agent without the machine's rules (not Claude Code, docs/other-agents.md) reads them by it.
- */
-const BLOCK = [
-  `${BEGIN} — set by \`${RUN} install\`, don't edit by hand -->`,
-  `Shared rules — \`~/${CANON}/AGENTS.md\` on the machine (\`${RUN} install -g\`): read them before starting work (references — \`~/${CANON}/docs/\`).`,
-  "Skills — `~/.agents/skills/`.",
-  END,
-].join("\n");
-
-/**
- * The Elves plugin (#860): Claude Code loads a directory with `.claude-plugin/plugin.json` in `~/.claude/skills/<name>/`
- * — a symlink too — as the skills-directory plugin `elves@skills-dir`, in place: no marketplace, no copy in its cache,
+ * Elves on the machine — the plugin (#860) and the canon in one directory, a copy of the release or, with `--link`, a
+ * symlink to the clone: Claude Code loads a directory with `.claude-plugin/plugin.json` in `~/.claude/skills/<name>/` —
+ * a symlink too — as the skills-directory plugin `elves@skills-dir`, in place: no marketplace, no copy in its cache,
  * no trust prompt, and the path stays the same from release to release (a marketplace plugin's `${CLAUDE_PLUGIN_ROOT}`
  * changes with each version and would break the owner's rules and printed commands, #849). It gives the skills
  * `elves:<name>` of `skills/`, the hooks of `hooks/hooks.json` — SessionStart: `check --hook` and the agent's Bash
  * environment; PreToolUse: the guard, one handler per bypass of `BYPASSES` with its `if` — the executor agent
  * `elves:executor` of `agents/` and `bin/` at the end of the Bash tool's PATH: its `bin/elves` is the agent's `elves`
- * command (#958) — this installer of the installed Elves, no shim on the terminal's PATH (`oldCommand`). One link to the
- * installed Elves: the machine's copy `~/.agents/elves` (CANON), with `--link` the clone.
+ * command (#958) — this installer of the installed Elves, no shim on the terminal's PATH (`oldCommand`).
  */
-const PLUGIN_LINK = ".claude/skills/elves";
+const PLUGIN = ".claude/skills/elves";
+/** Where a previous version kept the machine's copy or the link to the clone (`oldAgentsDir`). */
+const OLD_CANON = ".agents/elves";
+/** Claude Code's rules: symlinks to the canon's AGENTS.md and claude/CLAUDE.md; references with `paths:` — `ruleOf`. */
+const RULES = { agents: ".claude/rules/elves.md", claude: ".claude/rules/elves-claude.md" };
+/** The personal configuration directory, from the home directory (tests/standards/scripts/config-dir). */
+const CONFIG = ".config/elves";
+
 /** The plugin's manifest: without it Claude Code doesn't load the directory as a plugin. */
 const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 /** The plugin's directories besides `skills/`: the machine's copy holds them, `bin/` — the hooks' commands and the agent's `elves`. */
 const PLUGIN_DIRS = [".claude-plugin", "hooks", "agents", "bin"];
-/** What the install and a dry run say about the plugin's link. */
+/** What the install and a dry run say about the plugin. */
 const PLUGIN_NOTE = "the Elves plugin: the skills elves:<name>, the SessionStart hook (the flow check and the agent's Bash environment), the PreToolUse guard and the executor agent";
 
 /**
@@ -189,17 +172,18 @@ export const UPDATE_FLOOR = "v2026.11.05.1";
  */
 export const TRANSITIONS = {
   oldCloudHook: "v2026.11.17",
-  oldAgentRules: "v2026.11.17",
-  oldSkillCopy: "v2026.11.17",
   oldSkillLinks: "v2026.11.17",
   oldHooks: "v2026.11.17",
   SLOT_STRING: "v2026.11.26",
   oldCommand: "v2026.12.19",
+  oldAgentsDir: "v2026.12.19",
+  oldAgentsBlock: "v2026.12.19",
 };
 /** Lines of the change list in `check` output — beyond that, "… and N more". */
 const MAX_LINES = 20;
 /** The compose file check — a command of the task-env skill, from the package `check` runs from. */
-const TASK_ENV = path.join(SRC, "skills/task-env/scripts/task-env.ts");
+const TASK_ENV_SCRIPT = "skills/task-env/scripts/task-env.ts";
+const TASK_ENV = path.join(SRC, TASK_ENV_SCRIPT);
 /** bun start and `docker compose config` take a fraction of a second; the hook has 60 s for everything. */
 const TASK_ENV_TIMEOUT = 30_000;
 
@@ -215,11 +199,10 @@ elves install -g [--link]
 
 The flow of the latest Elves release into the project (the git root or the current directory), thin — without a copy:
 ${PACKAGE} of the release in devDependencies of package.json (bun install installs it, the lockfile
-changes too), .agents/elves.json, the machine queue's shim .agents/slot.sh, a block in AGENTS.md linking to the canon
-on the machine and .worktreeinclude with .env*.local (Claude Code copies them into a new worktree); without auto —
+changes too), .agents/elves.json, the machine queue's shim .agents/slot.sh and .worktreeinclude with .env*.local (Claude Code copies them into a new worktree); without auto —
 permissions.ask in .claude/settings.json for git commit, git push and gh pr merge: Claude Code asks the owner itself,
-with auto the rules go; the cloud session's SessionStart hook a previous version put into .claude/settings.json goes,
-your own settings and hooks stay; the package.json checks (lint, typecheck, test, test:*) go through the shim, the skills' scripts —
+with auto the rules go; the cloud session's SessionStart hook a previous version put into .claude/settings.json and its
+block in AGENTS.md go, your own settings, hooks and text stay; the package.json checks (lint, typecheck, test, test:*) go through the shim, the skills' scripts —
 ${PACKAGE_RUN} <script>, without the project's env files.
 In a terminal asks whether the agent does tasks entirely by itself — answers by recommendation, commit, push,
 fixing CI, merge on green checks (auto in .agents/elves.json, default — no); without a terminal — the --auto or
@@ -229,19 +212,16 @@ settings. --lang <code> — the project language the agent works in: dialog, tas
 .agents/elves.json, a BCP 47 code: ru, en, pt-BR); in a terminal — a question, en by default, without the flag and a
 terminal — the previous one. In an Elves clone writes only the manifest — auto and language, env and batch carried
 over as in a project.
--g — onto the machine, for Claude Code: Elves in ~/.agents/elves — the canon with Claude Code's rules
-~/.claude/rules/elves*.md and the Elves plugin: one link ~/.claude/skills/elves, which Claude Code loads as
-elves@skills-dir — the skills elves:<name>, the hooks of its hooks/hooks.json (SessionStart — the flow check and the
-agent's Bash environment; PreToolUse — a bypass of a flow command, gh issue view of a task or gh run watch, denied with
-the flow's command) and the executor agent elves:executor; ~/.agents/skills/<name> — links into its skills. The skill
-links ~/.claude/skills/<name> and the hooks in ~/.claude/settings.json a previous version put go, others' stay. The
-elves command — the plugin's bin/elves: Claude Code puts the plugin's bin/ at the end of the agent's Bash PATH, in a
+-g — onto the machine, for Claude Code: the Elves plugin ~/.claude/skills/elves — a copy of the release with the canon,
+which Claude Code loads as elves@skills-dir — the skills elves:<name>, the hooks of its hooks/hooks.json (SessionStart —
+the flow check and the agent's Bash environment; PreToolUse — a bypass of a flow command, gh issue view of a task or gh
+run watch, denied with the flow's command) and the executor agent elves:executor — and the canon's rules
+~/.claude/rules/elves*.md, links into it. What a previous version put goes, others' stays: ~/.agents/elves,
+~/.agents/elves.json and its skill links in ~/.agents/skills and ~/.claude/skills, the hooks in ~/.claude/settings.json.
+The elves command — the plugin's bin/elves: Claude Code puts the plugin's bin/ at the end of the agent's Bash PATH, in a
 terminal the command is ${RUN} <command>; the shim or symlink ~/.local/bin/elves a previous version put goes, someone
-else's elves stays. Other agents' rule files a previous version wrote
-(~/.codex/AGENTS.md, ~/.gemini/GEMINI.md and others) go — only its own symlinks into the canon; another agent —
-docs/other-agents.md. From the npm package — the release of its version, without
-the network. --link — from an Elves clone: ~/.agents/elves and the plugin link lead into the clone instead of a copy,
-edits show up immediately. With Claude Code's prompt cache TTL not chosen or cleanupPeriodDays under 365 — the lines
+else's elves stays. From the npm package — the release of its version, without the network. --link — from an Elves
+clone: the plugin is a link to the clone instead of a copy, edits show up immediately. With Claude Code's prompt cache TTL not chosen or cleanupPeriodDays under 365 — the lines
 check -g prints, with the owner's command (docs/prompt-cache.md): install sets nothing in ~/.claude/settings.json.
 
 Examples:
@@ -261,8 +241,8 @@ missing the ask rules (permissions.ask) or one missing the .worktreeinclude line
 docker compose; the task-env skill), names a test that runs standards and architecture again next to test:spec (○, the
 ready test without them) and warns (!) if a script in slot calls turbo and turbo.json doesn't pass the queue variables
 to tasks (the exit code stays the same); for the machine the Elves plugin not loaded (no ~/.claude/skills/elves or no
-.claude-plugin/plugin.json in it) and the skill links, the hooks (each would run twice) or the elves command
-(~/.local/bin/elves: it would run instead of the plugin's) of a previous version left — behind too; a project behind
+.claude-plugin/plugin.json in it) and ~/.agents/elves, the skill links, the hooks (each would run twice) or the elves
+command (~/.local/bin/elves: it would run instead of the plugin's) of a previous version left — behind too; a project behind
 — update in this session's task (the package version in package.json and the lockfile). For the machine names the task-env proxy of *.localhost addresses — running or not running, with the
 command (with Docker on the machine; the exit code stays the same), run from the agent's Bash in Claude Code — a session
 without the agent's Bash environment, for a --link clone run from an Elves clone — flow commits not in a release yet;
@@ -282,7 +262,7 @@ Examples:
   update: `elves update [-g]
 
 Brings it up to date: a --link clone — git pull --ff-only, the machine's copy — install of the latest release: the
-canon and the plugin of that release, the skill links, hooks and elves command of a previous version removed; a project — install of the latest release: ${PACKAGE} in package.json and the
+plugin with the canon of that release, what a previous version put elsewhere removed; a project — install of the latest release: ${PACKAGE} in package.json and the
 lockfile, a few lines in the branch of the current task; from the npm package — by restarting from the latest release's package. The
 project's mode and language are kept; ${PACKAGE} in package.json without the manifest — a refusal (2): the language is unknown,
 the manifest comes from the main checkout or install --lang. An install older than ${UPDATE_FLOOR} — a project's package
@@ -436,10 +416,6 @@ function lstat(p: string) {
   }
 }
 
-function onPath(cmd: string) {
-  return (process.env.PATH ?? "").split(path.delimiter).some((d) => d && existsSync(path.join(d, cmd)));
-}
-
 function samePath(a: string, b: string) {
   try {
     return realpathSync(a) === realpathSync(b);
@@ -574,7 +550,7 @@ const repoUrl = () => process.env.ELVES_REPO || `https://github.com/${SOURCE}.gi
  * network (`github:` would install from GitHub, not npm); `check` and `update` compare with and bring to the latest
  * release — `toLatestNpm`.
  * The plugin's SessionStart hook runs `check --hook` of the installed Elves (`${CLAUDE_PLUGIN_ROOT}/bin/elves.ts`, #860),
- * and both installs are launchers for it: the machine's copy `~/.agents/elves` knows no release of its own — without a
+ * and both installs are launchers for it: the machine's copy knows no release of its own — without a
  * release or a main to restart from it refuses, a copy compared with itself is always up to date; a `--link` clone
  * restarts too — a project follows releases, and the clone's main would compare its package with no version at all.
  * LAUNCHED marks the restarted process: a clone bunx serves (tests) doesn't restart again.
@@ -595,7 +571,7 @@ function toRelease(argv: string[]): number | null {
   } catch (e) {
     throw new Error(`can't find out the latest Elves release — ${reason(e)}`);
   }
-  if (!to && !clone && samePath(SRC, path.join(os.homedir(), CANON))) throw new Error("no Elves release and no main to run from — the machine's copy only launches one");
+  if (!to && !clone && samePath(SRC, path.join(os.homedir(), PLUGIN))) throw new Error("no Elves release and no main to run from — the machine's copy only launches one");
   if (!to) return null;
   const env: NodeJS.ProcessEnv = { ...process.env, [LAUNCHED]: "1" };
   delete env.ELVES_RELEASE;
@@ -678,11 +654,8 @@ function sameFile(a: string, b: string) {
   return readFileSync(a).equals(readFileSync(b));
 }
 
-/** Dry run of a copy: how directory dst differs from the files expected (path in dst → source). */
+/** Into the dry run's list: how directory dst differs from the files expected (path in dst → source). */
 function diffTree(expected: Map<string, string>, dst: string) {
-  const st = lstat(dst);
-  if (!st) return change("+", dst + "/");
-  if (!st.isDirectory()) return change("~", dst);
   const actual = walk(dst);
   for (const [rel, src] of expected) {
     const have = actual.get(rel);
@@ -690,19 +663,6 @@ function diffTree(expected: Map<string, string>, dst: string) {
     else if (!sameFile(src, have)) change("~", path.join(dst, rel));
   }
   for (const [rel, have] of actual) if (!expected.has(rel)) change("-", have);
-}
-
-/** Directory dst — a copy of directory src or, in linkMode, a symlink to it; the previous contents of dst go entirely. */
-function placeDir(src: string, dst: string, root: string, linkMode: boolean) {
-  if (dry) {
-    if (!linkMode) return diffTree(walk(src), dst);
-    if (lstat(dst) && !lstat(dst)?.isSymbolicLink()) return change("~", dst + "/");
-    return void link(src, dst, root);
-  }
-  remove(dst);
-  if (linkMode) return void link(src, dst, root);
-  mkdirSync(path.dirname(dst), { recursive: true });
-  cpSync(src, dst, { recursive: true });
 }
 
 /** Elves skills: skills/<name> directories with SKILL.md. */
@@ -725,27 +685,70 @@ function copyFiles(src: string): Map<string, string> {
 }
 
 /**
- * Elves on the machine: `~/.agents/elves/` — a copy of the release (`copyFiles`: the canon and the plugin) or, with
- * `--link`, a symlink to the clone. A copy installing itself (its `bin/elves.ts`) leaves its files as they are.
+ * A directory at PLUGIN the install put there: the plugin's manifest of this name or the copy's own — a cut-off or
+ * damaged copy keeps one of them. Any other directory is someone else's.
  */
-function installRules(src: string, root: string, linkMode: boolean) {
-  const canon = path.join(root, CANON);
-  if (linkMode) return placeDir(src, canon, root, true);
-  if (samePath(src, canon)) return;
-  const files = copyFiles(src);
-  if (dry) return diffTree(files, canon);
-  remove(canon);
-  for (const [rel, file] of files) {
-    mkdirSync(path.dirname(path.join(canon, rel)), { recursive: true });
-    cpSync(file, path.join(canon, rel));
-  }
-  const docs = [...files.keys()].filter((rel) => rel.startsWith("docs/")).length;
-  note(`${path.relative(root, canon)}/ ← AGENTS.md, claude/CLAUDE.md, docs/ (${docs}), the plugin: skills/ (${sourceSkills(src).length}), hooks/, agents/, bin/`);
+function ownPlugin(dir: string) {
+  if (existsSync(path.join(dir, MANIFEST))) return true;
+  return readSettings(path.join(dir, PLUGIN_MANIFEST))?.name === "elves";
 }
 
-/** The install's `.agents/elves.json`. */
+/**
+ * Elves on the machine — the plugin with the canon (PLUGIN): a copy of the release (`copyFiles`) with its manifest — the
+ * SHA and the release tag it was installed from — or, with `--link`, a symlink to the clone. The manifest is written
+ * first: a run cut off midway (an agent's sandbox refuses writes to `.claude/skills`) leaves a directory the repeat
+ * knows as its own. A copy that already matches isn't rewritten, a symlink that already points there neither: an update
+ * without changes mustn't fail in the sandbox. A copy installing itself (its `bin/elves.ts`) leaves its files as they
+ * are. A dry run doesn't compare the SHA and the tag: the install is up to date if what it installs matches. A plugin
+ * without PLUGIN_MANIFEST Claude Code doesn't load — named.
+ * @returns false — someone else's directory is there: nothing is installed
+ */
+function installPlugin(src: string, home: string, linkMode: boolean): boolean {
+  const dst = path.join(home, PLUGIN);
+  const st = lstat(dst);
+  const copy = Boolean(st?.isDirectory());
+  if (st && !st.isSymbolicLink() && !(copy && ownPlugin(dst))) {
+    const text = "already exists and isn't the Elves plugin — left, nothing is installed; move it away to install Elves";
+    if (dry) change("~", dst, { note: text });
+    else warn(`~/${PLUGIN} ${text}`);
+    return false;
+  }
+  if (copy && !existsSync(path.join(dst, PLUGIN_MANIFEST))) change("~", dst, { note: `the Elves plugin isn't loaded: no ${PLUGIN_MANIFEST} in it` });
+  if (linkMode) {
+    if (copy && dry) return change("~", dst, { note: PLUGIN_NOTE }), true;
+    if (copy) remove(dst);
+    link(src, dst, home, PLUGIN_NOTE);
+    if (dry || existsSync(path.join(dst, PLUGIN_MANIFEST))) return true;
+    return warn(`~/${PLUGIN} — the Elves plugin isn't loaded: no ${PLUGIN_MANIFEST} in ${src}`), true;
+  }
+  if (copy && samePath(src, dst)) return true;
+  const files = copyFiles(src);
+  const manifest = path.join(dst, MANIFEST);
+  const diff = () => diffTree(new Map([...files, [MANIFEST, manifest]]), dst);
+  if (dry) return copy ? diff() : change(st ? "~" : "+", dst, { note: PLUGIN_NOTE }), true;
+  const sha = sourceSha(src);
+  const text = JSON.stringify({ ...(sha ? { sha } : {}), ...(release ? { tag: release } : {}) }, null, 2) + "\n";
+  if (copy && !dryRun(diff).length) {
+    if (readFileSync(manifest, "utf8") !== text) writeFileSync(manifest, text);
+    return true;
+  }
+  remove(dst);
+  mkdirSync(path.dirname(manifest), { recursive: true });
+  writeFileSync(manifest, text);
+  for (const [rel, file] of files) {
+    mkdirSync(path.dirname(path.join(dst, rel)), { recursive: true });
+    cpSync(file, path.join(dst, rel));
+  }
+  const docs = [...files.keys()].filter((rel) => rel.startsWith("docs/")).length;
+  note(`~/${PLUGIN}/ ← AGENTS.md, claude/CLAUDE.md, docs/ (${docs}), skills/ (${sourceSkills(src).length}), hooks/, agents/, bin/ (${PLUGIN_NOTE})`);
+  return true;
+}
+
+/**
+ * The install's `.agents/elves.json`: the machine's copy — `sha`, `tag`; a project — the rest. `clone` and `skills` — the
+ * machine's manifest of a previous version (`oldAgentsDir`).
+ */
 interface Manifest {
-  source?: string;
   sha?: string;
   tag?: string;
   clone?: string;
@@ -765,81 +768,22 @@ function readManifest(root: string): Manifest {
 }
 
 /**
- * Skills: `.agents/skills/<name>` — a symlink into the installed Elves' skills (`.agents/elves/skills/<name>` of the
- * copy, with `--link` the clone's): the path of the Agent Skills standard, which the owner's rules (the sandbox's
- * `excludedCommands`, `permissions`) and printed commands name; Claude Code takes the skills from the plugin
- * (`pluginLink`). A copy of a previous version there is replaced by the link (`oldSkillCopy`). Someone else's directory with the same
- * name is left alone; skills from a previous install that Elves no longer has are removed. `.agents/elves.json` holds
- * the source SHA, the release tag and the installed skills; a dry run doesn't compare the SHA and the tag: the install
- * is up to date if what it installs matches (a release that changes only the installer doesn't touch projects). The
- * one caller is the machine install (`installGlobal`): the manifest holds only the install fields — source, sha, tag,
- * clone, skills; the project's fields (auto, language, env, batch) live in the project's manifest (`manifestText`) and
- * aren't carried here.
- * The order survives a run cut off midway (an agent's sandbox refuses writes to `.claude/skills`): skills Elves no
- * longer has go while the old manifest still lists them, and the new manifest is written before the links — a repeat
- * run takes them for the flow's and finishes the install instead of leaving them as someone else's.
- * @returns installed skills
+ * What is installed on the machine: a symlink at PLUGIN — the `--link` clone it leads to; a copy — its manifest; the
+ * layout of a previous version (`oldAgentsDir`) — its manifest `~/.agents/elves.json`; nothing — empty.
  */
-function installSkills(src: string, root: string, linkMode: boolean) {
-  const manifestPath = path.join(root, MANIFEST);
-  const before = readManifest(root).skills ?? [];
-  const names = sourceSkills(src);
-  const installed = names.filter((name) => {
-    const dst = path.join(root, ".agents/skills", name);
-    const st = lstat(dst);
-    if (!st || st.isSymbolicLink() || oldSkillCopy(name, before)) return true;
-    warn(`${path.relative(root, dst)} already exists and isn't an Elves skill — left; remove it to install the Elves skill`);
-    return false;
-  });
-  for (const name of before.filter((n) => !names.includes(n))) {
-    const dst = path.join(root, ".agents/skills", name);
-    if (dry) {
-      if (lstat(dst)) change("-", dst + "/");
-      continue;
-    }
-    remove(dst);
-    note(`${path.relative(root, dst)} — removed: Elves no longer has it`);
-  }
-  const clone = linkMode ? path.resolve(src) : undefined; // a --link machine: check and update find the clone by it
-  if (dry) {
-    const m = readManifest(root);
-    if (m.source !== SOURCE || JSON.stringify(m.skills) !== JSON.stringify(installed) || m.clone !== clone || !existsSync(manifestPath)) change(existsSync(manifestPath) ? "~" : "+", manifestPath);
-  } else {
-    const sha = sourceSha(src);
-    const manifest = { source: SOURCE, ...(sha ? { sha } : {}), ...(release ? { tag: release } : {}), ...(clone ? { clone } : {}), skills: installed };
-    mkdirSync(path.dirname(manifestPath), { recursive: true });
-    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
-  }
-  const skills = path.join(linkMode ? src : path.join(root, CANON), "skills");
-  for (const name of installed) placeDir(path.join(skills, name), path.join(root, ".agents/skills", name), root, true);
-  return installed;
-}
-
-/**
- * A skill's copy a release before the plugin put into `~/.agents/skills` (TRANSITIONS): a directory there under a
- * name its manifest lists is the flow's — the link replaces it; any other directory is someone else's.
- */
-const oldSkillCopy = (name: string, before: string[]) => before.includes(name);
-
-/**
- * The Elves plugin (PLUGIN_LINK): one link `~/.claude/skills/elves` to the installed Elves — the copy, with `--link` the
- * clone. In place, but the target without the plugin's manifest — Claude Code doesn't load it: a dry run names that.
- */
-function pluginLink(src: string, home: string, linkMode: boolean) {
-  const target = linkMode ? src : path.join(home, CANON);
-  const dst = path.join(home, PLUGIN_LINK);
-  if (!link(target, dst, home, PLUGIN_NOTE) || !lstat(dst) || existsSync(path.join(dst, PLUGIN_MANIFEST))) return;
-  const text = `the Elves plugin isn't loaded: no ${PLUGIN_MANIFEST} in ${target}`;
-  if (dry) change("~", dst, { note: text });
-  else warn(`${PLUGIN_LINK} — ${text}`);
+function machineInstall(home: string): Manifest {
+  const dst = path.join(home, PLUGIN);
+  const st = lstat(dst);
+  if (st?.isDirectory()) return readManifest(dst);
+  const to = st?.isSymbolicLink() ? path.resolve(path.dirname(dst), readlinkSync(dst)) : null;
+  return to && to !== path.join(home, OLD_CANON) ? { clone: to } : readManifest(home);
 }
 
 /**
  * The skill links a previous version put into `~/.claude/skills` — `<name>` → `~/.agents/skills/<name>` for an Elves
- * skill (the previous manifest's `before` or this release's `skills`) or one that leads nowhere — go: the plugin gives
+ * skill (`before` — the previous version's manifest — or this release's `skills`) or one that leads nowhere — go: the plugin gives
  * this release's skill as `elves:<name>`, with the link Claude Code would have both; a skill this release doesn't have
- * the plugin doesn't give either — its reason is that of its `.agents/skills/<name>` (`installSkills`). The agent
- * retells these lines to the user as what changed. Someone else's link or directory stays, and so does a link of a
+ * the plugin doesn't give either. The agent retells these lines to the user as what changed. Someone else's link or directory stays, and so does a link of a
  * skill that isn't Elves' (`bunx skills` links its skills the same way). A transition (TRANSITIONS).
  */
 function oldSkillLinks(home: string, before: string[], skills: string[]) {
@@ -1049,15 +993,17 @@ function composeOutsideQueue(root: string) {
  * of a reference that is no longer a rule (its `paths:` gone, the reference removed) goes; someone else's rule stays.
  */
 function claudeRules(src: string, root: string) {
-  link(path.join(root, CANON, "AGENTS.md"), path.join(root, RULES.agents), root);
-  link(path.join(root, CANON, "claude/CLAUDE.md"), path.join(root, RULES.claude), root);
+  link(path.join(root, PLUGIN, "AGENTS.md"), path.join(root, RULES.agents), root);
+  link(path.join(root, PLUGIN, "claude/CLAUDE.md"), path.join(root, RULES.claude), root);
   const rules = pathRules(src);
-  for (const r of rules) link(path.join(root, CANON, "docs", r.file), path.join(root, ruleOf(r.file)), root, `loads with ${r.paths.join(", ")}`);
+  for (const r of rules) link(path.join(root, PLUGIN, "docs", r.file), path.join(root, ruleOf(r.file)), root, `loads with ${r.paths.join(", ")}`);
   const dir = path.join(root, ".claude/rules");
   const wanted = new Set(rules.map((r) => path.basename(ruleOf(r.file))));
   for (const f of lstat(dir)?.isDirectory() ? readdirSync(dir) : []) {
     const p = path.join(dir, f);
-    if (wanted.has(f) || !lstat(p)?.isSymbolicLink() || !readlinkSync(p).includes(`${CANON}/docs/`)) continue;
+    if (wanted.has(f) || !lstat(p)?.isSymbolicLink()) continue;
+    const to = path.resolve(dir, readlinkSync(p));
+    if (![PLUGIN, OLD_CANON].some((canon) => to.startsWith(path.join(root, canon, "docs") + path.sep))) continue;
     if (dry) change("-", p, { note: "the reference is no longer a rule" });
     else rmSync(p), note(`${path.relative(root, p)} — removed: the reference is no longer a rule`);
   }
@@ -1069,8 +1015,8 @@ const ruleOf = (file: string) => `.claude/rules/elves-${file}`;
 /**
  * The references that are Claude Code's path-scoped rules (#846): `docs/*.md` with a `paths:` list in the frontmatter.
  * Claude Code loads such a rule when the agent reads or edits a matching file — the reference reaches the agent by
- * itself instead of «read it when needed»; one without `paths:` is a document for people (installation, other agents,
- * the prompt cache) and isn't linked. Only the YAML list form (`  - "<glob>"`) the references use is read.
+ * itself instead of «read it when needed»; one without `paths:` is a document for people (installation, the
+ * prompt cache) and isn't linked. Only the YAML list form (`  - "<glob>"`) the references use is read.
  */
 export function pathRules(src: string): { file: string; paths: string[] }[] {
   const dir = path.join(src, "docs");
@@ -1236,39 +1182,39 @@ function worktreeInclude(root: string) {
   note(`${WORKTREE_INCLUDE} — ${what}`);
 }
 
-/** The block linking to the rules in the project's AGENTS.md: at the start of the file, a repeated install replaces it. */
-function agentsBlock(root: string) {
-  const file = path.join(root, "AGENTS.md");
-  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const out = agentsWith(text);
-  if (out !== text) {
-    if (dry) return change(text ? "~" : "+", file);
-    writeFileSync(file, out);
-    touch("AGENTS.md");
-  }
-  note(`AGENTS.md — a block linking to ~/${CANON}/AGENTS.md on the machine`);
+/** A text without the Elves block between two markers: the text around it joined by `joint`; no block — as is, nothing around it — empty. */
+function withoutBlock(text: string, begin: string, end: string, joint: string) {
+  const b = text.indexOf(begin);
+  const e = text.indexOf(end, b);
+  if (b < 0 || e < 0) return text;
+  const rest = [text.slice(0, b).replace(/\n+$/, ""), text.slice(e + end.length).replace(/^\n+|\n+$/g, "")].filter(Boolean).join(joint);
+  return rest ? rest + "\n" : "";
 }
 
-/** The project's AGENTS.md text with the block in place: the block of an earlier install replaced. */
-function agentsWith(text: string) {
-  const b = text.indexOf(BEGIN);
-  const e = text.indexOf(END, b);
-  if (b >= 0 && e >= 0) return text.slice(0, b) + BLOCK + text.slice(e + END.length);
-  return text ? `${BLOCK}\n\n${text}` : `${BLOCK}\n`;
+/** What the install and a dry run say about the block of a previous version (`oldAgentsBlock`). */
+const OLD_BLOCK_NOTE = "the block of a previous version linking to the canon: Claude Code loads the canon by the machine's rules";
+
+/**
+ * The block linking to the canon on the machine a previous version put into the project's AGENTS.md (until #957) goes:
+ * Claude Code has the canon from `~/.claude/rules`. The project's own text stays; a file that held only the block is
+ * removed. A transition (TRANSITIONS).
+ */
+function oldAgentsBlock(root: string) {
+  const file = path.join(root, "AGENTS.md");
+  if (!existsSync(file)) return;
+  const text = readFileSync(file, "utf8");
+  const out = withoutBlock(text, "<!-- elves:begin", "<!-- elves:end -->", "\n\n");
+  if (out === text) return;
+  if (dry) return void change(out ? "~" : "-", file, { note: OLD_BLOCK_NOTE });
+  if (out) writeFileSync(file, out);
+  else rmSync(file);
+  touch("AGENTS.md");
+  note(`AGENTS.md — removed ${OLD_BLOCK_NOTE}`);
 }
 
 const GI_BEGIN = "# elves:begin";
 const GI_END = "# elves:end";
 const GI_HEAD = `${GI_BEGIN} — flow files git would otherwise ignore; set by \`${RUN} install\`, don't edit by hand`;
-
-/** `.gitignore` without the Elves block; no block — as is. */
-function withoutGiBlock(text: string) {
-  const b = text.indexOf(GI_BEGIN);
-  const e = text.indexOf(GI_END, b);
-  if (b < 0 || e < 0) return text;
-  const rest = [text.slice(0, b).replace(/\n+$/, ""), text.slice(e + GI_END.length).replace(/^\n+|\n+$/g, "")].filter(Boolean).join("\n");
-  return rest ? rest + "\n" : "";
-}
 
 /** The block goes at the end of `.gitignore`: an exception works only if it comes after the ignoring rule. */
 function withGiBlock(base: string, lines: string[]) {
@@ -1319,12 +1265,12 @@ const PROJECT_SETTINGS = ".claude/settings.json";
 
 /**
  * What the install puts into a project and what must go into the commit: the manifest, the shim — without it in the
- * commit a package.json check fails in CI and another checkout (#558, question 4), — AGENTS.md, `.worktreeinclude` and,
- * without auto, `.claude/settings.json` with the ask rules: another checkout asks too. With auto the file is the
+ * commit a package.json check fails in CI and another checkout (#558, question 4), — `.worktreeinclude` and, without auto,
+ * `.claude/settings.json` with the ask rules: another checkout asks too. With auto the file is the
  * project's own, if any: an ignored one stays ignored.
  */
 function flowFiles(root: string) {
-  const files = [MANIFEST, SLOT_SHIM, "AGENTS.md", WORKTREE_INCLUDE, ...(autoOf(root) ? [] : [PROJECT_SETTINGS])];
+  const files = [MANIFEST, SLOT_SHIM, WORKTREE_INCLUDE, ...(autoOf(root) ? [] : [PROJECT_SETTINGS])];
   return files.filter((p) => lstat(path.join(root, p))?.isDirectory() === false);
 }
 
@@ -1395,7 +1341,7 @@ function gitignoreFlow(root: string) {
     if (text) writeFileSync(file, text);
     else rmSync(file, { force: true });
   };
-  const base = withoutGiBlock(before);
+  const base = withoutBlock(before, GI_BEGIN, GI_END, "\n");
   let lines: string[] = [];
   const fixed = new Map<string, Ignored>();
   let stuck = new Map<string, Ignored>();
@@ -1590,16 +1536,16 @@ function packageDependency(root: string, version: string | null) {
 }
 
 /**
- * The project's thin flow (#552): the manifest, the shim, the AGENTS.md block, the ask rules of a project without auto
+ * The project's thin flow (#552): the manifest, the shim, the ask rules of a project without auto
  * and `.worktreeinclude` (#840), the package.json scripts, the package version and the `.gitignore` exceptions; the
- * cloud session's hook of a previous version goes (`oldCloudHook`); `bun install` runs after every package.json
+ * cloud session's hook and the AGENTS.md block of a previous version go (`oldCloudHook`, `oldAgentsBlock`); `bun install` runs after every package.json
  * edit. auto and language — the project's mode and language; only `install` sets them (a flag or a question in the
  * terminal), `update` and `check` go with the manifest's previous value.
  */
 function installProject(root: string, auto = autoOf(root), language = languageOf(root)) {
   projectManifest(root, auto, language);
   slotShim(root);
-  agentsBlock(root);
+  oldAgentsBlock(root);
   oldCloudHook(root);
   askRules(root, auto);
   worktreeInclude(root);
@@ -1611,25 +1557,27 @@ function installProject(root: string, auto = autoOf(root), language = languageOf
 }
 
 /**
- * Other agents' global rule files a previous version wrote — a symlink to the canon's AGENTS.md: Codex until #836,
- * Gemini CLI, Copilot, OpenCode and Amp until #848. Elves is for Claude Code now; another agent connects the canon
- * itself (docs/other-agents.md).
+ * What a previous version kept in `~/.agents` (until #957) goes: the copy or the link to the clone `~/.agents/elves`, its
+ * manifest and the skills the manifest lists in `~/.agents/skills` — links into the installed Elves, before the plugin
+ * copies. A skill not in the manifest is someone else's (`bunx skills` puts its own there), and stays; `skills/` and
+ * `~/.agents` go if nothing is left in them. The manifest goes last: a repeat of a run cut off midway still knows the
+ * skills. A rule of `~/.claude/settings.json` that names a removed skill's path is the owner's — named with the new path,
+ * the file isn't touched. A transition (TRANSITIONS).
  */
-const OLD_AGENT_RULES = [".codex/AGENTS.md", ".gemini/GEMINI.md", ".copilot/copilot-instructions.md", ".config/opencode/AGENTS.md", ".config/amp/AGENTS.md"];
-
-/**
- * The rule files of `OLD_AGENT_RULES` go — only ours: a symlink into the canon, the way a previous version wrote it;
- * someone else's file or symlink — the user's own rules — stays. The agent's directory stays too: the install never
- * created it. A transition (TRANSITIONS).
- */
-function oldAgentRules(home: string) {
-  const canon = path.join(home, CANON) + path.sep;
-  for (const rel of OLD_AGENT_RULES) {
-    const file = path.join(home, rel);
-    if (!lstat(file)?.isSymbolicLink() || !path.resolve(path.dirname(file), readlinkSync(file)).startsWith(canon)) continue;
-    if (dry) change("-", file);
-    else rmSync(file), note(`~/${rel} — removed: Elves is for Claude Code; another agent connects the canon itself — ~/${CANON}/docs/other-agents.md`);
+function oldAgentsDir(home: string) {
+  const skills = (readManifest(home).skills ?? []).map((name) => `.agents/skills/${name}`);
+  const found = [...skills, OLD_CANON, MANIFEST].filter((rel) => lstat(path.join(home, rel)));
+  if (!found.length) return;
+  for (const rel of found) {
+    const why = `a previous version's: Elves on the machine is ~/${PLUGIN}`;
+    if (dry) change("-", path.join(home, rel), { note: why });
+    else remove(path.join(home, rel)), note(`~/${rel} — removed: ${why}`);
   }
+  if (dry) return;
+  for (const dir of [".agents/skills", ".agents"].map((rel) => path.join(home, rel))) if (lstat(dir)?.isDirectory() && !readdirSync(dir).length) rmSync(dir, { recursive: true });
+  const settings = path.join(home, ".claude/settings.json");
+  const text = existsSync(settings) ? readFileSync(settings, "utf8") : "";
+  if (skills.some((rel) => text.includes(`${rel}/`))) warn(`~/.claude/settings.json names ~/.agents/skills/<name> in your rules — the path is ~/${PLUGIN}/skills/<name> now: change it yourself, install doesn't`);
 }
 
 /**
@@ -1699,28 +1647,19 @@ function oldCommand(home: string) {
 }
 
 /**
- * The machine (#557): Elves in `~/.agents/elves/` — a copy or, with `--link`, a symlink to the clone — with Claude
- * Code's rules `~/.claude/rules/elves*.md` (`installRules`, `claudeRules`), the skills' links and the plugin's link
- * (`pluginLink`); what a previous version put go — other agents' rule files (`oldAgentRules`), the skill links of
- * `~/.claude/skills` (`oldSkillLinks`), the hooks of `~/.claude/settings.json` (`oldHooks`) and the `elves` command on
- * the terminal's PATH (`oldCommand`). The plugin's link comes before them: the sandbox refuses it — the previous
- * links and hooks still work. Claude Code is on the machine — `~/.claude` or `claude` on PATH.
+ * The machine (#557): the plugin with the canon (`installPlugin`) and Claude Code's rules `~/.claude/rules/elves*.md`
+ * (`claudeRules`); what a previous version put goes — the skill links of `~/.claude/skills` (`oldSkillLinks`), the hooks
+ * of `~/.claude/settings.json` (`oldHooks`), its files in `~/.agents` (`oldAgentsDir`) and the `elves` command on the
+ * terminal's PATH (`oldCommand`). The plugin comes before them: the sandbox refuses it — the previous layout still works.
+ * @returns false — nothing is installed (`installPlugin`)
  */
-function installGlobal(src: string, linkMode: boolean) {
+function installGlobal(src: string, linkMode: boolean): boolean {
   const home = os.homedir();
-  const has = (dir: string, cmd = "") => existsSync(path.join(home, dir)) || (cmd !== "" && onPath(cmd));
-  const claude = has(".claude", "claude");
-  const before = readManifest(home).skills ?? [];
-  installRules(src, home, linkMode);
-  const skills = installSkills(src, home, linkMode);
-  oldAgentRules(home);
-
-  if (claude) {
-    claudeRules(src, home);
-    pluginLink(src, home, linkMode);
-    oldSkillLinks(home, before, skills);
-    oldHooks(home);
-  }
+  if (!installPlugin(src, home, linkMode)) return false;
+  claudeRules(src, home);
+  oldSkillLinks(home, readManifest(home).skills ?? [], sourceSkills(src));
+  oldHooks(home);
+  oldAgentsDir(home);
 
   // The default location of the personal configuration. ELVES_CONFIG_DIR is deliberately not read here: the
   // variable overrides the whole directory and needs no symlink — the skills' scripts look where it points
@@ -1739,8 +1678,9 @@ function installGlobal(src: string, linkMode: boolean) {
       note(`${CONFIG} → ${priv}`);
     }
   }
-  // the last step: an agent's sandbox may refuse a directory of PATH — the canon and the plugin are in place
+  // the last step: an agent's sandbox may refuse a directory of PATH — the plugin and the rules are in place
   oldCommand(home);
+  return true;
 }
 
 /** A dry-run install: what it would change. */
@@ -1830,9 +1770,9 @@ const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "optionalDepende
 /** The reference of Bun's built-in tools: its table of replacements is the one `check` reads (`bunBuiltins`). */
 const BUILTINS_DOC = "docs/bun.md";
 /** The rule the built-in lines name (epic #906, design 1): the reference on the machine, where the canon is. */
-const BUILTIN_RULE = `Elves projects use Bun's built-in tools, not the packages they replace (~/${CANON}/${BUILTINS_DOC})`;
+const BUILTIN_RULE = `Elves projects use Bun's built-in tools, not the packages they replace (~/${PLUGIN}/${BUILTINS_DOC})`;
 /** The rule the Playwright lines name (epic #906, design 2; #917): the same reference, its section on Playwright. */
-const PLAYWRIGHT_RULE = `Playwright's runner runs under Bun, its specs as ES modules (~/${CANON}/${BUILTINS_DOC})`;
+const PLAYWRIGHT_RULE = `Playwright's runner runs under Bun, its specs as ES modules (~/${PLUGIN}/${BUILTINS_DOC})`;
 
 /**
  * Whether a package.json command runs `playwright test` under Node: its bin goes by the shebang, and only `bun --bun`
@@ -1988,7 +1928,7 @@ function specScript(root: string): { lines: string[]; missing: boolean } {
 }
 
 /** Where a batch project's CI is described: the spec skill on the machine (`install -g`). */
-const BATCHES_DOC = "~/.agents/skills/spec/ci.md, «Batches»";
+const BATCHES_DOC = `~/${PLUGIN}/skills/spec/ci.md, «Batches»`;
 /** A batch branch for a workflow's `on.pull_request` filter — the name `task queue` gives (the github skill). */
 const BATCH_SAMPLE = "batch/2026-01-01-1";
 
@@ -2096,19 +2036,13 @@ function manifestGit(root: string): { lines: string[]; missing: boolean } {
 /** The check failed: what and why. */
 const unavailable = (global: boolean, e: unknown): Result => ({ code: 2, text: `Elves ${global ? "on the machine" : "in the project"}: check unavailable — ${reason(e)}` });
 
-/** The clone a `--link` install on the machine refers to: the path from the manifest. null — a copy or not installed. */
-function linkedClone(home: string) {
-  const m = readManifest(home);
-  return typeof m.clone === "string" ? m.clone : null;
-}
-
 /** The install on the machine (global) or in the project: the root and whether the flow is there. */
 function target(global: boolean) {
   const home = os.homedir();
   const root = global ? home : projectRoot();
-  // the machine — by its canon or manifest; a project — by its manifest: the home directory is the machine's install,
+  // the machine — by the plugin, the canon's rule left without it or the manifest of a previous version; a project — by its manifest: the home directory is the machine's install,
   // not a project, and an Elves clone is the canon itself — its manifest keeps only the mode
-  const installed = global ? [CANON, MANIFEST].some((p) => lstat(path.join(root, p))) : Boolean(lstat(path.join(root, MANIFEST))) && !samePath(root, home) && !isElvesClone(root);
+  const installed = global ? [PLUGIN, RULES.agents, MANIFEST].some((p) => lstat(path.join(root, p))) : Boolean(lstat(path.join(root, MANIFEST))) && !samePath(root, home) && !isElvesClone(root);
   return { home, root, installed };
 }
 
@@ -2139,9 +2073,9 @@ function check(global: boolean): Result {
   const missing = !installed && !global && projectPackage(root) !== undefined ? locale.missingManifest(root) : null;
   if (missing) return { code: 1, manifest: true, text: `Elves ${where}: ❌ ${missing} — ${PACKAGE} is in package.json, the github skill refuses to write names without it` };
   if (!installed) return { code: 0, text: `Elves ${where}: not installed`, absent: true };
-  const clone = global ? linkedClone(home) : null;
-  if (clone) return checkLink(home, clone);
-  const changes = dryRun(() => (global ? installGlobal(SRC, false) : installProject(root)));
+  const machine = global ? machineInstall(home) : {};
+  if (machine.clone) return checkLink(home, machine.clone);
+  const changes = dryRun(() => void (global ? installGlobal(SRC, false) : installProject(root)));
   const fresh = ownLabel();
   // mode and language are project settings: the last lines, the session start (hook) sees them too
   const mode = global ? [] : modeLines(root);
@@ -2165,11 +2099,10 @@ function check(global: boolean): Result {
     const code = stack.lines.length || compose.violations || spec.missing || batch.missing || untracked.missing ? 1 : 0;
     return { code, stack: stack.lines.length > 0, compose: compose.violations, spec: spec.missing, untracked: untracked.missing, run: untracked.missing, text: [`Elves ${where}: up to date (${fresh})`, ...project].join("\n") };
   }
-  const m = readManifest(root);
   const fixable = ignored.some((c) => !c.manual);
   const lost = "ignores flow files — they are missing from the commit and other checkouts:";
   const exceptions = fixable ? " — adds exceptions to .gitignore" : "";
-  const installedAs = global ? (m.tag ?? short(m.sha) ?? "without SHA") : shownPackage(projectPackage(root));
+  const installedAs = global ? (machine.tag ?? short(machine.sha) ?? "without SHA") : shownPackage(projectPackage(root));
   const head = stale.length ? `Elves ${where}: behind — installed ${installedAs}, latest ${fresh}` : `Elves ${where}: up to date (${fresh}), but git ${lost}`;
   // update won't fix a personal rule — what to do is said in the ❌ line; a project's few lines — in the session's task
   const action = global
@@ -2197,8 +2130,7 @@ function check(global: boolean): Result {
 
 /**
  * A machine with `--link`: the clone against `origin/main` after `git fetch` — flow files the clone doesn't have yet
- * (the canon of the machine is the clone's: rules, references, skills, the plugin), and missing links (a new skill, the rules, the
- * plugin link). Commits without flow files aren't falling behind.
+ * (the canon of the machine is the clone's: rules, references, skills, the plugin), and missing links (the rules, the plugin). Commits without flow files aren't falling behind.
  */
 function checkLink(home: string, clone: string): Result {
   const where = `on the machine (clone ${clone})`;
@@ -2212,7 +2144,7 @@ function checkLink(home: string, clone: string): Result {
   } catch (e) {
     return { code: 2, text: `Elves ${where}: check unavailable — ${reason(e)}` };
   }
-  const all = dryRun(() => installGlobal(clone, true));
+  const all = dryRun(() => void installGlobal(clone, true));
   // warnings — what update doesn't fix: `!` lines, not falling behind
   const links = all.filter((c) => c.op !== "!");
   const warnings = changeLines(all.filter((c) => c.op === "!"), home, true);
@@ -2263,14 +2195,14 @@ function unreleased(clone: string): string[] {
  * falling behind.
  */
 function proxyLines(home: string): string[] {
-  if (!existsSync(path.join(home, ".agents/skills/task-env/scripts/task-env.ts"))) return [];
+  if (!existsSync(path.join(home, PLUGIN, TASK_ENV_SCRIPT))) return [];
   const name = proxyName();
   const r = spawnSync("docker", ["ps", "--all", "--filter", `label=com.docker.compose.project=${name}`, "--filter", "label=com.docker.compose.service=traefik", "--format", "{{.State}}"], { encoding: "utf8", timeout: 10_000 });
   const err = r.error as NodeJS.ErrnoException | undefined;
   if (err?.code === "ENOENT") return [];
   if (err || r.status !== 0) return [`  proxy *.localhost: Docker unavailable — ${err ? (err.code === "ETIMEDOUT" ? "docker didn't answer in 10 s" : err.message) : String(r.stderr).trim().split("\n")[0]}`];
   if (r.stdout.split("\n").includes("running")) return [`  proxy *.localhost: running (${name})`];
-  return ["  proxy *.localhost: not running — start: bun --no-env-file ~/.agents/skills/task-env/scripts/task-env.ts proxy up"];
+  return [`  proxy *.localhost: not running — start: bun --no-env-file ~/${PLUGIN}/${TASK_ENV_SCRIPT} proxy up`];
 }
 
 /**
@@ -2337,12 +2269,8 @@ function claudeSettings(home: string): Record<string, unknown> | null {
   }
 }
 
-/** A machine with Claude Code: `~/.claude` or `claude` on PATH (the desktop app alone has no `claude`). */
-const claudeMachine = (home: string) => existsSync(path.join(home, ".claude")) || onPath("claude");
-
 /** The line about the TTL not chosen on the machine (see CACHE_TTL) for `check -g` and the hook; nothing to say — none. */
 function cacheTtlLines(home: string): string[] {
-  if (!claudeMachine(home)) return [];
   const version = claudeVersion();
   if (version && olderVersion(version, CACHE_TTL_SINCE)) return [];
   const settings = claudeSettings(home);
@@ -2353,7 +2281,7 @@ function cacheTtlLines(home: string): string[] {
   if (!unset.length) return [];
   const what = `${unset.join(" and ")} ${unset.length > 1 ? "aren't" : "isn't"} set in ~/.claude/settings.json`;
   const why = "subagents, and the session on usage credits, keep the cache 5 minutes: after a longer pause (a CI wait, a long test run) the next turn writes the whole context again";
-  const price = `the hour costs 2× input per cache write instead of 1.25× (Claude Code ${CACHE_TTL_SINCE}+, ~/${CANON}/docs/prompt-cache.md)`;
+  const price = `the hour costs 2× input per cache write instead of 1.25× (Claude Code ${CACHE_TTL_SINCE}+, ~/${PLUGIN}/docs/prompt-cache.md)`;
   const command = settingsCommand("prompt cache TTL", unset, `v=>${JSON.stringify(CACHE_TTL_VALUES)}.includes(v)`, "1h");
   return [`  prompt cache TTL: ${what} — ${why}; ${price}. The owner's choice — the hour: ${command}; 5 minutes — "5m" in the same keys`];
 }
@@ -2364,14 +2292,13 @@ function cacheTtlLines(home: string): string[] {
  * task with its batch and `task close` can take longer. The key in `~/.claude/settings.json` that isn't a whole number
  * of at least CLEANUP_DAYS — a line for `check -g` and the hook with the owner's command that sets CLEANUP_DAYS;
  * `install -g` and `update -g` print the same, and none of them touches the file: the machine's settings are the
- * owner's, as MERGE_HINT. Only the user's file: the flow's machines have neither managed nor project values of it. Not
- * a Claude Code machine or a settings file that isn't JSON — no line, as with the TTL. The check's code stays: it's the
+ * owner's, as MERGE_HINT. Only the user's file: the flow's machines have neither managed nor project values of it. A
+ * settings file that isn't JSON — no line, as with the TTL. The check's code stays: it's the
  * owner's setting, not the flow falling behind.
  */
 const CLEANUP_DAYS = 365;
 
 function cleanupLines(home: string): string[] {
-  if (!claudeMachine(home)) return [];
   const settings = claudeSettings(home);
   if (!settings) return [];
   const days = settings.cleanupPeriodDays;
@@ -2498,7 +2425,7 @@ function hookSession(): string | null {
  */
 function githubScript(): string {
   const rel = "skills/github/scripts/github.ts";
-  const machine = path.join(os.homedir(), ".agents", rel);
+  const machine = path.join(os.homedir(), PLUGIN, rel);
   return existsSync(machine) ? machine : path.join(SRC, rel);
 }
 
@@ -2541,7 +2468,7 @@ function hook(failed?: unknown) {
   const resume = resumeLines();
   if (!shown.length && !resume.length) return 0;
   const tail = [];
-  // the machine's update touches only ~/.agents and the plugin's link — the session does it; a project's — a few lines in the
+  // the machine's update touches only ~/.claude — the session does it; a project's — a few lines in the
   // branch of the session's task
   if (machine?.behind) tail.push("The machine is behind — update -g, tell the user what changed (update lists it), re-read what was updated.");
   if (project?.behind) tail.push("The project's flow is behind — update in the session's task: it bumps the package version in package.json and the lockfile; tell the user what changed, commit it with the task.");
@@ -2621,12 +2548,11 @@ function belowFloor(tag: string | null | undefined, install: string): string | n
 function update(global: boolean) {
   if (global) {
     const home = os.homedir();
-    const clone = linkedClone(home);
-    if (clone) return updateLink(clone);
-    const from = readManifest(home);
+    const from = machineInstall(home);
+    if (from.clone) return updateLink(from.clone);
     const old = belowFloor(from.tag, "install -g");
     if (old) return warn(old), 2;
-    installGlobal(SRC, false);
+    if (!installGlobal(SRC, false)) return 2;
     note(whatChanged(from).join("\n"));
     ownerNotes();
     return 0;
@@ -2733,7 +2659,7 @@ function changeItems(repo: string, range: string): string[] {
 /**
  * A `--link` clone: only main and without changes in tracked files — otherwise a refusal (code 1), the clone is left
  * alone: that's the user's work. Then `git pull --ff-only` and `install -g --link` with the code of the updated clone:
- * this process may have loaded its old version, and new skills need links too.
+ * this process may have loaded its old version, and new references need rules too.
  */
 function updateLink(clone: string) {
   let branch = "";
@@ -2909,9 +2835,9 @@ const MERGE_HINT = (language: string) =>
   ].join("\n");
 
 /**
- * No permission to write — usually an agent's sandbox: Claude Code's refuses writes to `.claude/skills` of a project
- * and to `~/.agents`. Instead of a stack — what was refused and the same command for the owner's terminal: the install
- * order (installSkills) lets a repeat run finish it. Not a permission error — false, the caller handles it.
+ * No permission to write — usually an agent's sandbox: Claude Code's refuses writes to `.claude/skills`.
+ * Instead of a stack — what was refused and the same command for the owner's terminal: the install order
+ * (`installPlugin`) lets a repeat run finish it. Not a permission error — false, the caller handles it.
  * @returns the error was reported
  */
 function denied(e: unknown, argv: string[], global: boolean) {
@@ -3014,7 +2940,7 @@ export async function main(argv: string[]): Promise<number> {
   try {
     // the TTL and transcript cleanup lines — after the install: the machine's settings are the owner's, as the merge
     // rule (MERGE_HINT)
-    if (global) return installGlobal(SRC, linkMode), ownerNotes(), 0;
+    if (global) return installGlobal(SRC, linkMode) ? (ownerNotes(), 0) : 2;
     const root = projectRoot();
     // a project not on Bun — refused before the questions and any change (epic #906), with check's lines
     const notBun = isElvesClone(root) ? [] : bunStack(root).notBun;

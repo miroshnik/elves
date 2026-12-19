@@ -145,7 +145,7 @@ describe("README представляет флоу по имени", () => {
   });
 
   it("README называет стек флоу — Claude Code, Bun и GitHub — в строке под слоганом и в «What it is», с исключениями Playwright и Next.js и проверкой elves check", () => {
-    expect(README).toMatch(/^For Claude Code, Bun and GitHub · another agent — \[[^\]]+\]\(docs\/other-agents\.md\)$/m);
+    expect(README).toMatch(/^For Claude Code, Bun and GitHub$/m);
     const what = sectionOf(README, "What it is");
     for (const part of ["**Claude Code, Bun and GitHub**", "**Claude Code**", "**Bun**", "**GitHub**", "Playwright", "Next.js", "`elves check`"]) expect(what).toContain(part);
   });

@@ -42,7 +42,7 @@ describe("check -g называет прокси на машине: работа
   afterEach(() => sb.cleanup());
 
   const check = (state: string, extra: Record<string, string> = {}) => elves(sb, ["check", "-g"], { env: { FAKE_DOCKER: state, FAKE_DOCKER_LOG: log, ...extra } });
-  const START = "start: bun --no-env-file ~/.agents/skills/task-env/scripts/task-env.ts proxy up";
+  const START = "start: bun --no-env-file ~/.claude/skills/elves/skills/task-env/scripts/task-env.ts proxy up";
 
   it("`check -g` называет незапущенный прокси и команду его запуска", () => {
     for (const state of ["none", "exited"]) {

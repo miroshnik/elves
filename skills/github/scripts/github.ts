@@ -6109,8 +6109,8 @@ function unlinkedPrs(io: Io, slug: string, number: number): { base: string; prs:
 type UnlinkedPr = Issue["prs"][number] & { why: string };
 
 /**
- * The est script next to the skill (`../est/scripts/est.ts`: the project copy, `~/.agents/skills` and the clone are
- * laid out this way).
+ * The est script next to the skill (`../est/scripts/est.ts`: the plugin, the package and the clone are laid out
+ * this way).
  */
 const estScript = (io: Io) => io.env["ELVES_EST"] ?? path.resolve(import.meta.dir, "../../est/scripts/est.ts");
 
@@ -6708,8 +6708,8 @@ const tail = (r: RunResult, n = 20) => `${r.stdout}\n${r.stderr}`.split("\n").fi
 const failure = (l: string) => l.trim().replace(/\s*\[[\d.]+\s*m?s\]$/, "").replace(/^(\S+?)\(\d+,\d+\)(?=:)/, "$1");
 
 /**
- * Waiting for the bug to close — the ci-wait script next to it (`../ci-wait`: the project copy, `~/.agents/skills` and
- * the clone are laid out this way).
+ * Waiting for the bug to close — the ci-wait script next to it (`../ci-wait`: the plugin, the package and the clone
+ * are laid out this way).
  */
 const WAIT_CI = path.resolve(import.meta.dir, "../../ci-wait/scripts/wait-ci.sh");
 // a red check outcome: cancelled (a rerun, a new commit) and waiting for a human's decision aren't red
