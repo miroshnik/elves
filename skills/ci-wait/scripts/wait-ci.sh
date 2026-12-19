@@ -9,7 +9,6 @@
 # An Actions run at the SHA that failed without a single job (workflow not parsed, not started) — FAIL with the file path:
 # it gives no check-run, and without it the outcome came down to hosting statuses alone. An unfinished run without
 # check-runs (queued) — pending: there is a run at the SHA, but it has no checks yet.
-# The spec publish job (spec-publish) is not a check: neither awaited nor a FAIL — only by --context.
 # An empty list of checks — pending; PASS counts when a snapshot without pending repeats
 # two polls in a row (late-registering checks don't slip through) and there are no fewer checks
 # than --expect; a snapshot without pending on the deadline gets its confirming poll past it, at most one
@@ -131,10 +130,6 @@ api() {
 # the file path) or didn't start (its check suite has no check-runs); such a run is a failed check with the file path
 # and a link. An unfinished run without check-runs (queued) — pending with the path: there is a run at the SHA, and
 # without this line the outcome came down to hosting statuses (#360).
-# The spec publish job (the spec skill, ci.md; "<job> / spec-publish" — the same job in a reusable workflow) — publishing
-# the documentation, not a check: it is neither awaited nor a FAIL, only by --context (#443). A copy — in the github
-# skill's premerge (SPEC_PUBLISH): its red isn't a red main; both answer by one table, tests/standards/scripts/spec-publish-job.
-SPEC_PUBLISH='^(.+ / )?spec-publish$'
 # The state of each check-run name (jq check_states over REST check-runs): no conclusion — pending, whatever the status
 # (GitHub may leave a finished job in_progress with its conclusion set, #931); success — pass;
 # neutral, skipped — skipping; cancelled — cancel; any other conclusion — fail. Reruns of one name — the last check-run
@@ -163,7 +158,7 @@ checks() {
     | .workflow_runs = ($all - $other) | .foreign = [$other[].check_suite_id]' <<<"$wruns")
   runs=$(jq -c --argjson w "$wruns" '.check_runs = [(.check_runs // [])[] | select(.check_suite.id as $id | $w.foreign | index($id) | not)]' <<<"$runs")
   ran=$(jq -c '[(.workflow_runs // [])[].path] | unique' <<<"$wruns")
-  out=$(jq -n --argjson s "$statuses" --argjson r "$runs" --argjson w "$wruns" --arg ctx "$context" --arg publish "$SPEC_PUBLISH" "$CHECK_STATES"'
+  out=$(jq -n --argjson s "$statuses" --argjson r "$runs" --argjson w "$wruns" --arg ctx "$context" "$CHECK_STATES"'
     [ $s.statuses[] | { name: .context,
         bucket: (if .state == "success" then "pass" elif .state == "pending" then "pending" else "fail" end) } ]
     + ($r.check_runs | check_states)
@@ -177,7 +172,7 @@ checks() {
             | { name: "workflow \(if .name == .path then "not parsed" else "failed without jobs" end): \(.path) \(.html_url)",
                 bucket: "fail" }
           end ]
-    | if $ctx != "" then map(select(.name == $ctx)) else map(select(.name | test($publish) | not)) end' 2>&1) || return 1
+    | if $ctx != "" then map(select(.name == $ctx)) else . end' 2>&1) || return 1
 }
 
 # required: names of the base branch's required checks — a ruleset and classic protection. No rules

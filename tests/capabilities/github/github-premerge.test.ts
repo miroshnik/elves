@@ -651,22 +651,27 @@ describe("pr premerge: main красный — не этот PR: не влива
     expect(proc.calls).toEqual([]);
   });
 
-  it("упавшая публикация спеки на последнем коммите main не даёт premerge код 3", () => {
+  /**
+   * Исключения для job публикации спеки (#443) больше нет (#960): флоу публикацию не делает, и job с таким именем —
+   * job проекта, как любая другая.
+   */
+  it("`github pr premerge` не знает джобы `spec-publish`: её красный — как у любой другой джобы", () => {
     const p = project({ pr: { "uses.txt": "a\n" } });
-    const publish = [
-      { name: "spec-publish", conclusion: "failure" },
-      { name: "ci / spec-publish", conclusion: "failure" }, // тот же job в реюзабельном workflow
-      { name: "tests", conclusion: "success" },
-    ];
-    const r = premerge(fakeGh(p.head, { main: { runs: publish } }).gh, p.work);
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("○ ci / spec-publish, spec-publish red on the last commit of main (c0ffee1) — publishing the documentation, not a check of main: not counted");
-    // рядом с настоящим красным чеком публикация не попадает ни в причину, ни в заголовок бага
-    const red = premerge(fakeGh(p.head, { main: { runs: [...publish, { name: "deploy", conclusion: "failure" }] } }).gh, p.work);
-    expect(red.code).toBe(1);
-    expect(red.next).toStartWith(MAIN_RED_NEXT);
-    expect(red.out).toContain("main is red: check deploy of the last commit of main (c0ffee1)");
-    expect(red.out).toContain(`--title "main красный: чек deploy"`);
+    const proc = processes();
+    const main: MainChecks = {
+      runs: [
+        { name: "spec-publish", conclusion: "failure" },
+        { name: "ci / spec-publish", conclusion: "failure" }, // тот же job в реюзабельном workflow
+        { name: "tests", conclusion: "success" },
+      ],
+    };
+    const r = premerge(fakeGh(p.head, { main }).gh, p.work, proc.run);
+    expect(r.code).toBe(1);
+    expect(r.next).toStartWith(MAIN_RED_NEXT);
+    expect(r.out).toContain("main is red: checks ci / spec-publish, spec-publish of the last commit of main (c0ffee1)");
+    expect(r.out).not.toContain("not counted");
+    expect(r.last).toBe(MAIN_RED);
+    expect(proc.calls).toEqual([]);
   });
 
   it("открытый баг «main красный…» — premerge называет его и команду ожидания; бага нет — команду завести", () => {
@@ -744,13 +749,13 @@ describe("pr premerge: main красный — не этот PR: не влива
     const p = project({ pr: { "uses.txt": "a\n" } });
     const main: MainChecks = { runs: [{ name: "ci / job", conclusion: "failure" }] };
     const bugs = [
-      { number: 40, title: "main красный: чек spec-publish" },
+      { number: 40, title: "main красный: чек smoke" },
       { number: 41, title: "main красный: чек ci / job" },
     ];
     const r = premerge(fakeGh(p.head, { main, bugs }).gh, p.work);
     expect(r.code).toBe(1);
     expect(r.next).toStartWith(MAIN_RED_NEXT);
-    expect(r.out).toContain("○ #40 «main красный: чек spec-publish» — about another check: don't wait");
+    expect(r.out).toContain("○ #40 «main красный: чек smoke» — about another check: don't wait");
     expect(r.out).toContain(`bug on red main — #41 «main красный: чек ci / job»: wait for it to close — bash ${WAIT} issue 41 as a background command`);
     expect(r.out).not.toContain("issue 40");
     expect(r.out).not.toContain("no bug on red");
@@ -762,13 +767,13 @@ describe("pr premerge: main красный — не этот PR: не влива
     const main: MainChecks = { runs: [{ name: "test", conclusion: "failure" }] };
     // «test» в «test:spec» — часть другого имени, не упавший чек
     const bugs = [
-      { number: 40, title: "main красный: чек spec-publish" },
+      { number: 40, title: "main красный: чек smoke" },
       { number: 42, title: "main красный: test:spec" },
     ];
     const r = premerge(fakeGh(p.head, { main, bugs }).gh, p.work);
     expect(r.code).toBe(1);
     expect(r.next).toStartWith(MAIN_RED_NEXT);
-    expect(r.out).toContain("○ #40 «main красный: чек spec-publish» — about another check: don't wait\n○ #42 «main красный: test:spec» — about another check: don't wait");
+    expect(r.out).toContain("○ #40 «main красный: чек smoke» — about another check: don't wait\n○ #42 «main красный: test:spec» — about another check: don't wait");
     expect(r.out).not.toContain("bug on red main —");
     expect(r.out).toContain(`no bug on red main about check test — find an open one on the failed test or file one (label — the failed test's decision) and ask the owner whether to queue it: bun --no-env-file ${GITHUB} task new --type Баг --title "main красный: чек test"; wait for it to close — bash ${WAIT} issue <N> as a background command, then pr premerge ${PR} again`);
     expect(r.last).toBe(MAIN_RED);
