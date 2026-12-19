@@ -676,9 +676,15 @@ const USAGE =
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-Documentation from runner reports (JUnit XML from bun test, Playwright JSON): a page per folder of
-tests/capabilities, tests/architecture and tests/standards with prose from JSDoc and <folder>.md, by default into
-docs/spec; --strict — code 1 when a file's header doesn't go into the documentation.
+Builds the pages of docs/spec from runner reports — JUnit XML of bun test, Playwright JSON, told apart by content, several
+at once: README.md — the index, architecture.md — the module table of tests/architecture/model.ts, and a page per topic of
+tests/: <topic>.md, then each section's <section>.md, its describe headings with their JSDoc and the tests under them.
+Stale pages of its own are deleted, files of others stay. --stdout — one document, no files. --meta — the harness's run
+metadata: example code, reasons of exceptions, scenario diagrams.
+--strict — code 1 for a test outside the three folders, a topic or a section without its md, a JSDoc header of a test
+file, a main file still named rule.*, a <!-- spec: … --> marker without its scenario; a name that isn't a statement is only
+a warning. Code 2 — a call error, an unreadable report or model; a report file that is missing — with CI set, locally a
+warning.
 
 Examples:
   spec-doc .spec-report.xml --strict

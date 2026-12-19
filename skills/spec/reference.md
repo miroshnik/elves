@@ -1,112 +1,16 @@
-# spec — script details and why it is so
+# spec — what `--help` and the output don't say
 
-A reference for `SKILL.md`: what each script does in detail (syntax, flags and
-exit codes — its `--help`), then the reasoning behind decisions and parsing
-details.
+Flags, output and exit codes — each script's `--help`; the reasons — the
+decisions' md in Elves (`tests/capabilities/spec`).
 
-## spec-doc output — what ends up in docs/spec
+## Writing prose — `<topic>.md`, `<section>.md` and JSDoc
 
-What ends up in `docs/spec/` (the generated text is in the project language):
-
-- `README.md` — the index: «What the system does» (per
-  capability), «What it's made of» (the architecture page
-  as the first line, then per architecture rule; neither a model nor rules —
-  no section), «Which rules the code obeys»
-  (per standard); each link has the first paragraph of `<folder>.md` (the
-  description) and, if any, the number of skipped and failing tests; a topic's
-  sections — links to their headings under it, each with the first paragraph
-  of its `<section>.md`; the
-  «Outside the tree» section — only if there are such tests;
-- `architecture.md` — from the model `tests/architecture/model.ts`: a table
-  of modules (purpose, directory, API, dependencies, packages), below it — the
-  architecture rules; no model — no page, the model doesn't load — exit code 2.
-  A marker `<!-- spec: … -->` other than `sequence-<id>` in a `<folder>.md` — a
-  warning, `--strict` — exit code 1;
-- `capabilities/<name>.md`, `architecture/<name>.md`, `standards/<name>.md` —
-  one file per folder, a story
-  in three layers: the heading is the folder name, under it the `<folder>.md`
-  description (**why**); in a topic with sections — then a heading per section
-  by name with its `<section>.md` and its files' `describe` a level deeper;
-  `describe` → a section with prose from its own JSDoc
-  (**what it can do**; a nested one — a level deeper); the section's tests — a
-  collapsed block `<details><summary>✅ 12 tests</summary>` (**what checks
-  it**), with lines `- ✅ name` inside. A skipped one —
-  `⏭️ … — skipped: <reason>` (the reason comes from the Playwright
-  annotation; `bun test` doesn't put the reason into the report), a
-  failing one —
-  `❌ … — failing`, `📝 … — todo`; if there are such, the counter is in the
-  block's line (`❌ 12 tests, 1 skipped, 1 failing`), and the block is
-  expanded. A test in several Playwright projects
-  — one line. There is no "section · path · N tests" line: the section and
-  path follow from the convention. Names are text: `<` outside a code span is
-  escaped, otherwise GitHub would eat `<type>` or `<!-- … -->` as HTML (same
-  in `spec-diff`);
-- the first line of every file is the marker `<!-- spec-doc: … -->`: by it the
-  script deletes its own stale files (a capability disappeared) and doesn't
-  touch others'.
-
-`tests/lib` is skipped. Tests outside `tests/capabilities/<name>`,
-`tests/architecture/<name>` and `tests/standards/<name>` (in `src/`, in
-`tests/unit/`, a file directly in `tests/capabilities/`) go to «Outside the tree» —
-that's a signal to move them; `--strict` then returns exit code 1 (for CI).
-The order is deterministic: folders by name; inside a folder the main file
-first — the order of its `describe` is the order of the story, — in a monorepo
-the packages' main files next, the remaining files by path; tests in
-declaration order.
-Identical `describe` from several files of a folder (unit and e2e of one
-capability) merge into one section.
-
-**A topic with sections** (#685): a decision folder is a topic, a section — its
-files by the first part of the name: `<section>.test.ts`,
-`<section>.<part>.test.ts`, `<section>.e2e.ts`, `<package>/<section>.test.ts`;
-sections go by name, a section's main file is `<section>.*`. A test file
-named after its folder (`<name>.*`, in the root or a package subfolder) isn't
-a section: its statements are the topic's own, right under `<topic>.md`.
-**The main file of a folder** — `tests/<kind>/<name>/<name>.*`
-(`<name>.test.ts`, `<name>.e2e.ts`…) for a capability, an architecture rule
-and a standard, in a monorepo also `tests/<kind>/<name>/<package>/<name>.*`
-(a package subfolder, no deeper): its `describe` go first — the main file of
-the folder root, then the packages' main files by package name, then the
-remaining files by path. With both `<name>.test.*` and
-`<name>.e2e.ts` side by side, the main one is `.test.*`: the page opens with
-the unit statements, e2e follows, before the folder's other files. **Names**
-of `describe` and `it` are statements in the project language (`language` in
-`.agents/elves.json` of the `--root` directory; `isStatement`): `ru` — a name
-with Russian words, another language — a phrase of words (two or more, or one
-whole word); an identifier (`parseScenarios`, `foo_bar`, `fooBar`), a function
-or file name, a path, a word with a number — not a statement: a stderr line
-`warning: the name isn't a statement …` with the name and file, without an
-exit code — `--strict` doesn't fail on it, the PR section of `spec-diff`
-counts the PR's new ones; code in backticks inside a statement is fine. A
-measurement (#441): `--strict` failed on names 9 times in three weeks, all 9
-paperwork — thousands of renames for the check or names put into exceptions;
-the rule stays a rule, without an exit code (#447). Name exceptions are gone:
-a leftover `names.exceptions/` directory or `names.exceptions.*` file of a
-decision folder isn't read — a warning line asking to delete it; the
-`--names-baseline` and `--names-exceptions` flags are gone too (exit code 2,
-like any unknown flag). The generated `docs/spec`, the PR section of
-`spec-diff` and the names of the harness's tests are in the project language
-too (the `spec` keys of `locales/<language>.json` of the `github` skill).
-**Description** — `tests/<kind>/<name>/<name>.md`, a section's —
-`<section>.md` next to it: missing — `spec-doc` names the file in stderr,
-`--strict` — exit code 1. A JSDoc header on a test file
-doesn't go into the documentation — into stderr with a hint to move it to md,
-`--strict` — exit code 1. A standard's former main file `rule.*` — also into
-stderr with a hint to rename it to `<name>.*`, `--strict` — exit code 1.
-
-## Writing prose — `<folder>.md` and JSDoc
-
-A capability page is a story (the "Specification — decisions" rule,
-`canon.md`): why it exists, what it can do, what checks it. Names give only
-"what it can do" and "what checks it"; "why", the reason and the rejected
-options are the `<folder>.md` description next to the tests, and what isn't
-visible from the name is JSDoc `/** … */` on `describe` and `it` (runner
-reports carry no comments — `spec-doc` reads the sources with the same scanner
-as `spec-diff`):
+A page answers three questions: why — the md files, what it can do — the
+`describe` headings, what checks it — the tests, collapsed under them.
 
 | Where the prose is | Where it goes in `docs/spec` |
 |---|---|
-| `<folder>.md` | the intro under the folder heading (md headings go under it); the first paragraph is the description in the index |
+| `<topic>.md`, `<section>.md` | the intro under the topic's or the section's heading (md headings go under it); the first paragraph is the line in the index |
 | JSDoc right before `describe` | a paragraph under its heading |
 | JSDoc right before `it` / `test` | a `>` quote under the test line |
 
@@ -119,7 +23,7 @@ first day of the month; a manual invoice is an exception for one-off services.
 ```
 
 ```ts
-// tests/capabilities/billing/billing.test.ts — the main file of the billing folder
+// tests/capabilities/billing/invoices.test.ts
 import { describe, it } from "bun:test";
 
 /** A partial month is charged in proportion to its days. */
@@ -127,689 +31,69 @@ describe("An invoice is issued by itself on the first day of the month", () => {
 describe("A paid invoice is closed without the accountant", () => { … });
 ```
 
-- `<folder>.md` — who the capability is for and which problem it solves, the
-  reason for the decision and the rejected alternatives; the first paragraph
-  is the description in the table of contents. Diagrams of behavior and
-  structure — only generated ones, never drawn by hand.
-- A top-level `describe` is a capability as a statement in the user's terms,
-  not the name of a function, component or file: the headings alone show what
-  the capability can do. The most important goes first in the main file.
-- Prose before `describe` and `it` — where the name isn't enough: one to three
-  sentences, not a retelling of the test. An unclear `it` name — rewrite it,
-  don't explain it.
-- `//` and `/* … */` don't go into the documentation: file names, issue
-  numbers and the test's internals are for the code reader. Block tags
-  (`@see`, `@param`) and everything after the first of them — neither.
-- A JSDoc belongs to the nearest code: between it and `describe`/`it` — only
-  whitespace and comments. The file's first JSDoc followed by something other
-  than a call (imports) is the file header; in a file without imports a JSDoc
-  right before the first `describe` is that `describe`'s prose.
-- A test file's header doesn't go into the documentation (section "spec-doc
-  output" above): its text belongs in `<folder>.md` or in `//`.
-- The source is read by the path from the report, from the root (`--root`); no
-  file (a report from another machine) — documentation without prose, the list
-  of such files in stderr.
+- The headings alone show what the capability can do; the most important
+  `describe` goes first: the page keeps the file's order. The same `describe`
+  in several files of a section is one heading.
+- A test file named after its topic (`billing.test.ts`) holds the topic's own
+  statements: they go right under `<topic>.md`, before the sections.
+- JSDoc — one to three sentences the name doesn't say, not a retelling of the
+  test. `//`, `/* … */`, block tags (`@see`, `@param`) and everything after the
+  first of them stay in the code: file names, issue numbers, the test's setup.
+- Between a JSDoc and its call — only whitespace and comments. The file's first
+  JSDoc followed by an import is a file header: it isn't taken, move it to the
+  md.
+- The JSDoc of `it.each` and `describe.each` isn't taken: the report has the
+  substituted name, the source — the placeholder.
+- A marker `<!-- spec: sequence-<id> -->` in an md puts that scenario's diagram
+  into the story.
 
-## spec-diff output — decision sections, scenarios, renames, a big PR
+## spec-diff — how tests are matched
 
-Decisions outside test names — as separate sections «<title> — removed» and
-«<title> — added», only if they changed: «Architecture model» (modules,
-dependencies, packages from `tests/architecture/model.ts`),
-«Exceptions» (the files of the decision folders' `exceptions/` and their
-sections' `exceptions/<section>/` — not in a subfolder and `.json`, as the
-harness reads them, a section's line names `<folder>#<section>` — the item
-and the harness `rule` — and lint disables
-`eslint-disable … -- #N` in changed files,
-except the flow copy `.agents/` and `.claude/`; each entry
-is its own line, identical ones aren't collapsed), «Harness checks»
-(`invariant` registries and `examples` rules — the
-`registry` / `rule` options of the object in the call's arguments, by parsing
-the source, with a string known without a run; `deadCode` runs —
-«code without a consumer», with `rule` or `production: true` in
-parentheses; `architecture` — «architecture model»;
-their tests appear only in a run). The model and
-exceptions are read by importing the revision's data file: a module with
-imports outside its own boundaries isn't read, its decisions aren't shown.
+- **The same test** — the same place (`<folder>#<section>`), `describe` chain
+  and name. Another file of the section isn't a change; another section or
+  folder is a removed and an added requirement.
+- **A rename** («Changed») — in the same file: the same body, or a name similar
+  by 0.6 and more under the same `describe`; in the same place: the same name
+  under another `describe`. Anything less alike is removed and added: hiding a
+  removed requirement is worse than showing a rename twice.
+- **A move into the tree** — a test that was outside `tests/` and came in with
+  the same chain and name: a count per folder, not a list. Renamed on the way —
+  added; the old file left with some tests — it is named under «Outside the
+  tree».
+- **A scenario** is found by the `it` name or "describe › it", without regard to
+  case, outer quotes and a trailing mark; in several folders — all its tests. A
+  scenario of a harness check — by the `describe` around a new or changed
+  `invariant`, `examples`, `deadCode` or `architecture` call.
+- The model and the exceptions are read by importing the revision's file: a
+  module that imports beyond its own folder isn't read, its decisions aren't
+  shown.
 
-`--scenarios` — the task body (`gh issue view N --json body --jq .body | … --scenarios -`):
-the `## Scenarios` section (the script reads only the `ru` name so
-far) is checked against the added and changed tests — «### Task scenarios»;
-each name on one line, once. A scenario that became a test
-is named the same as the test: while the tests are in the lists above, it is
-only in the «Became tests» count, and a test beyond the
-scenarios gets the «beyond scenarios» mark in the list; in
-the per-folder summary (no lists) — ✅ and the test's line.
-❌ — a scenario without a test, in its own wording. Tests with the scenario's
-name in several folders (server and UI) — all tests of this scenario; in
-`--json` the scenario has `tests`. A match — with the `it` name or the chain
-"describe › it", case-insensitive, ignoring outer quotes (`«…»`, `"…"`,
-`` `…` ``) and a trailing mark (`.`, `;`, `,` — before and after the quotes).
-No test — with the name or chain of a `describe` in which `invariant`,
-`examples`, `deadCode` or `architecture` is called (a scenario of a "registry
-+ invariant" standard), from the sources; only a describe where the check
-is new (the describe is new, renamed,
-or the registry, the rule or the `rule` of a `deadCode` run changed), — the
-line names the registry, the rule, «code without a consumer» or
-«architecture model». No section — the check says so.
+## spec-red
 
-Compares test names **statically** — parses the `tests/` files at two
-revisions via `git show`, no need to run tests or switch branches.
-The base is the merge-base of the base branch and HEAD, like a PR diff on
-GitHub (a test added to `main` after branching isn't counted as removed);
-`--no-merge-base` — comparison with the branch as is. `--worktree` — the
-working tree instead of HEAD, to look before a commit. Before running —
-`git fetch origin`, otherwise `origin/main` is stale.
+- Checked — `spec-diff`'s added tests; a file that doesn't load on the base (it
+  imports what the PR adds) is red. The helpers in `tests/` are the PR's, the
+  dependencies — by the base's lockfile. Skipped there or not found under its
+  static name — an `○` line.
+- The mark on a `describe` covers all its tests; without a number or a reason,
+  or not right before a test — `❌`.
+- In a batch the mark means "the behavior is in `main` already": what another
+  task of the batch brought needs none.
 
-Tests that the harness generates (per registry item, «not empty»,
-violator, exceptions, examples) aren't in the sources — only a run names
-them, and the lists don't: a new, removed or changed check is under «Harness
-checks», a changed registry — in the code diff.
+## What static parsing doesn't see
 
-A test's identity is its place (the folder, in a topic's section —
-`<folder>#<section>`), the `describe` chain and `it`: a move between files of
-one section (`<section>.<part>.test.ts`, `<package>/<section>.test.ts`) isn't a
-change; same-named tests of two sections are two requirements, a move to
-another section or folder is removed and added (the requirement changed home).
-The output is a ready section for the PR body:
-
-```markdown
-## Spec (tests)
-
-_Base: `origin/main (merge-base)`._
-
-**Removed (1):**
-
-- `tests/capabilities/billing` · Invoices › a draft is deleted without an invoice
-
-**Changed (1):**
-
-- `tests/capabilities/billing` · Invoices › ~~an invoice is issued~~ → a monthly invoice is issued
-
-**Added (1):**
-
-- `tests/capabilities/billing` · Invoices › an invoice for a partial month is proportional to its days
-
-**Outside the `tests/` tree** changed test files: `src/utils/sum.test.ts`.
-```
-
-The removed come first: a removed test is a removed requirement, it must be
-visible. «Changed» are renames: a test with the same body in the
-same file, even if both the `describe` and the name changed (translating names
-into statements; the body is the only one in the file among the removed and
-new ones, an empty one isn't a sign; compared without whitespace and trailing
-commas — prettier re-wrapping a call doesn't change the body), a test with a
-similar name in the same file and the same `describe` (similarity ≥ 0.6) or a
-test with the same name under another `describe` of the same folder,
-including from another file (that's what moving unit and e2e tests into the
-main file's capability section looks like); a dissimilar name with a
-different body is honestly removed and added. An empty list prints as «none»,
-so it's visible that the check ran. Tests inside `tests/` but
-outside capabilities/standards are marked `⚠️ outside the tree`;
-changed test files outside `tests/` are listed by name. The flow copy of an
-earlier release (`.agents/`, `.claude/` from the root) is not project code —
-neither its tests nor its lint disables are in the spec diff. After the lists — the number of the PR's new
-names that aren't statements in the project language: `it` and `describe`
-names of added and changed tests that the same file didn't have at the base
-(`⚠️ **Names that aren't statements: N** — new in this PR…`); none — no line;
-`spec-doc` names each one in a warning. `--json` — the same, machine-readable
-(the number — `not_statements`).
-
-**A big PR.** More tests in the lists (removed, changed, added) than the
-`--limit` threshold (default 100) — a per-folder summary instead of the lists:
-a table with the columns «Folder», «Removed», «Changed», «Added». The
-removed ones go above the table
-as a list (a removed requirement is visible by name) as long as there are no
-more of them than the threshold; the decision
-sections and «Tests beyond scenarios» above the
-threshold — a number per folder or file. The full list — `--full`; CI writes
-it to the job summary, the summary goes to the PR body.
-
-**A move into the tree** (a project moves to a test spec): a test that on the
-base was in a file outside `tests/`, disappeared there and appeared in the
-tree with the same `describe` chain and name is not "added" but moved. Such
-tests go in one section, «Moved into the tree», — a
-per-folder summary without a line-by-line list (otherwise a PR with thousands
-of moved tests wouldn't fit into the PR body):
-
-```markdown
-**Moved into the tree (3):** the same names as outside `tests/` on the base; from 2 files.
-
-- `tests/capabilities/auth` — 1 test from 1 file
-- `tests/capabilities/math` — 2 tests from 1 file
-```
-
-A file moved entirely (deleted, all its tests found a pair) doesn't go into
-the "outside the tree" list; one that stayed or has some tests without a pair
-— by name: something was renamed or lost in the move. A test renamed during
-the move is "added", a test that also stayed outside the tree is a copy, also
-"added". In `--json` — `moved` with the original (`from`) and the new path of
-each test.
-
-The section is inserted into the PR body as a whole (after `Closes #N`); on
-new commits with tests — regenerate it and replace it.
-
-## spec-run — the last green run's reports
-
-`spec-run --artifact <name>` — for CI shards, bun test's and Playwright's:
-the id of the newest green run of this repository with an unexpired artifact of that name
-(`spec-reports` — the `spec` job's: bun test's times and Playwright's report), to stdout for
-`gh run download`. Runs are asked newest first, up to the
-first `success`; one in progress isn't waited for — its outcome is unknown,
-the previous green one does. None — code 0, stdout empty, in stderr «no green
-run» with the runs asked: the shards split by count. In Actions
-(`GITHUB_RUN_ID`) — green by the start of the current run's first attempt:
-every shard of the run gets one answer whenever it reaches the step, a re-run
-of failed jobs — the source of the shards it keeps (`ci.md`, "Shards by
-durations"). Artifacts uploaded after that start aren't asked; a run counts
-by its attempt started by then and only if it finished by then, so a re-run
-of the source started later doesn't change the answer. Outside Actions — the
-newest green run now. Exit codes: 0 — found or none, 2 — a call error or
-`gh`: the shard step fails instead of splitting by count next to shards
-split by durations.
-
-## spec-shard — CI shards by durations
-
-bun test's shards need no script: `bun test --shard=k/n --timings=<file>…
---update-timings` splits the files by their durations and writes the run's;
-the files of times are the last green run's artifact (`ci.md`, "Shards by
-durations").
-
-Playwright's `--shard` doesn't look at time: it cuts the suite in a row
-by the count of tests in path order. The heavy tests of one folder land in one
-shard, the PR waits for it, the others stand idle. `spec-shard --shard k/n
---runner playwright --list <file> --report <file>…` prints shard k's
-filters, one per line; the CI step passes them to the runner instead of
-`--shard`. Another `--runner` (`bun`, `vitest`) — a call error, code 2, the
-line names the bun test command.
-
-- **The list** — `playwright test --list --reporter=json` (file suites
-  relative to `config.rootDir`). Absolute paths become relative to the root
-  (`--root`, default — the current directory: the runner reads the filters
-  from it).
-- **Durations** — the Playwright JSON `spec-doc` reads: the sum of all
-  results of the file's tests (each project and retry takes a worker's time).
-  A report's path goes to the listed file it ends with: a
-  report from another machine (the CI artifact) works without a common
-  root. A file in several reports — the longest. A missing report file isn't
-  an error (the artifact may be gone); no durations — every file weighs the
-  same, the split is by count; a file without a measurement gets the mean of
-  the measured ones.
-- **Layout** — greedy (LPT): groups from the heaviest into the lightest
-  shard; ties — by path (the sort is stable, the list is sorted). The same
-  inputs give the same shards in every job of the matrix: each job computes
-  its own shard, and the shards must agree.
-- **Filters.** Playwright tests a regular expression against the absolute
-  path — the filter is `/(^|\/)<escaped path>$/`: a dot stays a dot, and the
-  path ends where the file does. A filter that still takes another file
-  (`e2e/a.spec.ts` ends `e2e/sub/e2e/a.spec.ts`) — both go into one shard, a
-  stderr line names them: the shard's filters take exactly its files. The
-  guard — a real Playwright run over the shards' filters: every file once, in
-  its shard.
-- **Playwright dependencies** (a login project before the tests) aren't cut
-  by filters: the runner adds dependency projects without them — the login
-  runs in every shard. Its file in the list adds its time to one shard only.
-- **An empty shard** (more shards than files) — stdout is empty, code 0: the
-  step doesn't start the runner, without filters it would run everything.
-- **The unit is a file:** a file longer than a shard's share stays the bound —
-  split the file. With `--shard` Playwright splits a file between shards
-  (`fullyParallel`); with filters the file's tests spread over the shard's
-  workers.
-- Rejected: a durations file in the repository — it goes stale and needs
-  commits; a runner's sharding hook — Playwright has none; Playwright's
-  `--test-list` (an exact list) — the filters already take exactly the
-  shard's files; one script for bun test too — bun test does it itself (#832).
-- Codes: 0 — the shard is printed, 2 — a call error (arguments, the list or
-  a report unreadable).
-
-## spec-break — breakages and the revert
-
-A decision's check must be able to fail: a breakage is a code edit that
-should turn it red. The agent picks the breakage for one check (this is not
-mutation testing): the `--find` fragment occurs in the file exactly once,
-otherwise exit code 2 before the run. A plan is JSON
-`[{ name, file, find, replace, cmd? }]` (`cmd` — a string for `sh -c`,
-without it — the command after `--`); each breakage is a separate run: the
-first red test in a serial group hides the rest.
-Before the breakages — a baseline run of each command: red even without a
-breakage — exit code 2, breakages aren't applied (`--no-baseline` — skip it).
-
-Output — `✅ failed: <name> (<file>)` / `❌ didn't fail: …` and a total;
-exit codes: 0 — every breakage made it fail, 1 — there is
-a ❌, 2 — an error. Revert — always: after the run; on SIGINT/SIGTERM/SIGHUP
-(the test command is killed with all its processes); after an interruption
-without a revert (kill -9, a closed session) — from the journal
-`.git/spec-break.json`, written before the edit: the next run or `--restore`
-restores the file; the file was edited after the interruption — the journal
-isn't applied, exit code 2 — compare by hand.
-
-## spec-red — red on base
-
-"Written before the code, the check is red" held on the agent's word:
-`spec-break` ran 22 times on ~500 merged PRs (November 1–16), and a migration
-found at least 165 tests counted as coverage that caught no breakage (#844).
-`spec-red` makes it a mechanism; `github pr premerge` runs it once per PR
-with files in `tests/`, on every path to the merge, a batch's too.
-
-- **What is checked** — `spec-diff`'s added tests, by static parsing: not a
-  renamed or a moved one, not a harness test only a run names (an invariant
-  has its own violator). The base — the merge-base of `--base` (by default
-  `origin/main`) and `--head`. No added tests — an ○ line, nothing runs.
-- **Where** — a temporary worktree at the base (`inTempWorktree` of the
-  github skill) with the head's `tests/` tree: the tests and their helpers
-  are the PR's, the code is the base's; dependencies by the base's lockfile.
-- **The run** — only the added tests' files, filtered by the tests' full
-  names (describes and the name joined by a space), into a bun test JUnit
-  report. The runner — bun test: the `bun:test` import, otherwise a test of a
-  Bun project. e2e (Playwright: the app runs from the task's stack, not from
-  the base code) and a file of another runner (the project's tests are bun
-  test and Playwright, epic #906) — ○ lines, not checked.
-- **The verdict** — an added test must be red: failed, or its file didn't
-  load (it imports what the PR adds: bun test reports such a file with the
-  failed record `(unhandled error)`, a file that doesn't parse — without
-  records, in a failed run). Green — ❌ with its name: it doesn't check
-  the PR's change. Skipped, or not in the run under its static name — ○, not
-  checked.
-- **Existing behavior** — a migrated spec, a test "from code" by a
-  decision's trace — a mark in the test file right before its `it` or its
-  `describe` (all of its tests): `// spec-existing #N: reason`, like an
-  exception's. Such a test must be green on the base; red — ❌ «the mark
-  isn't needed» (a ratchet). A mark without the number or the reason, or
-  not before a test — ❌.
-- **The second base** — `--also <ref>` (#892): a PR into a batch is checked
-  against the batch, its release against `main`, and a test of the behavior
-  another task of the batch brought is green on the batch and red on `main`.
-  `pr premerge` passes `--also origin/<main>` for a PR into a batch; the added
-  tests green on the base run on the code of `--also` too (its merge-base
-  with the head; the same commit as the base's — no second run). Red there
-  without the mark — ✅, the test checks what the base adds to `main`; with
-  the mark — ❌ «the mark isn't needed» against `main`: the release would be
-  red by it. Green there too — the verdict as without the second base. The
-  mark on a PR into a batch so means the behavior is in `main` already — what
-  the release checks.
-- **Interruption** — a signal to the run's process group (Ctrl-C, a closed
-  session) stops the runner, and the worktree is removed; a run killed
-  without that chance (kill -9) left its worktree — the next run removes it
-  (`elves-red-<pid>-…`, the pid is dead).
-- Codes: 0 — every checked test passes, 1 — there is a ❌, 2 — a call error
-  (arguments, git, dependencies, the run didn't finish or was interrupted).
-
-The cost, measured on Elves itself (#844's own PR: 11 added tests in 2
-files, both red on base): 9.3 s of wall time, 6.3 s of CPU — the worktree,
-`bun install` from the cache and the two files' run; once per PR, in
-`pr premerge`, not before every commit.
-
-## Wiring into a repository — step by step
-
-The scripts and modules come from the project's package — `@miroshnik/elves`
-in `devDependencies`, its version committed with the project. The scripts run
-under Bun — the flow's only runtime, a Node project included (in CI — the
-`oven-sh/setup-bun@v2` step, `ci.md`). The modules the project's tests and
-config import — `@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/lint-config` — are the TypeScript sources, and only Bun loads them:
-`bun test`, `bun lint`, Playwright under `bun --bun`
-(tests/standards/exports/harness-load). The agent before a PR and CI call the same project `spec:doc` / `spec:diff` at
-the same version, so what the agent sees locally matches CI. Why a package and
-not a copy, a submodule or a checkout in the workflow — section "Wiring into
-the project's CI" below.
-
-1. **Install** at the project root, the result (the package version in
-   `package.json` and the lockfile, `.agents/elves.json`, `.agents/slot.sh`)
-   goes into a commit:
-   ```bash
-   bunx @miroshnik/elves install
-   ```
-   Update — `update` in the current task's branch: the package version, a few
-   lines; then the reports and `spec:doc --strict`.
-2. **Scripts** in `package.json` and CI — the package's `elves` (Bun runs
-   TypeScript itself, for any project `type`) under `bun --no-env-file`: `bun`
-   reads the bin itself, past its shebang, and without the flag would load the
-   project's env files — the script would pass their keys on to `gh`, `git`
-   and the checked command (`tests/standards/scripts/no-env-file`); a job without the
-   project's dependencies — `bunx @miroshnik/elves@<version> spec-…` (`ci.md`).
-   Reports — those the project has:
-   ```json
-   "spec:doc": "bun --no-env-file node_modules/.bin/elves spec-doc .spec-report*.xml .spec-playwright.json .spec-claims.xml --strict",
-   "spec:diff": "bun --no-env-file node_modules/.bin/elves spec-diff",
-   "spec:claims": "bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts"
-   ```
-   Standards and architecture run once — the `test:spec` script, a fast CI job
-   of its own; `test` excludes them, e2e doesn't run them (`checks.md`):
-   ```json
-   "test": "bun test --path-ignore-patterns='tests/standards/**' --path-ignore-patterns='tests/architecture/**'",
-   "test:spec": "bun test tests/standards tests/architecture"
-   ```
-   `github pr premerge` runs `test:spec` before a merge on the merge with a
-   fresh `main` (after `typecheck`, if there is one); the flow's `check`
-   requires it once `tests/standards` or `tests/architecture` exists and names
-   both lines — `test:spec` and `test` without the same roots; with
-   `test:spec` in place, a `test` that still runs them — an `○` line with
-   that `test`.
-   Before `spec:doc` locally — a full run with reports (`SKILL.md`, "Reports for
-   spec-doc"). In `.gitignore`: `docs/spec/`, `.spec-*.json`, `.spec-*.xml`,
-   `.spec-meta/`, `.spec-journal/`, `blob-report/`, `playwright-blob/`.
-3. **`docs/spec/` isn't committed:** it is a derived copy of the tests, and in `main` parallel PRs
-   would conflict in its pages and table of contents. The reviewer sees the
-   requirements delta in `spec-diff` (the PR body), a prose edit — in the
-   test's JSDoc diff. Switching a project where `docs/spec` is already in
-   `main`: `git rm -r --cached docs/spec`, a line in `.gitignore`, CI steps —
-   item 4 and `ci.md`.
-4. **CI.** bun test shards write a JUnit report each, Playwright's — blob
-   reports; a separate `spec` job after all shards merges Playwright's with
-   its own tool (`playwright merge-reports` — all Playwright projects in one
-   report), takes the JUnit reports as they are and builds `docs/spec` with
-   `--strict` and uploads it as the run's artifact `docs-spec` — what
-   happens to the pages next is the project's own step (`ci.md`). Shards —
-   by the last green run's durations: `bun test --shard --timings`,
-   Playwright's files — from `spec-shard` (section "spec-shard — CI shards
-   by durations"). A
-   test failed — `spec` doesn't run: there is no point building documentation
-   from a red run. `spec-diff` is its own light job: it needs git history and
-   Bun, not tests, so the section is in the summary even with red tests. A
-   fragment for a project on Bun, bun test in 3
-   shards, Playwright in 2; concurrency per `docs/ci-concurrency.md` — the
-   workflow fragment is in `ci.md` next to this file.
-5. **Monorepo** — a topic's tests in package subfolders
-   `tests/<kind>/<topic>/<package>/` (`canon.md`, "A decision is a topic with
-   sections; the topic folder is its home"): a package has its own runner project with
-   its aliases, environment and plugins, which takes `tests/*/*/<package>/`;
-   tests directly in the decision folder are cross-cutting, the root runner
-   takes them. Run from the repository root: the harness (`exceptionsIn`,
-   `.spec-meta/`, the `spec-claims` journal) counts paths from cwd; `fileOf` —
-   a path from the project root, without a correction for cwd. The
-   packages' reports go into `spec:doc` as one list: there is one decision
-   page, the main file is at the folder root or in a package subfolder.
-
-## Limitations to know about
-
-- The TS/JS scanner takes tests from the parser's AST; the name is a string
-  known without a run (a literal, a template without substitutions, their
-  concatenation), the first argument of `describe` / `it` / `test` (and the
-  `x…`/`f…` variants, `suite`, `context`, `test.describe`), for `.each`,
-  `.for`, `.runIf`, `.skipIf` and bun:test's `.if`, `.todoIf` — of the second
-  call: `it.each(...)('name %s')` — a name with a placeholder,
-  `describe.if(ok)('group', …)` — a describe; a type argument (`it.each<T>(…)`,
-  `test<Ctx>(…)`) doesn't get in the way. A name that can't be computed (a
-  template with a substitution, a variable) — a line in stderr with the
-  location: such a test isn't in the `spec-diff` lists, `spec-doc` names it if
-  it has a JSDoc. Modifiers — only known ones (`skip`, `only`, `todo`, `each`,
-  `for`, `concurrent`, `serial`, `fixme`, `fails`, `failing`…): `test.step`,
-  `test.use`, `beforeEach` are not tests. A file the parser couldn't parse — a
-  line in stderr with the error location.
-- `bun test` reports don't contain the skip reason — keep it in the
-  test name or in a comment next to it (rule: `skip` without a reason and an
-  issue number is a lint error).
-- The scanner knows the prose of `it.each` and `describe.each` under the name
-  with a placeholder (`sum %i + %i`), and the report — under the substituted
-  one; such JSDoc doesn't get into the documentation.
-- The scripts don't judge tests — what fails, the runner will tell. `spec-doc`
-  only shows the status; on `main` everything must be ✅ or ⏭️ with a reason.
-- The rationale for the choice of formats and static parsing — the "Report formats"
-  section and the "spec-diff: static parsing, not two reports" section below.
-
-## Report formats
-
-- Two formats — the project's runners: Playwright JSON has its own tree
-  `suites → specs → tests` with projects and annotations (the `skip` reason
-  exists only there), bun test — JUnit XML (below). The format is detected by
-  the file's content, not its extension; several reports are merged by test
-  key. Vitest and Jest JSON (`testResults[]`) is an unknown format — exit
-  code 2: the project's tests are bun test and Playwright (epic #906).
-- `bun test` has no JSON report but produces JUnit XML (`--reporter=junit`):
-  a file is a `testsuite` with `name = file`, a describe is a nested
-  `testsuite` with a `file` attribute, a test is a `testcase`; `<skipped/>` —
-  skipped, `<skipped message="TODO"/>` — todo. A failed hook (`beforeAll`,
-  `afterAll`) is a failed `testcase` `(unnamed)` and stays a failing test.
-  `Bun.XML.parse` reads the report: XML that isn't well-formed — exit code 2.
-- pytest and Python are deliberately not supported: the stack is TypeScript
-  and Bun (issue #27, question 1).
-- Reports are temporary files, in `.gitignore`. A report from CI with someone
-  else's absolute paths works: the path is normalized by the `/tests/`
-  segment. Playwright merges its shards itself (blob reports → one JSON);
-  don't pass its shard reports separately — it splits a file between shards,
-  and the order of tests in a file would depend on the order of the reports;
-  bun test's shard reports go as they are — a file is in one shard (the
-  "Wiring into the project's CI" section below).
-
-## spec-diff: static parsing, not two reports
-
-- A report needs a run on two revisions: checking out the base (or a second
-  worktree), installing dependencies, a full run — minutes and side effects,
-  while only the names are needed. Static parsing takes files via `git show
-  <rev>:<path>` in seconds and works in CI on a PR without a second run.
-- The price is a parser instead of the runner: a name that can't be computed
-  without a run (a template with substitution, a variable) doesn't go into the
-  lists — it wouldn't match the name from a report — but is written as a line
-  to stderr with its location; `it.each` is shown with its placeholder. Under
-  the rule that `it` names are statements in the project language this is
-  rare, and `describe`/`it` with string literals are parsed reliably.
-- The source is parsed by a parser — `@babel/parser` as a file in the skill
-  (`scripts/vendor/babel-parser.cjs` — the package's `lib/index.js`: one file
-  without `require`, the MIT license next to it, types —
-  `babel-parser.d.cts`). The home-grown lexer guessed where a
-  regex was and where a division, where a template, a comment and a type
-  argument, and on a mistake silently lost the file's tests (#267, #269, #271,
-  #275): TypeScript syntax is wider than any guess (#277). Rejected: the
-  project's TypeScript — 7.x (the Go port) has no in-process
-  `createSourceFile`, only an unstable API via the tsgo process, and the
-  synchronous variant doesn't work under Bun; `oxc-parser` — a native platform
-  binary; the parser as a project devDependency — the `spec-diff` job in the
-  project's CI would install dependencies, and its whole point is being light.
-  To update — `bun add --no-save @babel/parser` in an empty directory:
-  `lib/index.js` without the last
-  `//# sourceMappingURL` line (there is no map next to it) →
-  `vendor/babel-parser.cjs`, `LICENSE` →
-  `vendor/babel-parser.LICENSE`, the version — in a comment in `speclib.ts`.
-- Plugins — by extension: `.ts` without JSX (`<T>x` is a type cast), `.tsx`
-  and JS — with JSX, an unknown file (`codeOnly(text)`) — TypeScript, then
-  TSX; decorators — both after `export` and on parameters. All arguments of a
-  `describe` after the name count as its body; for `.each`, `.for`, `.runIf`,
-  `.skipIf`, `.if`, `.todoIf` the name is on the second call. A file that
-  can't be parsed is an error with its location, not an empty test list.
-- There is one parse — `parseCode` in `speclib.ts`: it serves the name
-  scanner, the harness (`eslint-disable` comments, `codeOnly`, lines of neighboring
-  files) and the «Harness checks» section of `spec-diff` —
-  the `registry` option of `invariant` and `rule` of `examples` in the call
-  arguments (`callOptions`); regexes over the text took a fixture in a string
-  and an invariant's `rule` for a check (#289). Copies of the hand-written
-  traversal diverged: an NBSP before a regex was code to the scanner and
-  whitespace to the harness (#271); now JSX text `// …` is code for both, and a
-  comment inside a template's `${…}` is a comment.
-
-## A page is a story (#63)
-
-- The first version put the headers of all the folder's files under the
-  capability heading, sections in alphabetical path order, all tests as an
-  expanded list. On a project that moved to a test spec from another format,
-  the page became a patchwork quilt: notes to the developer from every file
-  ("here is a pure function…"), sections by function names, a detail first,
-  a hundred and fifty lines of tests hiding what the capability can do. The
-  page must answer three questions: why, what it can do, what checks it.
-- **The story is in the main file, named after the folder** (`<name>.test.ts`
-  for a capability, an architecture rule and a standard). A standard used to
-  have `rule.test.ts` — "the file by rule"; two rules instead of one, and the
-  standard's folder has a name anyway — now there is one (elves#72). The
-  place is known in advance: a code reader and an agent find the story without
-  searching, and the page has a definite beginning — the `describe` order of
-  the main file. Rejected: "any single file, `--strict` catches a second one" —
-  the story's beginning would depend on where it was written.
-- **The decision's description is `<folder>.md`, not a JSDoc header of the
-  main file (elves#91).** A README next to the tests used to be rejected as a
-  second source of meaning. The "what it can do" meaning is still only in the
-  test names; the md holds what a test doesn't express — why, the reason for
-  the decision, rejected alternatives (formerly `//`, invisible in the spec) —
-  and GitHub renders it as is, with headings and diagrams. It is checked
-  deterministically: no md — a `--strict` error; a header on a test file — one too
-  (a second source of the introduction).
-- **A test file's header is dropped, not glued in:** gluing is what made the
-  quilt (#63). `--strict` makes it a CI error; the text moves into
-  `<folder>.md` or into `//`.
-- **Order — the main file first:** alphabetical path order put a random
-  detail first (`billing-vat` before `billing`). The other files follow by
-  path, identical `describe`s merge: unit and e2e tests of one capability are
-  one section.
-- **Monorepo — the main file in a package subfolder too (elves#301).** A
-  decision's tests sit in packages (`export/api/`, `export/web/`): each package
-  has its own runner — aliases, environment, plugins — while the decision and
-  the page are one. Only a file directly in the folder counted as main, and
-  such a folder "had no" main file. Now the main file is `<name>.*` at the
-  folder root or in a package subfolder, one level deep; order — the root, then
-  packages by name: the decision's cross-cutting statement opens the page.
-  Rejected: a main file at the root run by a shared runner without the
-  package's aliases and environment — for tests of package code it is a dummy
-  just to pass the check.
-- **Tests are collapsed into `<details>`:** the story reads through headings
-  and prose, the proof opens on click. Failing and skipped tests aren't
-  hidden — a counter in the block's line, the block expanded. Rejected: an open
-  list — with a hundred tests the evidence hides the story; a counter alone
-  without the lines — test names are the requirements, they must be in the
-  documentation and in its diff in the PR. GitHub renders markdown inside
-  `<details>` if there is a blank line after `<summary>` and before
-  `</details>`.
-
-## Prose from JSDoc
-
-- A test name is a requirement, but the folder name (`est`) and a `describe`
-  ("Calibration of k") don't say what it is and why. Prose is needed, and it
-  lives next to the test: a separate hand-written document about behavior
-  drifts from the tests, and the "Specification — decisions" rule (`canon.md`)
-  doesn't allow such a document.
-- JSDoc, not `//`: the split is already established in TypeScript — `/** */`
-  describes for the consumer (editor hints, generated docs), `//` is a note for
-  the code reader. Reasons for decisions and rejected alternatives stay in `//`
-  and don't leak into the documentation.
-- Runner reports carry no comments, so `spec-doc` reads the sources with the
-  same scanner as `spec-diff` and links prose to a test by the chain of names.
-  A separate description file in the capability folder (a README next to the
-  tests) was rejected: a second source of the same meaning that nobody checks
-  against the tests.
-- `spec-diff` doesn't compare prose: the requirement is the test name; a prose
-  edit shows in the diff of the test's JSDoc.
-- A test's prose is a quote inside the list item: a paragraph after a blank
-  line would make the list "loose" (spacing between all items), and a line
-  without markup would merge with the name into one paragraph.
-- There is no "section · path · N tests" line under the heading: the section
-  and path follow from the convention, the test count and problems are in the
-  collapsed block's line; the index keeps only skipped and failing — what needs
-  looking at.
-
-## Running — Bun
-
-- `bun script.ts`: TypeScript without a build and without a `package.json`
-  next to it — the skill lives in the Elves plugin
-  (`~/.claude/skills/elves/skills`), where nothing can be built. There are no dependencies: a TypeScript parser
-  is kept as a file in the skill — `scripts/vendor/` (the "spec-diff: static
-  parsing, not two reports" section above).
-- Bun is the scripts' only runtime, a Node project included: its
-  `package.json` calls them via `bun`, its CI adds the `oven-sh/setup-bun@v2`
-  step. Rejected (#405): the scripts also under Node, so that a Node project's
-  CI calls them without Bun — two runtimes for every script, only their common
-  subset of APIs and a byte-for-byte comparison of the output in the tests,
-  while the flow needs Bun anyway (the installer, the other skills' scripts).
-- The skill's tests — `bun test` (imports from `bun:test`), as the project's
-  tests are. Scripts in the tests are run via
-  `bun` — what the user runs.
-
-## Wiring into the project's CI
-
-- **The scripts' source is the project's package version** (#552). The agent
-  before a PR and CI need one version: the `docs/spec` format changes (as it
-  did in #32), and documentation built by the skill from a fresh Elves
-  wouldn't match CI on another version. `@miroshnik/elves` in the project's
-  `devDependencies` pins it: `bun install` brings the same package to the
-  agent, CI and a colleague; an update raises the version — a few lines in the current task's
-  branch. The same package is the flow of the project — there is no separate
-  path for CI.
-- The package is the sources: `exports` lead each module to its `.ts` file.
-  A project that imports one under Node gets Node's own error — it doesn't
-  strip types in `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`,
-  tests/standards/exports/harness-load). TypeScript checks a `.ts` from
-  `node_modules` with the project's options (`skipLibCheck` skips only
-  `.d.ts`), so the modules of `exports` pass the strictest ones —
-  `erasableSyntaxOnly`, `exactOptionalPropertyTypes`,
-  `noPropertyAccessFromIndexSignature` and the rest TypeScript keeps off by
-  default (tests/standards/exports/consumer-typecheck).
-- Rejected:
-  - a copy of the skill in the project (`.agents/skills/spec`, the install of
-    earlier releases): every update is a PR of thousands of lines and a task of
-    its own, plus exceptions in `.gitignore`, linters and formatters (#552);
-  - an Elves submodule: an extra step in every clone and worktree
-    (`git submodule update --init`), and its tests and code arrive in the
-    project, where the project's bun test and lint pick them up;
-  - an Elves checkout in the workflow (`repository` + `ref: <SHA>`) pins only
-    CI: the agent locally calls the skill of another version.
-- **Playwright merges its shards.** `spec-doc` merges several reports but
-  takes the order of tests in a file by first appearance. Playwright with
-  `fullyParallel` splits a file between shards, and the line order would
-  depend on the order of reports on the command line (`shard-10` before
-  `shard-2` in a glob) — the built `docs/spec` would change without a test
-  edit. Blob reports → `merge-reports` → one JSON in declaration order.
-  bun test writes no blob report, and it needs none: `--shard` gives a file
-  to one shard, the shards' JUnit reports go to `spec-doc` as they are, a
-  file's tests — in its report's order.
-- **`spec` after the tests, `spec-diff` separately.** Building
-  `docs/spec` from a red run is pointless (❌ in the documentation), hence
-  `needs`. `spec-diff` reads only git — a separate job without installing
-  dependencies posts its section to the summary even when tests failed.
+- A name is a literal, a template without substitutions or their
+  concatenation — the first argument of `describe`, `it`, `test`, `suite`,
+  `context` and their variants; for `.each`, `.for`, `.if`, `.runIf`, `.skipIf`,
+  `.todoIf` — of the second call, with the placeholder as it is written.
+- A test behind an unknown modifier or a wrapper function of the project isn't a
+  test for the scanner. A file that doesn't parse — a line in stderr with the
+  place.
+- Playwright's shard reports aren't passed to `spec-doc` one by one: it splits a
+  file between shards, and the order of tests would follow the order of the
+  reports — merge its blob reports first (`ci.md`).
 
 ## `docs/spec` — built, not committed, not published
 
-- **`docs/spec` is a derived copy of the tests.** In `main`, every branch
-  regenerated the same pages and the table of contents: parallel PRs
-  conflicted on every rebase, CI guarded "not behind", the agent regenerated
-  and committed before every PR. The delta for review is already given by
-  `spec-diff` in the PR body, a prose edit — by the diff of the test's JSDoc.
-- **The flow doesn't publish it (#960).** The agents read the spec in the
-  `tests/` tree — the prose of `<topic>.md` and `<section>.md`, the test
-  names in `spec-diff`; the branch with the published pages was read once in
-  half a month (#838), and it cost a script with push retries, a CI job with a
-  write token, a second CI variant for a project without CI on `main` and a
-  `spec-diff` mode over the branch's test list. The `spec` job hands the
-  built pages over as the run's artifact; a project that wants them on a
-  site or a branch adds its own step after it.
-- Rejected: a bot commit to `main` — the same conflicts with open PRs and
-  extra commits in history.
-
-## Identity and renames
-
-- A test key is its place, the `describe` chain and the name; the place is
-  the folder, in a topic's section — `<folder>#<section>`. A topic's section
-  is a decision of its own (#685), so it's part of the key (#794): same-named
-  tests of two sections are two requirements. The file isn't: moving tests
-  between files of one section doesn't change requirements.
-- A rename is searched for in two steps: (1) the same file and `describe`, a
-  similar name, similarity ≥ 0.6 by Ratcliff/Obershelp (like
-  `difflib.SequenceMatcher.ratio`), greedily by descending similarity; (2) the
-  same place and the same name, a different `describe` — the `describe` was
-  renamed or the test was moved under another one, including from another
-  file of the section. The threshold is deliberately high: hiding a removed
-  requirement as a rename is worse than showing a rename as a deletion and an
-  addition. Step 2
-  isn't limited to one file since #63: the requirement text is the same, and
-  regrouping into the main file's capability sections (unit and e2e of one
-  capability under one `describe`, files renamed to `<name>.test.ts`) would
-  otherwise give hundreds of "deleted".
-- Merge-base by default — so the diff matches what the PR shows on GitHub, and
-  tests added to `main` in parallel don't look deleted.
-
-## Determinism
-
-- No timestamps, durations or absolute paths in the output; order — folders
-  by name, files by path, tests in declaration order (the report gives them in
-  that order within a file; a runner in concurrent mode may not — then the
-  order is taken from the report as is).
-- Identical tests from several reports (two Playwright projects, two runs) are
-  merged; the status is the worst (`failed` > `passed` > `todo` > `skipped`,
-  "all skipped" — skipped).
-- A marker on the file's first line is the only sign of "this is my file": the
-  script deletes only such files and doesn't touch hand-written ones in the
-  same directories.
-
-## What is not done
-
-- No per-repository configuration: the `tests/` tree from the rule, the output
-  directory `docs/spec`, report formats — all default; they can be changed
-  only with flags (`--root`, `--out`, `--base`).
-- No judging of tests: failing/skipped is what the runner said, the script only
-  shows it.
-- No generation of reference documentation (schema, routes, environment) —
-  those are other generators, from code, not from tests.
+Generated files carry a `<!-- spec-doc: … -->` first line; a page without it is
+someone's own and is left alone. A project where `docs/spec` is
+still in git: `git rm -r --cached docs/spec` and a line in `.gitignore`.

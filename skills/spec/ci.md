@@ -1,33 +1,34 @@
-# A project's CI with the spec skill — workflow fragment
+# Wiring a project: scripts, CI, shards, batches
 
-The "Wiring into a repository" section of `SKILL.md`, item 4: a project on
-Bun, standards and architecture in one `test-spec` job, the rest of
-`bun test` in 3 shards, Playwright in 2 — a shard's files by the last green
-run's durations (section "Shards by durations");
-concurrency — per `docs/ci-concurrency.md`. Bun is every job's environment:
-`oven-sh/setup-bun@v2`, the install — `bun install --frozen-lockfile`, the
-project's scripts — `bun run <script>`, Playwright's runner — `bun --bun
-playwright test` (`docs/bun.md`), its other commands — `bunx playwright`.
-`test-spec` runs the `test:spec` script once per run, without shards and
-browsers: standards and architecture are static checks over the code
-(`checks.md`); `unit` runs `test`, which excludes them, `e2e` — only the
-browser tests. The jobs call the project's scripts, not the runner directly:
-the split between `test` and `test:spec` is in one place, and locally the
-same scripts run what CI runs. The scripts are wrapped in `slot` (the `slot`
-skill; no queue in CI). `bun test` writes a JUnit report per job, Playwright — blob reports; the
-`spec` job merges Playwright's with its own tool, takes the JUnit reports as
-they are, builds `docs/spec` with `--strict` — the check of the tree and the
-names — and uploads it as the run's artifact `docs-spec`: the flow builds
-the pages, what happens to them next — a site, a branch, nothing — is the
-project's own step. The skill's scripts are the project's package
-(`@miroshnik/elves` in `devDependencies`). A job with the project's
-dependencies calls them `bun --no-env-file node_modules/.bin/elves <script>`
-— a step doesn't see `node_modules/.bin`; `spec-diff` doesn't install the
-project's dependencies — it takes the package alone at the project's version,
-`bunx @miroshnik/elves@<version>`. `spec-diff` is its own light job next to
-the tests: git history and Bun — the names come from the sources of the two
-revisions, a test only a run names (a harness registry item) isn't in the
-lists.
+## Wiring a project
+
+1. `bunx @miroshnik/elves install` at the project root, the result — into a
+   commit.
+2. The scripts in `package.json`; of the reports — those the project has:
+   ```json
+   "test": "bun test --path-ignore-patterns='tests/standards/**' --path-ignore-patterns='tests/architecture/**'",
+   "test:spec": "bun test tests/standards tests/architecture",
+   "spec:doc": "bun --no-env-file node_modules/.bin/elves spec-doc .spec-report*.xml .spec-playwright.json .spec-claims.xml --strict",
+   "spec:diff": "bun --no-env-file node_modules/.bin/elves spec-diff",
+   "spec:claims": "bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts"
+   ```
+   Standards and architecture run once, in `test:spec`: static checks over the
+   code give the same result in any job. Playwright's `testDir` holds only the
+   browser tests; a standard that itself needs a browser is one of them.
+3. `.gitignore`: `docs/spec/`, `.spec-*.json`, `.spec-*.xml`, `.spec-meta/`,
+   `.spec-journal/`, `blob-report/`, `playwright-blob/`.
+4. The workflow below. In a monorepo every package's report goes into one
+   `spec:doc`.
+
+## Workflow
+
+A project on Bun with three `bun test` shards and two of Playwright. The jobs
+call the project's scripts, so locally the same ones run what CI runs. The
+`spec` job uploads the pages as the artifact `docs-spec`; the flow builds them,
+what happens to them next — a site, a branch, nothing — is the
+project's own step. A red test — `spec` doesn't run, there is nothing to
+document; `spec-diff` is apart from it: it needs only git history and the
+package, so its section is in the summary even then.
 
 ```yaml
 on:
@@ -66,8 +67,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
         timeout-minutes: 10
-      # one source for all shards: the run green by this run's start; no continue-on-error — a shard split by count
-      # next to shards split by durations would lose files, a failure is a red shard to re-run
+      # no continue-on-error: "Shards by durations" below
       - name: the last green run's reports — durations for the shard
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
@@ -138,7 +138,7 @@ jobs:
         with: { pattern: spec-journal-*, path: .spec-journal, merge-multiple: true }
       - uses: actions/download-artifact@v8
         with: { pattern: spec-meta-*, path: .spec-meta, merge-multiple: true }
-      - run: bun run spec:claims # every entry point is called by a capability test; the report goes to spec:doc
+      - run: bun run spec:claims # its report goes to spec:doc
       - run: bunx playwright merge-reports --reporter=json playwright-blob
         env: { PLAYWRIGHT_JSON_OUTPUT_NAME: .spec-playwright.json }
       - run: bun run spec:doc
@@ -167,96 +167,52 @@ jobs:
           $elves spec-diff --base "origin/${{ github.base_ref }}" --full >> "$GITHUB_STEP_SUMMARY"
 ```
 
-Every job has `timeout-minutes`, and a step that installs packages from the
-network (`bun install`, `playwright install --with-deps` — browsers and apt
-packages) has its own: without them GitHub holds a job on a hung mirror for 6
-hours, and the agent's `ci-wait` waits all that time. The limits leave room
-over a usual run — raise them to the project's durations, don't drop them.
-
-The `.spec-*` reports and logs are hidden files: `upload-artifact` skips them
-without `include-hidden-files: true`, and the artifact comes out empty.
+The time limits leave room over a usual run — raise them to the project's
+durations, don't drop them: GitHub holds a job on a hung mirror for 6 hours.
+`upload-artifact` skips hidden files, the `.spec-*` ones, without
+`include-hidden-files: true`.
 
 No Playwright — no `e2e` job, no steps for it in `spec` and no second report
 in `spec:doc`. No shards — `unit` without the matrix and the shard steps,
-`bun run test --reporter=junit --reporter-outfile=.spec-report-1.xml`; `test-spec` stays a job
-of its own: it doesn't wait for the long branch, and a broken standard is
-visible in a minute.
-Elves' own `.github/workflows/ci.yml` is on Bun too, but no model: Elves is
-the package itself — it runs the scripts from its tree, not
-`node_modules/.bin/elves` — and one job runs the whole suite in
-`bun test --parallel` workers ordered by `--timings`, without shards
-and an `e2e` job.
+`bun run test --reporter=junit --reporter-outfile=.spec-report-1.xml`;
+`test-spec` stays a job of its own: a broken standard is visible in a minute.
 
 The `main` run is in its own group (`github.run_id`): the tests need no shared
-resource, and `queue: max` doesn't combine with cancelling PR runs in one
-workflow. A deploy needs merge order — a separate workflow
+resource. A deploy needs merge order — a separate workflow
 (`docs/ci-concurrency.md`).
 
 ## Shards by durations
 
-`bun test --shard=k/n --timings=<file>…` splits the files between shards by
-their durations itself, `--update-timings` writes the run's. Playwright's
-`--shard` doesn't look at time: it cuts the suite in a row by the count of
-tests, the heavy tests of one folder land in one shard, the PR waits for it —
-its step lists the files (`playwright test --list`), `spec-shard` lays them
-out greedily — the longest into the lightest shard — and prints the shard's
-filters, the runner gets them as positional arguments.
+`bun test` splits its files by the times it is given; Playwright's own flag
+goes by the number of tests, so `spec-shard` gives it the files.
 
-- Durations — the `spec-reports` artifact of the `spec` job (the bun test
-  shards' `.spec-timings-<k>.json` and the merged `.spec-playwright.json`):
-  `spec-run --artifact` finds the newest green run with it, `gh run download`
-  fetches it — hence `actions: read`. It is uploaded on PRs and lives a day:
-  no artifact (the first run, a day without PRs) — the files split by count:
-  both bun test and `spec-shard` skip a missing file.
-- bun test's times — a file per shard. All `--timings` files are read
-  together, `--update-timings` writes the first one and, under `--shard`,
-  only this shard's files: the first is the shard's own new file, then come
-  the last run's. A shard that had another shard's times among its inputs, or
-  its own from before, would split differently from the others.
-- One source for all shards of a run. "The newest green run" changes while
-  the shards reach the step: a run that finished between two shards'
-  requests gave them different layouts — files ran in two shards or in
-  none, and CI stayed green without them. In Actions `spec-run` takes the
-  newest run green by the start of the current run's first attempt
-  (`GITHUB_RUN_ID`): one answer whenever a shard asks; a re-run of failed
-  jobs gets the source of the passed shards it keeps; a re-run of the source
-  itself counts by its attempt started by then. Hence no
-  `continue-on-error` on the step: a shard split by count next to shards
-  split by durations loses files the same way — a `gh` failure is a red
-  shard, re-run it. Re-running failed jobs a day later, when the reports
-  have expired, — re-run all jobs.
-- The files bun test splits are the `test` script's: its
-  `--path-ignore-patterns` apply before `--shard`, no list repeats them.
-- An empty Playwright shard (more shards than files) doesn't start the runner:
-  without filters it would run everything; an empty `bun test --shard` runs
-  nothing, code 0.
-- A Playwright filter — an escaped regular expression anchored at the end of
-  the path. One that also takes another file (`e2e/a.spec.ts` ends
-  `e2e/sub/e2e/a.spec.ts`) — both go into one shard, a stderr line says so.
-- A Playwright dependency project (login before the tests) runs in every
-  shard: the runner adds dependencies without the filters.
-- A JUnit report per shard: `bun test --shard` doesn't split a file, so the
-  `spec` job passes the shards' reports to `spec-doc` as they are
-  (`spec-doc` puts files by path, a file's tests — in the report's order).
-- The unit is a file: a file longer than a shard's share stays the bound —
-  split the file.
+- The durations are the `spec-reports` artifact of the newest green run. It is
+  uploaded on PRs and lives a day; without it both split by count.
+- bun test reads all `--timings` files together and writes the first one, under
+  `--shard` — only this shard's files. So the first is the shard's own new file,
+  then the last run's, the same in every shard.
+- One source for all shards of a run, or files run twice or nowhere while CI
+  stays green. `spec-run` gives every shard the same answer; its failure must
+  fail the step — hence no `continue-on-error`. Re-running failed jobs a day
+  later, with the reports expired, — re-run all jobs.
+- An empty Playwright shard must not start the runner: without a filter it runs
+  everything. An empty `bun test --shard` runs nothing, code 0.
+- A dependency project of Playwright (a login before the tests) runs in every
+  shard.
+- A file longer than a shard's share stays the bound — split the file.
 
 ## Batches — no CI on a PR into a batch branch
 
-A dispatcher may release its tasks as one batch (#645): executors branch off
-the batch branch `batch/<YYYY-MM-DD>-<k>` and open their PRs into it, the
-batch reaches `main` by one release PR. CI runs once per batch, on what goes
-into `main`: the release PR and `main` itself. A PR into the batch branch
-starts no workflow (#676): its gate is the checks the executor runs before a
-commit (`docs/testing.md`, "Run and result") and `github pr premerge` — the
-fast checks on the merge with a batch branch that moved on. `on:` leaves the
-batch branch out, the jobs of the full set have no condition on the base,
-their steps don't change:
+A dispatcher may release its tasks as one batch: executors open their PRs into
+`batch/<YYYY-MM-DD>-<k>`, one release PR brings it to `main`. CI runs once per
+batch, on the release PR and on `main`; a task's PR starts no workflow — the
+executor has run `elves precommit` and `github pr premerge` on the same code.
+Only `on:` differs, the jobs have no condition on the base:
 
 ```yaml
 on:
   pull_request:
-    branches-ignore: ['batch/**'] # a PR into a batch branch — no run: the checks before a commit and pr premerge
+    branches-ignore: ['batch/**'] # its gate is local
   push:
     branches: [main] # a merge into the batch branch starts nothing either
 
@@ -269,30 +225,12 @@ jobs:
     # …
 ```
 
-- **Why no run**: the executor has run the checks before a commit on the
-  same code, `pr premerge` — the fast ones on the merge with the batch
-  branch; the same set a second time in CI catches nothing new and only holds
-  the executor's slot while it waits for the run.
-- **What only the release sees**: tests that reach the code not by an import
-  (a script run as a process, a file read from disk, an app behind its
-  server — the agent runs them by path before the commit), e2e of unchanged
-  specs that open changed app code, `test:slow`. Such a red shows up on the
-  release PR; the guilty task fixes it in the batch (#650).
 - **`branches-ignore`, not `branches: [main]`**: any other PR — a session
-  outside the dispatcher, a hotfix, a stack — gets the full set, as before.
-- **Required checks — on the default branch only** (the `elves` ruleset of
-  `github project fix` is on `~DEFAULT_BRANCH`): a workflow that `on:`
-  filtered out reports no checks, and a ruleset with required checks on all
-  branches (`~ALL`) would hold a PR into the batch branch as "Expected" — it
-  never merges.
-- **`concurrency` — as any PR's**: the release PR is in its group by its
-  number (`docs/ci-concurrency.md`).
-- **The task PR's spec diff is the agent's**: its body is `spec-diff` output
-  against the batch branch; the release PR's `spec-diff` names the whole
+  outside the dispatcher, a hotfix, a stack — gets the full set.
+- **Only the release sees** tests the import graph doesn't lead to, e2e of
+  unchanged specs and `test:slow`; the guilty task fixes such a red in the
   batch.
-- **`elves check` holds a batch project to it** (`"batch": true` in
-  `.agents/elves.json`, an Elves clone too): a `❌` line and exit code 1 for
-  a workflow of `.github/workflows/*.y(a)ml` that runs on a PR into a batch
-  branch — `on.pull_request` without a branch filter or with one that lets
-  `batch/…` in; a paths filter or `types` without `synchronize` — `❌` too,
-  it may run.
+- **Required checks — on the default branch only** (the `elves` ruleset of
+  `github project fix`): a filtered-out workflow reports no checks, and a ruleset
+  on all branches would hold a PR into the batch branch as "Expected" forever.
+- `elves check` holds a project with `"batch": true` to this.
