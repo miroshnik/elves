@@ -18,6 +18,7 @@ import path from "node:path";
 
 import en from "../locales/en.json" with { type: "json" };
 import ru from "../locales/ru.json" with { type: "json" };
+import { proseLines } from "./markdown.ts";
 
 /** Word forms for a number by CLDR; a language without a form has the same as other. */
 export interface Plural {
@@ -570,19 +571,8 @@ function escapeRe(text: string): string {
  * and `spec-diff` (#767: `task start` read only numbered items and missed `- «…»`).
  */
 function scenarioItems(md: string): string[] | null {
-  // a fenced code block is an example in the task text, not its sections: its lines are blanked out
-  let fence: string | null = null;
-  const lines = md.split(/\r?\n/).map((l) => {
-    const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
-    if (
-      f &&
-      (fence === null || (f[0] === fence[0] && f.length >= fence.length))
-    ) {
-      fence = fence === null ? f : null;
-      return "";
-    }
-    return fence === null ? l : "";
-  });
+  // a fenced code block is an example in the task text, not its sections
+  const lines = proseLines(md);
   const heads = every((n) => n.sections.scenarios).map(
     (h) => new RegExp(`^${escapeRe(h).replace(/ +/g, "\\s+")}\\s*$`),
   );

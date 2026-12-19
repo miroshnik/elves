@@ -8,6 +8,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { markdownLines } from "../../skills/github/scripts/markdown.ts";
+
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 /** Документ YAML: файл от корня проекта, текст и строк в файле до документа (фрагмент в Markdown). */
@@ -23,19 +25,16 @@ export const indentOf = (l: string): number => l.length - l.trimStart().length;
 export function documentsOf(file: string, text: string): YamlDocument[] {
   if (!file.endsWith(".md")) return [{ file, text, offset: 0 }];
   const out: YamlDocument[] = [];
-  const lines = text.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const open = /^(\s*)(`{3,}|~{3,})\s*ya?ml\b/.exec(lines[i]!);
-    if (!open) continue;
-    const fence = open[2]!;
-    const body: string[] = [];
-    let j = i + 1;
-    for (; j < lines.length && !lines[j]!.trim().startsWith(fence); j++)
-      body.push(
-        lines[j]!.slice(Math.min(open[1]!.length, indentOf(lines[j]!))),
+  const lines = markdownLines(text);
+  for (const [i, open] of lines.entries()) {
+    if (open.kind !== "open" || !/^ya?ml\b/.test(open.info)) continue;
+    const end = lines.findIndex((l, j) => j > i && l.kind !== "code");
+    const body = lines
+      .slice(i + 1, end < 0 ? undefined : end)
+      .map((l) =>
+        l.text.slice(Math.min(indentOf(open.text), indentOf(l.text))),
       );
     out.push({ file, text: body.join("\n"), offset: i + 1 });
-    i = j;
   }
   return out;
 }

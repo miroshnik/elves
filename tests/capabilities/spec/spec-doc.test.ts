@@ -399,6 +399,19 @@ describe("В документацию идёт только проза для ч
     );
   });
 
+  it("строка ``` внутри блока ~~~~ в `<папка>.md` блок не закрывает: заголовок в блоке не сдвигается, после блока — сдвигается, и в оглавление код не попадает", () => {
+    writeTree(dir, {
+      "tests/capabilities/billing/billing.md":
+        "~~~~markdown\n```\n\n## Пример\n\nКод.\n~~~~\n\nБиллинг.\n\n## Почему месяц\n\nТак считает бухгалтерия.\n",
+      [MAIN]: `import { describe, it } from "bun:test";\n${BODY}`,
+    });
+    const out = doc("r.xml", billing(), "--stdout").stdout;
+    expect(out).toContain("```\n\n## Пример\n\nКод.\n~~~~");
+    expect(out).toContain("\n#### Почему месяц\n");
+    doc("r.xml", billing());
+    expect(read("docs/spec/README.md")).toContain("— Биллинг.");
+  });
+
   it("`//`-комментарий, блочные теги JSDoc и JSDoc, отделённый от вызова кодом, в документацию не попадают", () => {
     writeTree(dir, {
       "tests/capabilities/billing/billing.md": "Биллинг.\n",

@@ -44,6 +44,7 @@ import { parseArgs } from "node:util";
 
 import locale from "../../github/scripts/locale.ts";
 import type { Names, Plural } from "../../github/scripts/locale.ts";
+import { markdownLines, proseLines } from "../../github/scripts/markdown.ts";
 import type { Model } from "./architecture.ts";
 import type { Call } from "./harness.ts";
 import * as L from "./speclib.ts";
@@ -551,13 +552,10 @@ function renderNode(
  * blocks).
  */
 function shiftHeadings(text: string, level: number): string {
-  let fence = false;
-  return text
-    .split("\n")
-    .map((l) => {
-      if (/^\s*(```|~~~)/.test(l)) fence = !fence;
-      return !fence && /^#{1,6}\s/.test(l) ? "#".repeat(level - 1) + l : l;
-    })
+  return markdownLines(text)
+    .map(({ text: l, kind }) =>
+      kind === "prose" && /^#{1,6}\s/.test(l) ? "#".repeat(level - 1) + l : l,
+    )
     .join("\n");
 }
 
@@ -586,14 +584,15 @@ function renderGroup(g: Group, level: number): string {
 }
 
 /**
- * The first paragraph of a description (not a heading, a diagram or a table) as one line — the description in the
+ * The first paragraph of a description (not a heading, a code block or a table) as one line — the description in the
  * index.
  */
 function summaryOf(doc: string[]): string {
   const first =
-    (doc[0] ?? "")
+    proseLines(doc[0] ?? "")
+      .join("\n")
       .split("\n\n")
-      .find((p) => p.trim() && !/^(#{1,6}\s|```|~~~|\|)/.test(p.trim())) ?? "";
+      .find((p) => p.trim() && !/^(#{1,6}\s|\|)/.test(p.trim())) ?? "";
   return first
     .split("\n")
     .map((l) => l.trim())

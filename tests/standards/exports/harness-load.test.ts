@@ -203,6 +203,7 @@ describe("Модули пакета @miroshnik/elves грузит только B
       "skills/spec/scripts/architecture.ts",
       "skills/spec/scripts/speclib.ts",
       "skills/github/scripts/locale.ts",
+      "skills/github/scripts/markdown.ts",
     ])
       expect(chain).toContain(file);
     expect(chain.filter((file) => /commonjs/i.test(read(file)))).toEqual([]);
