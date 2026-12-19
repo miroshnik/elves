@@ -1,224 +1,71 @@
 ---
 name: spec
-description: Specification from tests — the spec canon (canon.md), deterministic scripts and a checks harness. spec-doc builds docs/spec from runner reports (bun test JUnit, Playwright) along tests/capabilities, tests/architecture and tests/standards, with prose from JSDoc; spec-diff prints removed, changed and added test names for the PR body; spec-shard splits Playwright's CI shards by the last green run's durations, spec-run finds that run; spec-claims checks entry points against the call log; spec-break proves a check can fail; harness.ts — deterministic checks (registry + invariant). When — before creating a PR; in CI on a PR; reading a project's spec; wiring spec into a project's CI; a convention must hold for every item, not an example; proving a test catches a breakage; asked what the system does or which requirements a PR removes — even if "specification" wasn't said.
+description: Specification from tests — the spec canon (canon.md), deterministic scripts and a checks harness. spec-doc builds docs/spec from runner reports (bun test JUnit, Playwright) and the tests/ tree; spec-diff prints removed, changed and added test names for the PR body; spec-shard splits Playwright's CI shards by the last green run's durations, spec-run finds that run; spec-claims checks entry points against the call log; spec-break proves a check can fail; harness.ts — deterministic checks (registry + invariant). When — before creating a PR; in CI on a PR; reading a project's spec; wiring spec into a project's CI; a convention must hold for every item, not an example; proving a test catches a breakage; asked what the system does or which requirements a PR removes — even if "specification" wasn't said.
 allowed-tools: Bash(bun *skills/spec/scripts/spec-doc.ts *) Bash(bun *skills/spec/scripts/spec-diff.ts *) Bash(bun run spec:*) Bash(bun *skills/spec/scripts/spec-claims.ts *) Bash(bun *skills/spec/scripts/spec-break.ts *) Bash(bun *skills/spec/scripts/spec-lint.ts *) Bash(git status *) Bash(git diff *)
 ---
 
 # spec — documentation from test names, spec diff in the PR
 
-The "Specification — decisions" rule is `canon.md` next to this file (the spec
-canon moved out of the `AGENTS.md` core; read it when you write or migrate a
-test, add a check, an exception, a standard): a decision exists while a
-mechanism checks it — a test, a lint rule, a check over the architecture
-model; each is wrapped in a runner test. So the documentation is the `tests/`
-tree and the test names, and the diff of tests in a PR is the spec diff. The
-scripts in `scripts/` do this deterministically, without a model and without
-per-repository configuration:
+A project's spec is its `tests/` tree and the test names. Where to read:
 
-- `spec-doc.ts` — runner reports and test JSDoc → `docs/spec/` (or a single
-  document to stdout);
-- `spec-diff.ts` — test names on the base branch and in HEAD → three lists for
-  the PR body: removed, changed, added;
-- `spec-run.ts` — the last green run with the `spec` job's durations, for
-  CI shards: one for all shards of a run (green by its start);
-- `spec-shard.ts` — a CI shard's Playwright files by the last green run's
-  durations, not by the count of tests: greedily, the longest into the
-  lightest shard; the runner gets them as filters instead of `--shard`;
-  bun test splits by durations itself — `bun test --shard=k/n
-  --timings=<a shard's file>… --update-timings` (`ci.md`, "Shards by
-  durations");
-- `spec-claims.ts` — after a run: every entry point is called by a capability
-  test (the harness's `journal`, `resetJournal` at the start of the run),
-  registry ids don't repeat, journal ids come from the registry; the JUnit
-  report goes to `spec-doc`;
-- `spec-break.ts` — check by breaking: edit the code, run the test, always
-  revert (even after an interruption); ✅ failed / ❌ didn't fail for each
-  breakage;
-- `spec-red.ts` — a PR's added tests fail on the base code; `github pr
-  premerge` runs it (`reference.md`, "spec-red");
-- `spec-lint.ts` — `[lint]` of `bunfig.toml` from the standards' lint rule
-  fragments (`--write`), for `bun lint`;
-- `harness.ts` — a library for the project's tests: a deterministic check
-  registers ordinary runner tests and gets into the spec (section "Checks").
+- what a decision is, where its test goes, how it is named — `canon.md`;
+- which deterministic check holds it and how to wire one — `checks.md`;
+- `package.json` scripts, the workflow, shards, batches — `ci.md`;
+- prose for the pages, how renames and scenarios are matched, what static
+  parsing doesn't see — `reference.md`;
+- flags, output and exit codes of a script — its `--help`.
 
-Running: `bun --no-env-file <skill dir>/scripts/spec-doc.ts …` — TypeScript
-without a build and without dependencies. Syntax, flags and exit codes — each
-script's `--help`; what a script does in detail and why — `reference.md` next
-to this file. The skill directory is the one holding this file
-(`${CLAUDE_SKILL_DIR}` in Claude Code, the plugin's
-`~/.claude/skills/elves/skills/spec` or an Elves clone). The repository root is `git
-toplevel` (or `--root DIR`); the tree is `tests/` at the root. In a repository wired up per the "Wiring into a
-repository" section — its `spec:doc` and `spec:diff`, not the scripts from the
-skill directory: the project's package version is pinned for CI.
-
-## What to run when
+## Which script when
 
 | Moment | Action |
 |---|---|
-| Before a PR | 1. a test run with a report (`bun test` — JUnit; don't run e2e: for the names `bun --bun playwright test --list --reporter=json > .spec-playwright.json` is enough); 2. `spec-doc --strict` with both reports — the tree and the main files are in order (`docs/spec` is in `.gitignore`, not committed); 3. `spec-diff --scenarios <task body>` → the `## Spec (tests)` section (in the project language) with the scenario check, into the PR body |
-| In CI on a PR | shards — `bun test --shard --timings`, Playwright — `spec-shard` (`ci.md`); run → `spec-doc --strict` (section "spec-doc"); `spec-diff` into the summary |
+| Before a commit | `elves precommit` |
+| Before a PR | a test run with reports (section "Reports"), `spec-doc --strict` over them, then `spec-diff --scenarios <task body>` — its output goes into the PR body; new commits with tests — print it anew and replace the section |
 | Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports (in CI — the run's `docs-spec` artifact) |
-| Asked for documentation, "what does the system do" | `spec-doc <report> --stdout` — one document, files aren't touched |
-| Asked which requirements a PR removed | `spec-diff` — the «Removed» list comes first |
-| A project moves to a test spec | section "Wiring into a repository": installing the flow, scripts under Bun, workflow |
-| A convention for all items (mutations, routes, files) | `invariant` in `tests/standards/<name>/<name>.test.ts` — section "Checks" |
-| Prove that a check can fail (an inherited test, a "covered" review) | `spec-break` — a breakage aimed at the check, one per run |
-| After running all tests and shards | `spec-claims` — every entry point is called by a capability test; its report goes to `spec-doc` together with the runner reports |
-| spec-doc warns that `names.exceptions` «isn't read — names aren't exceptions any more, delete it» | delete that directory or file (#447) |
+| Asked for documentation, "what does the system do" | `spec-doc <report> --stdout` |
+| Asked which requirements a PR removed | `spec-diff`, its first list |
+| A convention for all items (mutations, routes, files) | section "Checks" |
+| A lint rule fragment changed | `spec-lint --write` |
+| Prove that a check can fail (an inherited test, a "covered" review) | `spec-break` — a breakage aimed at that check |
+| A PR's added tests must be red on the base | `spec-red`; `github pr premerge` runs it |
+| Entry points no test calls | `spec-claims`, after all tests and shards |
+| CI shards | `spec-run` and `spec-shard` — only the workflow calls them |
+| A project moves to a test spec | `ci.md`, "Wiring a project" |
 
-## Reports for spec-doc
+In a project call its own scripts — `bun run spec:doc`, `bun run spec:diff`,
+the rest as `bun --no-env-file node_modules/.bin/elves <script>`: the package
+version there is the one CI runs. The skill directory's
+`bun --no-env-file <skill dir>/scripts/<script>.ts` is for a repository without
+the package.
 
-The format is detected from the content; several reports can be passed at
-once (bun test + Playwright), identical tests are merged. The project's
-runners are these two: a Vitest or Jest JSON report is an unknown format.
+## Reports
 
 | Runner | Command |
 |---|---|
-| `bun test` | `bun test --reporter=junit --reporter-outfile=.spec-report.xml` — JUnit with nested `testsuite` per describe |
-| Playwright (under Bun, `docs/bun.md`) | `PLAYWRIGHT_JSON_OUTPUT_NAME=.spec-playwright.json bun --bun playwright test --reporter=json` |
-| Playwright without a run (before a PR) | `bun --bun playwright test --list --reporter=json > .spec-playwright.json` — the tree and names without browsers, tests show as skipped: for the `spec-doc --strict` check, not for pages to read |
+| `bun test` | `bun test --reporter=junit --reporter-outfile=.spec-report.xml` |
+| Playwright | `PLAYWRIGHT_JSON_OUTPUT_NAME=.spec-playwright.json bun --bun playwright test --reporter=json` |
+| Playwright before a PR — names without a run | `bun --bun playwright test --list --reporter=json > .spec-playwright.json` |
 
-Reports are temporary files, in `.gitignore`; a report from CI with someone
-else's absolute paths works. Shards: bun test's JUnit reports go to
-`spec-doc` as they are, one per shard; Playwright merges its blob reports
-into one JSON itself (`ci.md`; `reference.md`, "Report formats").
+The last one shows every test as skipped: enough for `--strict`, not for pages
+to read. A Vitest or Jest report is an unknown format.
 
-## spec-doc
+## Checks
 
-A page per decision folder — a topic with sections — is a story in three
-layers: the `<topic>.md` description (**why**), then the sections by name,
-each with its `<section>.md` and `describe` headings with prose from their
-JSDoc (**what it can do**), the tests in a collapsed block (**what checks
-it**); plus the `README.md` index (topics, their sections under them) and
-`architecture.md` from the model `tests/architecture/model.ts`. A section is
-the files `<section>.test.ts`, `<section>.<part>.test.ts`, `<section>.e2e.ts`,
-`<package>/<section>.test.ts`. `--strict` — exit code
-1 when:
+`checks.md` has the table "what to check — with what": `invariant` over a
+registry, a lint rule (`examples` with `bunLinter`, fragments that `spec-lint`
+assembles into `bunfig.toml`, `lintRules` over the result), the architecture
+model, entry points, dead code, environment variables, scenarios. Before
+writing a check by hand, look there.
 
-- a test is outside `tests/capabilities/<name>`, `tests/architecture/<name>`
-  and `tests/standards/<name>` (in `src/`, in `tests/unit/`, a file directly in
-  `tests/capabilities/`) — «Outside the tree», a signal to move it;
-- a topic has no description `<topic>.md`, a section — `<section>.md`;
-- a test file has a JSDoc header (its text belongs in `<folder>.md` or in
-  `//`), or a standard's main file is still `rule.*` (rename it to `<name>.*`);
-- a `<!-- spec: … -->` marker isn't `sequence-<id>` of a scenario in the
-  folder's tests; the architecture model doesn't load — exit code 2.
+## Where agents go wrong
 
-Names of `describe` and `it` are statements in the project language
-(`language` in `.agents/elves.json`): an identifier, a function or file name,
-a path — a warning line, no exit code.
-
-**Prose:** `<folder>.md` — why, the reason and the rejected alternatives (its
-first paragraph is the index description); JSDoc `/** … */` before `describe`
-or `it` — one to three sentences where the name isn't enough; `//` doesn't go
-into the documentation. Each file, the order, names, an example —
-`reference.md`, "spec-doc output" and `reference.md`, "Writing prose".
-
-## spec-diff
-
-The ready `## Spec (tests)` section for the PR body: test names compared
-**statically** — the `tests/` files at two revisions via `git show`, without a
-run. The removed come first: a removed test is a removed requirement. Then
-«Changed» (renames), «Added» and, only if they changed, «Architecture model»,
-«Exceptions», «Harness checks». The lists go by topic and section: a test's
-place is `<folder>#<section>`, as the section's anchor in `spec-doc`.
-
-- The base is the merge-base of `--base` (default `origin/main`) and HEAD;
-  before running — `git fetch origin`, otherwise `origin/main` is stale.
-  `--worktree` — the working tree instead of HEAD, to look before a commit.
-- `--scenarios` — the task body (`gh issue view N --json body --jq .body | …
-  --scenarios -`): its `## Scenarios` section against the added and changed
-  tests — «### Task scenarios»; a scenario that became a test is named the
-  same as the test, ❌ — a scenario without a test.
-- Tests that the harness generates are named only by a run and aren't in
-  the lists: a new or changed check shows under «Harness checks».
-- More tests than `--limit` (100) — a per-folder summary; `--full` — the full
-  list.
-- The section is inserted into the PR body as a whole (after `Closes #N`); on
-  new commits with tests — regenerate it and replace it.
-
-Matching, renames, a move into the tree, an example — `reference.md`,
-"spec-diff output".
-
-## spec-break
-
-A decision's check must be able to fail. The agent picks the breakage for one
-check (this is not mutation testing): `--find` occurs in the file exactly
-once; a plan of several — each a separate run. A baseline run goes first: red
-even without a breakage — exit code 2. After an interruption without a revert
-— the next run or `--restore`. Details — `reference.md`, "spec-break".
-
-## Checks — `harness.ts`, `architecture.ts`, `spec-claims.ts`
-
-A deterministic check is runner tests (or a report in the runner's format): they
-are in the report, and so in `docs/spec`; the check itself — in `spec-diff`'s
-«Harness checks». Import — from the
-project's package (`@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/lint-config`), the runner doesn't matter — `it` passes the test in. Which check for what and how to wire
-each one — `checks.md` next to this file:
-
-- a convention on every item of a registry from the code — `invariant`
-  (`standards/<name>/`);
-- a lint rule — `examples`, `bunLinter`, an `eslint.ts` or `<section>.eslint.ts` fragment;
-  `spec-lint --write` puts the fragments into `bunfig.toml`, `lintRules` checks it;
-- out of scope and exceptions — `fileOf`, marks `spec-outside(<decision>)` /
-  `spec-exception(<decision>) #N`, `exceptionsIn()`, `lintExceptions`;
-- the architecture model (modules, external systems, containers, workspace
-  packages) — `architecture/model.ts`, `architecture`, `boundariesConfig`,
-  `networkGuard`, `cspConnectSrc`, `deployUnits`, `workspacePackages`;
-- interaction order in a scenario — `trace`, `sequence`;
-- every entry point is called by a capability test — `journal` +
-  `spec-claims` (`standards/entry-points/`);
-- no code without a consumer — `deadCode` (knip);
-- environment variables — `envVars`, `dotenvNames`, `configGet`.
-
-## Wiring into a repository
-
-The scripts and modules come from the project's package — `@miroshnik/elves`
-in `devDependencies`, committed with its version: the scripts run as
-`bun --no-env-file node_modules/.bin/elves spec-…` (in CI —
-`oven-sh/setup-bun@v2`); the modules the project's tests and config import
-(`@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/lint-config`) are the TypeScript sources, loaded under Bun. Each
-step with its details — `reference.md`, "Wiring into a repository".
-
-1. **Install** at the project root, the result into a commit:
-   `bunx @miroshnik/elves install` — the package version, the manifest and the
-   shim; update — `update` in the current task's
-   branch, a few lines.
-2. **Scripts** in `package.json` and CI — the package's `elves` under
-   `bun --no-env-file`: the bare bin would load the project's env files;
-   reports — those the project has:
-   ```json
-   "spec:doc": "bun --no-env-file node_modules/.bin/elves spec-doc .spec-report*.xml .spec-playwright.json .spec-claims.xml --strict",
-   "spec:diff": "bun --no-env-file node_modules/.bin/elves spec-diff",
-   "spec:claims": "bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts"
-   ```
-   Standards and architecture run once — the `test:spec` script, a fast CI job
-   of its own; `test` excludes them, e2e doesn't run them (`checks.md`):
-   ```json
-   "test": "bun test --path-ignore-patterns='tests/standards/**' --path-ignore-patterns='tests/architecture/**'",
-   "test:spec": "bun test tests/standards tests/architecture"
-   ```
-   In `.gitignore`: `docs/spec/`, `.spec-*.json`, `.spec-*.xml`,
-   `.spec-meta/`, `.spec-journal/`, `blob-report/`, `playwright-blob/`.
-3. **`docs/spec/` isn't committed**: it is built from a run's reports, CI
-   hands it over as the run's artifact (`ci.md`); where it goes next is the
-   project's own step.
-4. **CI** — shards by the last green run's durations (`bun test --shard
-   --timings`, Playwright — `spec-shard`), bun test shards write JUnit reports and Playwright's — blob
-   reports, a `spec` job merges Playwright's, builds `docs/spec` with
-   `--strict` and uploads it as an artifact, `spec-diff` is a light job of its own: the workflow fragment — `ci.md`;
-   with batches — no run on a PR into a batch branch (`ci.md`,
-   "Batches").
-5. **Monorepo** — a decision's tests in package subfolders
-   `tests/<kind>/<name>/<package>/`, each package with its own runner project;
-   run from the repository root.
-
-## Limitations to know about
-
-A test's name is a string known without a run (a literal, a template without
-substitutions): otherwise it isn't in the `spec-diff` lists — a line in
-stderr. `bun test` reports don't contain the skip reason — keep it
-in the test name or in a comment next to it. On `main` everything must be ✅
-or ⏭️ with a reason. The rest — `reference.md`, "Limitations to know about".
+- The base is stale: `git fetch origin` before `spec-diff`, in a batch —
+  `--base origin/<batch branch>`.
+- A test named by a variable or a template with a substitution isn't in the
+  lists: a line in stderr says so — give it a literal name.
+- Tests the harness generates are named only by a run: in `spec-diff` look for
+  the check itself, not for its tests.
+- `spec-doc` warns that `names.exceptions` isn't read — delete that directory or
+  file.
+- `bun test` drops the reason of a skip: keep it in the test's name or in a
+  comment next to it.

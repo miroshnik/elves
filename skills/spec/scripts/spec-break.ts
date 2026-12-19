@@ -34,8 +34,10 @@ const USAGE = [
 export const HELP = `${USAGE}
 
 Can the check fail: applies the break, runs the test command, expects red and always rolls the break back; ✅ — failed,
-❌ — didn't. Code 0 — failed on every break, 1 — there is a ❌, 2 — a call error, a red baseline run, the journal not
-applied.
+❌ — didn't. --find occurs in the file exactly once. --plan — JSON [{ name, file, find, replace, cmd? }], a run per break;
+cmd — for sh -c, instead of the command after --. First a baseline run without a break, --no-baseline skips it.
+A run killed before the rollback — the next one or --restore puts the file back, unless it was edited since.
+Code 0 — failed on every break, 1 — some didn't, 2 — a call error, a red baseline, the file not put back.
 
 Examples:
   spec-break --file src/audit.ts --find "writeAudit(" --replace "void (" -- bun test tests/standards/audit

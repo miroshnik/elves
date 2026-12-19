@@ -50,12 +50,13 @@ const USAGE = "spec-red [--base origin/main] [--also REF] [--head HEAD] [--root 
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-Red on base: the tests the head adds (spec-diff, statically) run on the base code — a temporary worktree at the
-merge-base with the head's tests/ — and must fail there; green — ❌ with the test's name. A test of existing behavior
-carries a mark before its it or describe, // spec-existing #N: reason, and must be green there; red — ❌, the mark isn't
+Red on base: the tests the head adds (spec-diff, statically) run against the code of the merge-base, in a
+temporary worktree with the head's tests/, and must fail there; green — ❌ with the test's name. A test of existing behavior
+carries a mark right before its it or describe — // spec-existing #N: reason — and must be green there; red — ❌, the mark isn't
 needed. --also REF — a second base, a batch's release base: an added test green on the base runs on its code too; red
 there — it checks what the base adds to REF: passes without the mark, with the mark — ❌. The runner — bun test; e2e
-(Playwright) — not checked. Code 0 — every checked test passes, 1 — there is a ❌, 2 — a call error or the run didn't finish.
+(Playwright) — not checked. Code 0 — no ❌,
+1 — a ❌, 2 — a call error or the run didn't finish.
 
 Examples:
   spec-red

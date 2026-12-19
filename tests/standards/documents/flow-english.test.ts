@@ -154,8 +154,6 @@ describe("Строки вывода, которые цитируют доки ф
     violator: { name: "цитата вывода, которого нет", item: { file: "skills/x/SKILL.md", text: "nothing to refresh, all quiet" } },
     outside: [
       { item: "api/DATABASE_URL is declared", reason: "пример названия с подставленным элементом: шаблон «{name} is declared» — в en.json" },
-      { item: "host <h> is only in adapter <a>", reason: "название собрано из двух ключей en.json: hostName и inAdapter" },
-      { item: "package <p> of external system <x> is only with adapter <a>", reason: "название собрано из двух ключей en.json: packageName и withAdapter" },
       { item: "shared commit … (share 1/k)", reason: "строка собрана из двух ключей en.json: est.fact.shared и est.fact.commitUnit" },
     ],
     includes: ["+ manually: N h", "closed without an actual in <window>: N"],

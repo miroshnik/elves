@@ -1,8 +1,7 @@
 # spec skill checks — the harness, the architecture model, the entry-point log
 
-Reference for the "Checks" section in `SKILL.md`: how to wire each deterministic check into the project's tests.
-
-Which check for what:
+How to wire a deterministic check into the project's tests. What to check —
+with what:
 
 | What to check | With what | Where in `tests/` |
 |---|---|---|
@@ -21,14 +20,13 @@ Which check for what:
 | Environment variables are declared and read (monorepo — per app) | `envVars`, `dotenvNames`, `configGet` in `readers` | `standards/env/` |
 
 
-A deterministic check is runner tests: they are in the report, and so in
-`docs/spec` and in `spec-diff`. The harness doesn't depend on the runner — you
-pass it the runner's `it` (bun test, Playwright `test`). Import it from
-the project's package: `@miroshnik/elves/spec/harness` (the model —
+The harness registers ordinary runner tests and doesn't depend on the runner —
+you pass it the runner's `it` (bun test, Playwright `test`). Import it from the
+project's package: `@miroshnik/elves/spec/harness` (the model —
 `@miroshnik/elves/spec/architecture`, a lint rules fragment —
-`@miroshnik/elves/spec/lint-config`); the package gives the TypeScript
-source, and only Bun loads it — `bun test`, `bun lint`, Playwright under
-`bun --bun`.
+`@miroshnik/elves/spec/lint-config`). It is TypeScript source, so what imports
+it runs under Bun. What a test is called and why it is red, the run itself says;
+below — what to write.
 
 - The type checker reads that source, and the harness imports `speclib.ts`
   and `architecture.ts` with the `.ts` extension: `allowImportingTsExtensions`
@@ -45,22 +43,8 @@ source, and only Bun loads it — `bun test`, `bun lint`, Playwright under
   `module: nodenext`;
   TypeScript 6+ always enables `esModuleInterop`.
 
-**Standards and architecture run once — `test:spec`.** They are static checks
-over the code: no app, browser or database, the same result in any job and
-environment. One run per CI run is enough: the `test:spec` script in a fast job
-of its own; `test` excludes them with the runner's own filter
-(`bun test --path-ignore-patterns`), the e2e run doesn't take them —
-Playwright's `testDir` holds the browser tests only (a standard that itself
-needs a browser is one of them and runs there, once). Measured in a project
-where they ran inside the unit and e2e jobs: about 14% of the unit time and
-37% of e2e, the longest branch of the run. The entry-point reconciliation
-isn't one of them: `spec-claims` reads the logs of all runs, after them
-(below). Scripts — `SKILL.md`, "Wiring into a repository"; the workflow —
-`ci.md`.
-
-**`invariant` — registry + invariant.** A behavior convention ("every mutation
-writes an audit record", "every route checks a permission") is checked on every
-element of a registry taken from the code, not on a single example:
+**`invariant` — registry + invariant.** A behavior convention is checked on
+every element of a registry taken from the code, not on a single example:
 
 ```ts
 import { describe, expect, it } from "bun:test";
@@ -79,28 +63,21 @@ describe("every mutation writes an audit record", () => {
 });
 ```
 
-Tests: «registry «mutations» is not empty» — a typo in a
-path or a query gives an empty registry and a green check that checks nothing;
-«violator does not pass: …» — the check must fail
-on a known violator; one test per element, named with a statement; element
-tests are ordered by name, not by registry order — the order of files and
-queries depends on the machine, and `docs/spec` mustn't. No counters in names:
-as the registry grows, `spec-diff` shows only the new elements. The registry is
-computed before the tests are registered: an async one — with a top-level
-`await` in the file.
+Besides a test per element it registers two of its own: the registry isn't
+empty — a typo in a path gives a green check that checks nothing — and the
+violator doesn't pass. No counters in names: as the registry grows, `spec-diff`
+shows only the new elements. The registry is computed before the tests are
+registered: an async one — with a top-level `await` in the file.
 
 On real code:
 
 - *several conventions over one registry in a folder* — each has a `rule`
-  ("audit", "cancel"): the service tests name it
-  («registry «forms» is not empty (audit)»), an exception in the folder's shared
-  `exceptions/` carries the same `rule` (without `rule` — it applies to all of
-  the folder's conventions; a `rule` the folder doesn't have is red, below);
+  ("audit", "cancel"): an exception in the folder's shared `exceptions/` names
+  the same one, without `rule` it applies to all of them;
 - *outside scope* — `outside: [{ item, reason }]` (by `key`): the login form, a
-  section that differs on purpose — its own test «outside scope: <key>»
-  with the reason on the page, not a filter in the test code; the element
-  dropped out of the registry — «remove from scope»; an element
-  with its own file — a mark in it (below, "Mark on the element");
+  section that differs on purpose — a test of its own with the reason on the
+  page, not a filter in the test code; an element that has a file takes a mark
+  in it (below);
 - *required elements* — `includes: ["invoice", …]`: the not-empty test won't
   notice that the query lost half the registry;
 - *a check made of several halves* (client and server) — `violator` as a list:
@@ -131,12 +108,10 @@ describe("the domain doesn't write to the console", () => {
 });
 ```
 
-Tests — «not allowed: …», «allowed: …», «outside scope: …»; for «not allowed», `count` is how
-many times the rule must fire (by default — at least once). Another rule firing
-counts neither for nor against; an example that doesn't parse, or a config
-`bun lint` rejects, is a failed test; no «not allowed» — a failed test
-«rule … has a «not allowed» example». The core doesn't depend on the linter:
-`Linter` is an interface with one method, `lint`.
+For «not allowed», `count` is how many times the rule must fire (by default — at
+least once); at least one such example is required. Another rule firing counts
+neither for nor against. The core doesn't depend on the linter: `Linter` is an
+interface with one method, `lint`.
 
 **A rule lives in its standard's folder.** A fragment is the topic's
 `eslint.ts` or a section's `<section>.eslint.ts` — each standard of a topic
@@ -204,39 +179,21 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
 
 **Exceptions are explicit, have a task, and go away when no longer needed.**
 
-- *Registry + invariant:* an element without its own file — the `exceptions/`
-  directory in the decision folder (with its own file — a mark, below), one file
-  per exception — `exceptions/importLegacy.json`:
+- *Registry + invariant:* an element without a file — the `exceptions/`
+  directory of the topic, one file per exception — `exceptions/importLegacy.json`:
   `{ "item": "importLegacy", "issue": 12, "reason": "…" }` (`rule` is
   optional); in the test, the harness's `const exceptions = exceptionsIn();`
-  (the directory of the calling test's folder — from where its file is, not
-  from the runner's cwd — or `exceptionsIn("<folder>")`), in `invariant` —
-  `exceptions` and `key` (a stable element identifier: a name, a path). A file
-  per element rather than an array: debt-paydown subtasks each delete their own
-  file in parallel and don't conflict. The file name is the element in Latin
-  letters (the check doesn't require it); the same element in two files, a
-  non-JSON file or one without `item` is an error with the path. An excepted
-  element gets «exception: <key> (#N)» instead of the regular test:
-  green while it violates the convention; once it complies — red
-  «remove the exception: delete <file>» (a
-  ratchet: debt only goes down; the path is from the repository root, even when
-  a package's runner runs from the package's directory). An exception without a
-  task, without a reason, or for an element outside the registry is red. An
-  exception with a `rule` that no invariant in the folder has (a typo, the rule
-  was renamed or deleted) is picked up by no invariant — a red test
-  «exceptions with a rule belong to the folder's invariant rules» with the file path; the rules of the
-  folder's other files (subfolders sharing `exceptions/`) are looked up as a
-  string in their code. The form of `rule` isn't checked: the file name is
-  normalized. One directory per decision folder: `exceptions/` in a subfolder or
-  a non-`.json` file in the directory — a red test
-  «exceptions are <element>.json files in the decision folder's exceptions/» with the paths
-  (an exception from a subfolder isn't read).
-- *Mark on the element* — outside scope and an exception for an element with its
-  own file (a route, a script, a migration): in `invariant` — `fileOf: (item) =>
-  path from the root` (the project root — the directory with `tests/`, without
-  a correction for the runner's cwd; a path with no file — red
-  «element files from fileOf exist»), the record is a comment in that file, like
-  `eslint-disable` for lint:
+  (the folder of the calling test, or `exceptionsIn("<folder>")`), in
+  `invariant` — `exceptions` and `key` (a stable element identifier: a name, a
+  path). The file name is the element in Latin letters, the check doesn't
+  require it. An excepted element is green while it violates the convention;
+  once it complies — red with the file to delete. So is an exception without a
+  task or a reason, for an element outside the registry, with a `rule` the
+  folder doesn't have, in a subfolder's `exceptions/` or not in `.json`.
+- *Mark on the element* — outside scope and an exception for an element that has
+  a file (a route, a script, a migration): in `invariant` — `fileOf: (item) =>
+  path from the root` (the directory with `tests/`, whatever the runner's cwd),
+  the record is a comment in that file, like `eslint-disable` for lint:
 
   ```ts
   // spec-outside(audit): login — there is no user yet, nothing for the audit to record
@@ -244,32 +201,19 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   ```
 
   The element is deleted — the mark goes too; two PRs don't edit a shared file.
-  A record in `outside` or `exceptions/` outlived the element: one PR deleted a
-  route, another added it as outside scope — after both merges `main` is red
-  (measurement #211, three of five breakages). `audit` is a topic or its section:
-  the topic folder's name takes the file out of all its sections, a section's
-  name (`<topic>/audit.test.ts`) — out of that section's invariants only; a
-  name no topic or section of `tests/` has — red «a mark names a topic or its
-  section» with the mark's location. A file may be an element of registries in
-  different folders, and the mark names its own; `audit/cancel` is the
-  invariant with that `rule`, without it — all of them. A mark starts the comment text
-  (`//`, `/*`, a block's `*`, `#`, `--`, `<!--`): in JS/TS — only in comments,
-  not in strings; the format in the middle of prose isn't a mark (`marksIn`).
-  JSON has no comments — there the mark is the value of the top-level key `"//"`
-  (a `package.json` convention), a string or a list of strings:
+  `audit` is a topic or its section: the topic's name takes the file out of all
+  its sections, a section's — out of that section's invariants only;
+  `audit/cancel` is the invariant with that `rule`. A mark starts the comment
+  text (`//`, `/*`, a block's `*`, `#`, `--`, `<!--`); in the middle of prose or
+  in a string it isn't a mark. JSON has no comments — there it is the value of
+  the top-level key `"//"`, a string or a list of strings:
   `"//": "spec-outside(modules): shared ESLint config — a development
-  tool"`; another key or a nested `"//"` isn't a mark, JSONC
-  (`tsconfig.json`) takes a regular comment. The tests are the same:
-  «outside scope: <key>» with the reason on the page, «exception: <key> (#N)» with
-  the ratchet «remove the mark in <file>:<line>»; without a task or a reason — red with the mark's location; a
-  `rule` that no folder invariant has — red
-  «marks with a rule belong to the folder's invariant rules». `fileOf` returns `null` — the element has no
-  file of its own (a schema line, a router entry): `outside` and `exceptions/`.
-  A mark in a file of two elements — red «a mark belongs in one element's file» (to
-  which one is unknown); a mark plus a
-  record in `outside` or `exceptions/` for the same element — red
-  «one record per element». Existing registries aren't
-  converted all at once — only new ones and the one you are editing.
+  tool"`; JSONC (`tsconfig.json`) takes a regular comment. `fileOf` returns
+  `null` — the element has no file (a schema line, a router entry): `outside`
+  and `exceptions/`. A file of two elements can't carry a mark, and one element
+  has one record — a mark or a line in `outside` or `exceptions/`. Existing
+  registries aren't converted all at once — only new ones and the one you are
+  editing.
 - *Lint rule:* an exception is a disable in the code, right where the violation
   is: `// eslint-disable-next-line no-console -- #12 reason`.
   `reportUnusedDisableDirectives = "error"` in `[lint]` (`spec-lint --write`) —
@@ -283,12 +227,9 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   lintExceptions(it, { root: process.cwd(), dirs: ["src"] });
   ```
 
-  One test per file with disables («exceptions in <file>: <rules> (#N)» —
-  the disables' tasks are in the name, the spec shows
-  them): each disable names its rule and has `-- #N reason`; a blanket
-  `eslint-disable` without rules is forbidden — it silences both the rules and
-  the check inside the linter, so the format is checked by a test, not by a
-  lint rule. The file tests are the list of exceptions in the spec.
+  Each disable names its rule and has `-- #N reason`; a blanket
+  `eslint-disable` silences the check inside the linter too, so the format is
+  checked by a test, not by a lint rule.
 
 **Architecture model — `architecture.ts`.** One per project,
 `tests/architecture/model.ts`: modules (path, purpose), which modules and
@@ -315,41 +256,29 @@ export default {
   `import/no-restricted-paths` in `lint`; in
   `boundaries.test.ts` — `examples` for that rule.
 - *Model against code* — `architecture(it, { root, model })` in
-  `tests/architecture/modules/modules.test.ts`:
-  «directory <dir> is in module <module>» for every
-  code directory (outside modules — red; module paths nest — `src` and
-  `src/lib`: a directory belongs to the module with the longest path, in the lint
-  rules too), «<module> imports <package>» (a
-  package not allowed for the module — red),
-  «<module> uses allowed package <package>» (not imported — red: the model
-  diverged from the code). In a monorepo —
-  «workspace package <path> is in the code roots» for every package from `workspaces` (`package.json`) that has
-  code: `roots` are written by hand, and a new
-  package outside them would escape the check entirely (a root inside a package
-  — `apps/web/src` — covers the package). An alias specific to each app is a
-  list of paths: `"@/": ["apps/web/src/", "apps/admin/src/"]`; the prefix
-  decides whether an import is local. Exceptions from `exceptions/` go to the
-  registry that has their element (a host — to the hosts registry, not the
-  directories one); `rule` is the registry name when the element is in several.
-  Intentionally outside the model — development tools (the shared ESLint config
-  and tsconfig, a local HTTPS bridge, test helpers, the scripts directory) —
-  `outside: [{ item, reason }]`, routed the same way: it's a decision, not debt,
-  and an exception with a task would outlive the task's closing. On the page —
-  «outside scope: <element>» with the reason; the element is gone — red
-  «remove from scope». A workspace package is an element with its own file: the
-  mark `"//": "spec-outside(<decision>): reason"` in its `package.json`
-  (`<decision>` is the test's folder: `modules` for
-  `tests/architecture/modules/`). Imports are parsed statically: relative ones,
-  aliases, Node built-in modules and `import type` aren't packages. Packages are
-  checked by parsing: `import/no-restricted-paths` is about the project's files.
-- *Documentation* — from the same model: `spec-doc` writes `architecture.md`
-  with a module table (purpose, directory, API, dependencies, packages) and the
-  architecture rules: there is no handwritten page to fall behind.
+  `tests/architecture/modules/modules.test.ts`: every code directory is in a
+  module (paths nest — `src` and `src/lib`: the longest wins, in the lint rules
+  too), an imported package is allowed for the module, an allowed one is
+  imported. In a monorepo every package of `workspaces` with code is in
+  `roots`: they are written by hand, and a new package would escape the check
+  entirely (a root inside a package — `apps/web/src` — covers it). An alias
+  specific to each app is a list of paths:
+  `"@/": ["apps/web/src/", "apps/admin/src/"]`. Exceptions from `exceptions/` go
+  to the registry that has their element; `rule` is the registry name when
+  several have it. Intentionally outside the model — development tools (the
+  shared ESLint config and tsconfig, a local HTTPS bridge, test helpers, the
+  scripts directory) — `outside: [{ item, reason }]`: it's a decision, not debt,
+  and an exception with a task would outlive the task's closing. A workspace
+  package takes a mark in its `package.json`:
+  `"//": "spec-outside(<decision>): reason"` (`<decision>` is the test's folder:
+  `modules` for `tests/architecture/modules/`). Imports are parsed statically:
+  relative ones, aliases, Node built-in modules and `import type` aren't
+  packages.
+- *Documentation* — from the same model: `spec-doc` writes `architecture.md`,
+  there is no handwritten page to fall behind.
 
-**Entry points — `journal` and `spec-claims`.** Every entry point (a route, a
-page, a job, a command) is called by at least one capability test — by the call
-log, not by coverage (coverage says "it executed", not "it was called by
-claimed behavior").
+**Entry points — `journal` and `spec-claims`.** That every entry point (a route,
+a page, a job, a command) has a capability test is seen by the log of calls.
 
 - *Log:* the test build wraps the router or the handlers —
   `journal("POST /invoices")` from `harness.ts`. The test file is determined from
@@ -468,10 +397,6 @@ claimed behavior").
     page → `journal(id, { test: testInfo.file })`) and `context.addInitScript` —
     otherwise a popup and a new tab (`target="_blank"`, `window.open`) go
     unlogged.
-- *The reconciliation report for `spec-doc`:* reconciliation isn't always run
-  locally — with no report file (`.spec-claims.xml`), `spec-doc` warns and
-  builds the spec without it; in CI (`CI` is set) a missing report is exit code
-  2: the run's tests would silently drop out.
 - *Registry:* entry points from the code — a JSON array or a project module
   (`export default async () => [...]`: routes from the router files, jobs from a
   registry). A handwritten list won't do: a new entry point would slip through.
@@ -482,33 +407,20 @@ claimed behavior").
   bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts [--exceptions tests/standards/entry-points/exceptions]
   ```
 
-  Tests «<entry> is called by a capability test»
-  — a call from `tests/capabilities/` (one from a standard or a helper doesn't
-  count); «registry «entry points» is not empty»;
-  «entry-point ids do not repeat in the registry» (a repeat would hide an
-  uncovered entry point behind a covered one); «ids from the log are in the
-  registry» (otherwise the log's id format diverged from the registry, the
-  registry is incomplete, or the log is left over from a previous run);
-  «exception: <entry> (#N)» — green while there is no test, once there is one —
-  «remove the exception». `--exceptions` is a directory, one
-  file per exception (no directory — no exceptions; a file instead of a
-  directory — exit code 2 with a migration hint). Exit code 1 on unclaimed
-  entry points. The report is `.spec-claims.xml` (JUnit) in the standard's
-  folder `tests/standards/entry-points` (`--standard`): pass it to `spec-doc`
-  together with the runners' reports — the reconciliation gets into the spec
-  with the standard's `entry-points.md` description. A section of a topic — the
-  registry `tests/standards/<topic>/<section>.entries.ts`: the report goes to
-  `<topic>/<section>.test.ts` by that path (explicit `--standard`, `--section`
-  win), the description — `<section>.md`.
+  A call from a standard or a helper doesn't count. Ids repeated in the registry
+  are red — one would hide an uncovered entry point behind a covered one; so are
+  ids of the log the registry lacks: the formats diverged, the registry is
+  incomplete, or the log is left over from a previous run. `--exceptions` is a
+  directory, one file per exception. The report is `.spec-claims.xml`: pass it
+  to `spec-doc` together with the runners' reports. It goes to the standard's
+  folder `tests/standards/entry-points` with its `entry-points.md`; for a section
+  of a topic keep the registry in
+  `tests/standards/<topic>/<section>.entries.ts`.
 
-- *Before the push — the entry points the branch adds:* `elves precommit` runs
-  the project's `spec:claims` with `--since <merge-base>` after green affected
-  tests: an entry point that isn't in the merge-base's registry and that no
-  capability test calls is a ❌ with its name. The calls — this run's, the
-  branch's earlier green runs' and the local `.spec-journal` (an e2e spec run
-  by hand), so the setup takes `SPEC_JOURNAL` from the environment (`??=`, as
-  above). No registry at the merge-base to compare with — an ○ line; the
-  whole registry is CI's.
+- *Before the push* `elves precommit` runs the project's `spec:claims` for the
+  entry points the branch adds, with a journal directory of its own: that's why
+  the setup takes `SPEC_JOURNAL` from the environment (`??=`, as above). An e2e
+  spec run by hand counts by the local `.spec-journal`.
 
 **Scenarios — `sequence` and `trace`.** How the parts of the system interact in
 a scenario is a sequence diagram from a capability test's trace, not a drawing.
@@ -546,17 +458,10 @@ describe("product code is needed by the product", () => deadCode(it, { root: pro
 // knip arguments: deadCode(it, { root, args: ["--tsConfig", "tsconfig.test.json"] }) — tests outside the main tsconfig
 ```
 
-Tests by kind — «no files without a consumer», «no exports without a consumer»,
-«no types without a consumer», «no dependencies without an import»,
-«no imports of unlisted packages», «no unresolved imports» and the knip 6 kinds —
-«no enum members without a consumer»,
-«no namespace members without a consumer», «no duplicate exports»,
-«no calls to unlisted binaries» (`jq` isn't one: the package's command in
-scripts and CI steps calls it, a utility of the machine and the GitHub runner),
-«no unused catalog entries»,
-«no references to missing catalog entries» — failing with the
-list of findings. «all knip findings are of known kinds» fails on a kind the harness doesn't know (new in knip, `cycles`
-with `--cycles`): a finding doesn't disappear silently.
+A test per kind of knip's findings, with the list of them; a kind the harness
+doesn't know (new in knip, `cycles` with `--cycles`) is red too. A machine
+utility in scripts and CI steps (`jq`) isn't an unlisted binary, the package's
+command is.
 
 **Finding key** — `<kind>:<file>#<name>`, the file comes from knip's report:
 `export:src/math.ts#factorial`, `enumMember:src/color.ts#Color.Blue`; for a
@@ -578,25 +483,19 @@ skill's reporter `knip-hints.cjs` prints them as the second line of output;
 `hints: false` — no check.
 
 **Running knip** — when the tests are registered, not in the first test: on a
-monorepo knip takes longer than a test timeout (5 s in bun test). Without
-`report`, the project's
-`node_modules/.bin/knip --reporter json --reporter <skill>/knip-hints.cjs` is
-run (plus `args`); `report` is ready output of the same command (`knip --reporter
-json --reporter node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs > .knip.json`);
-without the hints line — a failed test with that command. A project's code that
-needs the reporter's path takes it from the reporter itself, not as a string into
-`node_modules`: `import knipHints from "@miroshnik/elves/spec/knip-hints"` —
-`knipHints.file`, under Bun and Node. An exit code other
-than 0/1 or output that isn't JSON — all the kind tests fail with the reason: a
-knip crash isn't "no dead code".
+monorepo knip takes longer than a test timeout. Without `report`, the project's
+`node_modules/.bin/knip` is run with both reporters (plus `args`); `report` is
+ready output of the same command (`knip --reporter json --reporter
+node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs > .knip.json`).
+A project's code that needs the reporter's path takes it from the reporter
+itself: `import knipHints from "@miroshnik/elves/spec/knip-hints"` —
+`knipHints.file`, under Bun and Node.
 
 **Several runs** in a folder (production mode, workspaces via `args`) — each has
-a `rule` (with `production: true` — `production`): the ` (<rule>)` tag in the
-test names. An exception with a `rule` belongs only to its own run; without
-`rule` it silences the finding in all runs, and the ratchet belongs to the run
-without `rule`: in production knip doesn't look at devDependencies and tests,
-and "remove it" there would be false. A `rule` that no run has — a failed
-reconciliation test, as with `invariant`.
+a `rule` (with `production: true` — `production`). An exception with a `rule`
+belongs only to its own run; without `rule` it silences the finding in all runs,
+and the ratchet belongs to the run without `rule`: in production knip doesn't
+look at devDependencies and tests, and "remove it" there would be false.
 
 **Environment variables — `envVars`.** A variable the code reads
 (`process.env.X`, `import.meta.env.X`, `?.X`, `["X"]`, `?.["X"]`,
@@ -650,25 +549,16 @@ envVars(it, {
 });
 ```
 
-Tests «<VAR> is declared» and «<VAR> is read in the code»; service ones (`NODE_ENV`, `CI`, `PORT`… — `ENV_SERVICE`) are outside
-the check. A project with its own registries on `invariant` takes the same
-parts: `envNamesInCode(codeOnly(text, file), { file, readers })`, `codeFiles`,
-`ENV_SERVICE`. Intentionally outside the check — `outside: [{ item, reason }]`:
-the test «outside scope: <VAR>» with the reason on the page; the variable is in
-neither the code nor the schema — «remove from scope»; `ignore` (without a
-reason) — a failed test «move it to outside». An exception
-and outside scope belong to the check whose registry has the variable: read
-without being declared — to «is declared», declared without being read — to
-«is read».
+Service variables (`NODE_ENV`, `CI`, `PORT`… — `ENV_SERVICE`) are outside the
+check. A project with its own registries on `invariant` takes the same parts:
+`envNamesInCode(codeOnly(text, file), { file, readers })`, `codeFiles`,
+`ENV_SERVICE`. Intentionally outside the check — `outside: [{ item, reason }]`.
 
 **Example code and exception reasons — in the spec.** While registering the
 tests, the harness writes run metadata — `.spec-meta/<process>.jsonl`
-(`SPEC_META` sets another directory): for an `examples` example — the path and
-the code, for an exception (`invariant`, `deadCode`, `lintExceptions`) — the
-task and the reason. `spec-doc` takes them from `.spec-meta` at the root (or
-`--meta`) and shows them under the test's line: the convention is visible as
-code, the debt as tasks. CI collects the shards' metadata into one directory,
-like the entry-point log (`ci.md`).
+(`SPEC_META` sets another directory): the code of `examples`, the task and the
+reason of exceptions. `spec-doc` shows them under the test's line; CI collects
+the shards' metadata into one directory, like the entry-point log (`ci.md`).
 
 **External systems — `externals` in the model.** The model names every
 external system and its adapter module:
@@ -682,23 +572,16 @@ externals: {
 },
 ```
 
-`architecture` then adds: «host <h> is only in adapter <a>» (a URL literal outside the adapter or a host outside the model —
-red; not hosts: comments, `xmlns` and W3C namespace URIs, the example domains
-`example.com` and `.example`, `.invalid` per RFC 2606, navigation links — the
-`href` value of a link and of an object, except `<link href>`: a link is opened
-by the visitor's browser, while `location.href =` is navigation by code, a
-host), «package <p> of external system <x> is only with adapter <a>» (the model
-has no contradictions),
-«key <K> of external system <x> is read only by adapter <a>» (reading — as in
-`envVars`, custom ways — the same
-`readers`: `architecture(it, { root, model, readers: [configGet] })`),
-«header <H> … is read only by adapter <a>» (a string with the header name, case-insensitive — integration through perimeter
-headers). An IP in a URL literal is a host of an external system too; not
-hosts — only loopback (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) and
-`0.0.0.0`. Several adapters — `adapter` as a list: the host, package, key and
-header may be in any of them. No adapter — a perimeter (CDN, WAF in front of the
-system): no module talks to it, so its host, key or header in the code and its
-package in a module are red.
+`architecture` then holds the system's hosts, packages, keys and headers to its
+adapter. A host is a URL literal, an IP in it too; not hosts: comments, `xmlns`
+and W3C namespace URIs, `example.com`, `.example` and `.invalid`, loopback and
+`0.0.0.0`, navigation links — the `href` value of a link and of an object, except
+`<link href>`: a link is opened by the visitor's browser, while `location.href =`
+is navigation by code, a host. Keys are read as in `envVars`, custom ways — the
+same `readers`: `architecture(it, { root, model, readers: [configGet] })`; a
+header is a string with its name, case-insensitive. Several adapters — `adapter`
+as a list. No adapter — a perimeter (CDN, WAF in front of the system): no module
+talks to it, so anything of it in the code is red.
 
 Network in tests — `networkGuard`, in the test setup **before the mocks**:
 
@@ -731,23 +614,15 @@ containers: {
 },
 ```
 
-`architecture` then adds: «module <m> is in container <c>» (in none or in
-several — red),
-«dependency <a> → <b> is within a container» (the target is in every container
-of the source; between containers —
-only a `uses` link), «deployable unit <id> is container <c>» (a unit from the
-configs without the model and a
-model container without a config are red),
-«client <pkg> of storage <s> is in container <c>» (without `uses` to the
-storage — red).
+`architecture` then checks: a module is in exactly one container, its dependency
+— in every container of the module or over a `uses` link, a deployable unit of
+the configs is a container of the model and the other way round, a storage
+client — only with `uses` to that storage.
 
 A monorepo's shared package, bundled into several apps, is a module with
-`library: true`: its containers are the containers of the modules that depend on
-it (transitively) and those where it's named in `modules`; there's no need to
-list it in every container. The test is
-«library <m> is in containers <c1, c2>» (in
-none — red: no module of the containers depends on it); its dependency is within
-each of its containers, its storage client — with a `uses` link from each.
+`library: true`: it is in the containers of every module depending on it
+(transitively) and in those where `modules` names it, no need to list it in each.
+Its dependencies and storage clients are held in each of them.
 
 Deployable units (`deployUnits`) — services in `docker-compose.yml` /
 `compose.yml`, `supabase/functions/<name>`, crons in `vercel.json`, Terraform
@@ -758,4 +633,3 @@ including `.terraform`, aren't read); a resource in a Terraform module counts
 once per module, however many instances of the module create it. Other formats
 will be added when a project needs them. These checks don't catch production
 drift from the configs.
-

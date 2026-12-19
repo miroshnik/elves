@@ -37,12 +37,12 @@ const REFERENCE_LIMITS: Record<string, number> = {
   "docs/bun.md": 473,
   "docs/ci-concurrency.md": 609,
   "docs/parallel-checkouts.md": 1987,
-  "docs/testing.md": 3324,
+  "docs/testing.md": 3172,
   "skills/github/reference.md": 20623,
-  "skills/spec/canon.md": 2959,
-  "skills/spec/checks.md": 6796,
-  "skills/spec/ci.md": 2362,
-  "skills/spec/reference.md": 8192,
+  "skills/spec/canon.md": 2394,
+  "skills/spec/checks.md": 5378,
+  "skills/spec/ci.md": 1519,
+  "skills/spec/reference.md": 884,
 };
 const REFERENCES: Doc[] = [
   ...pathRules(ROOT).map((r) => `docs/${r.file}`),

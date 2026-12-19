@@ -91,10 +91,9 @@ against the Playwright and Next.js documentation.
     files that import a file changed against `origin/main`, committed or not.
     Nothing affected isn't an error: `bun test` passes by itself;
   - a test that reads a changed file from disk (`.tf`, YAML, a SQL
-    fixture) the graph doesn't see: a changed file that isn't a module runs
-    the test files that name its file name, by path — `precommit` does it;
-    a test that builds the name from parts or reads a whole folder — a path
-    in its text or a run by path;
+    fixture) the graph doesn't see: `precommit` finds it by the file's name in
+    its text; a test that builds the name from parts or reads a whole
+    folder — a run by path;
   - tests that reach the code not by an import — a script started as a
     process, an app behind its server, a dynamic `import()` — the graph
     doesn't see either: a separate run by path — the tests that name the
@@ -112,29 +111,17 @@ against the Playwright and Next.js documentation.
   - `test:slow` — when the change touches what it checks (below).
 
   **One command runs the set:** `bun --no-env-file node_modules/.bin/elves
-  precommit` (in Elves — `bun run precommit`) starts `lint`, `typecheck`,
-  `test:spec`, `test --changed=origin/main` and the tests that name a
-  changed non-module file at once (the two `test` runs — in turn: they
-  share the runner's directories) — each through the machine queue of its
-  script — and prints a line per check, then the details of the failed ones
-  only (their output without the passed tests, the whole output — a file);
-  a test check's result is the runner's summary (below). In a batch —
-  `--base origin/<batch>`. The other tests the import graph doesn't see,
-  e2e and `test:slow` — separate runs, as above.
+  precommit` (in Elves — `bun run precommit`); what it runs and prints — its
+  `--help`. In a batch — `--base origin/<batch>`. The other tests the import
+  graph doesn't see, e2e and `test:slow` — separate runs, as above.
 
   **After a small edit — `precommit` again, it is incremental; the full run
-  is CI's.** A check whose inputs didn't change since it was green is a line
-  «already green on <sha>», and `test` runs only what the edit affects since
-  then: a round of fixes costs what the edit costs, so neither each check by
-  hand nor a full `test` replaces it. The tree is all it compares: after a
-  change outside it (`.env`, reinstalled dependencies, the database) — delete
-  `elves-precommit.json` in the git directory (`git rev-parse --git-path
-  elves-precommit.json`) and run again. A project with `spec:claims` — an entry point the
-  branch adds that no capability test calls (a mock isn't a call) is a ❌
-  with its name; one only e2e calls — run that spec, its log counts. No last
-  line `precommit: …` with the result — the run was cut off: it names the
-  checks without a result when a signal or `timeout` stopped it, and the next
-  run repeats only them.
+  is CI's.** A round of fixes costs what the edit costs («already green on
+  <sha>» — the rest), so neither each check by hand nor a full `test` replaces
+  it. The tree is all it compares: after a change outside it (reinstalled
+  dependencies, the database) delete its marks first. An entry point only e2e
+  calls — run that spec, its log counts. No last line `precommit: …` with the
+  result — the run was cut off, the next one repeats only what has no result.
 
   The full run is CI's; `github pr premerge` stays as it is: `typecheck` and
   `test:spec` on the merge with a fresh `main` (`github task finish` runs it). In a
