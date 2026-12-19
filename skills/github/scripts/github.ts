@@ -11158,6 +11158,8 @@ export interface PackageManager {
   lockfile: string | null;
   /** `packageManager` of another manager as written (`pnpm@10.1.0`); Bun's or no field — null. */
   field: string | null;
+  /** The Bun of the field as written after `bun@`; another manager or no version — null. */
+  version: string | null;
   /** Lockfiles of other managers in dir, in the order below. */
   foreign: string[];
 }
@@ -11191,6 +11193,7 @@ export function packageManager(dir: string): PackageManager {
     bun: !other && !foreign.length,
     lockfile: ["bun.lock", "bun.lockb"].find(has) ?? null,
     field: other,
+    version: /^bun@(.+)$/.exec(field)?.[1] ?? null,
     foreign,
   };
 }

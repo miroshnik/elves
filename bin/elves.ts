@@ -265,11 +265,11 @@ elves check --hook
 Compares the project or, with -g, the machine with the latest release — a --link clone with origin/main — and changes
 nothing. Exit code: 0 — up to date, 1 — behind or a ❌ line, 2 — can't check.
 
-In a project ❌ is also: not on Bun, a package Bun's built-in replaces, Playwright under Node (docs/bun.md); flow files
+In a project ❌ is also: not on Bun or packageManager below engines of Elves, a package Bun's built-in replaces, Playwright under Node (docs/bun.md); flow files
 missing, ignored or not in git; standards or architecture without a test:spec script; a compose file against the rules of
 task-env check; with "batch": true — a workflow that runs on PRs into batch branches. Printed without changing the code: the
 mode and the language; ○ — not checked, or a test that repeats test:spec; ! — turbo.json that hides the queue's variables.
-On the machine 1 is also: the plugin isn't loaded, or files of a previous version are left. Without changing the code:
+On the machine 1 is also: Bun below the same engines, the plugin isn't loaded, or files of a previous version are left. Without changing the code:
 the machine: line (slots, executors), the *.localhost proxy with its start command, the agent's Bash environment if it
 isn't set up, and the owner's commands for the prompt cache TTL (docs/prompt-cache.md) and cleanupPeriodDays.
 --hook — both at once for the plugin's SessionStart hook: always code 0, errors go to the output; also sets up the agent's
@@ -2251,6 +2251,51 @@ const BUILTIN_RULE = `Elves projects use Bun's built-in tools, not the packages 
 const PLAYWRIGHT_RULE = `Playwright's runner runs under Bun, its specs as ES modules (~/${PLUGIN}/${BUILTINS_DOC})`;
 
 /**
+ * The Bun this Elves needs — `engines.bun` of its package.json: Bun itself doesn't apply the field (#830). The machine's
+ * copy carries no package.json — null: the release the check restarts from compares.
+ */
+function bunRange(): string | null {
+  const file = path.join(SRC, "package.json");
+  if (!existsSync(file)) return null;
+  return JSON.parse(readFileSync(file, "utf8")).engines?.bun ?? null;
+}
+
+/**
+ * The version when it is below the range, or null; a canary counts as its release (`1.5.1-canary.3` — 1.5.1), not a
+ * version (`latest`) — nothing to compare.
+ */
+function bunBelow(version: string, range: string): string | null {
+  const exact = /^\d+\.\d+\.\d+/.exec(version)?.[0];
+  return exact && !Bun.semver.satisfies(exact, range) ? exact : null;
+}
+
+/** What an older Bun lacks — the reason in both lines of the lower bound. */
+const BUN_LACKS = "an older Bun has no bun lint";
+
+/** `check -g`: the machine's Bun — the one this check runs under — below `bunRange`: a `❌` line with the step. */
+function machineBunLines(): string[] {
+  const range = bunRange();
+  const old = range && bunBelow(Bun.version, range);
+  return old
+    ? [
+        `  ❌ Bun ${old} on the machine: Elves needs Bun ${range} — ${BUN_LACKS}; the owner updates it: bun upgrade`,
+      ]
+    : [];
+}
+
+/** The Bun of the project's `packageManager` below `bunRange`: a `❌` line with the step. */
+function projectBunLines(version: string | null): string[] {
+  const range = bunRange();
+  if (!version || !range || !bunBelow(version, range)) return [];
+  const step = bunBelow(Bun.version, range)
+    ? "bun upgrade, then its version in the field and bun install"
+    : `"packageManager": "bun@${Bun.version}", bun install`;
+  return [
+    `  ❌ package.json: "packageManager": "bun@${version}" — Elves needs Bun ${range}, ${BUN_LACKS}; ${step}`,
+  ];
+}
+
+/**
  * Whether a package.json command runs `playwright test` under Node: its bin goes by the shebang, and only `bun --bun`
  * (`bunx --bun`, `bun --bun x`) puts the runner, its config and fixtures under Bun. The command is cut at the shell's
  * separators and quotes — a slot shim's `. .agents/slot.sh && <command>` and a `slot '<command>'` string alike — and a
@@ -2335,7 +2380,8 @@ function packageFiles(root: string): string[] {
  * Node, where the built-ins don't exist (design 2). Playwright is no such exception (#917): its runner goes under Bun, so
  * a package.json with `@playwright/test` in its dependencies is `"type": "module"` — Playwright under Bun loads a
  * CommonJS package's `.ts` specs as JavaScript, and type syntax fails — and its scripts run `playwright test` under
- * `bun --bun` (`playwrightUnderNode`): otherwise `❌` lines, `install` goes on.
+ * `bun --bun` (`playwrightUnderNode`): otherwise `❌` lines, `install` goes on. So it does with a `packageManager` whose
+ * Bun is below the one Elves needs (`projectBunLines`, #830).
  */
 function bunStack(root: string): {
   lines: string[];
@@ -2405,7 +2451,17 @@ function bunStack(root: string): {
     }
   }
   const notBun = [...manager, ...lockfiles];
-  return { lines: [...notBun, ...runners, ...replaced, ...e2e], notBun, notes };
+  return {
+    lines: [
+      ...notBun,
+      ...projectBunLines(pm.version),
+      ...runners,
+      ...replaced,
+      ...e2e,
+    ],
+    notBun,
+    notes,
+  };
 }
 
 /**
@@ -3155,6 +3211,7 @@ function capacityLines(): string[] {
  * The check's result plus the machine's lines, installed or not, behind or not: the capacity (`capacityLines`), the
  * proxy (`proxyLines`), the agent's Bash environment — the hook passes what writing it gave, `check -g` asks
  * `agentShellLines` — and Claude Code's prompt cache TTL (`cacheTtlLines`) and transcript cleanup (`cleanupLines`).
+ * The machine's Bun below the one Elves needs (`machineBunLines`) — the only one that changes the code: 1.
  */
 function withMachine(
   global: boolean,
@@ -3164,7 +3221,9 @@ function withMachine(
   if (!global || r.absent) return r;
   const ttl = cacheTtlLines(os.homedir());
   const cleanup = cleanupLines(os.homedir());
+  const bun = machineBunLines();
   const lines = [
+    ...bun,
     ...capacityLines(),
     ...proxyLines(os.homedir()),
     ...shell,
@@ -3174,6 +3233,7 @@ function withMachine(
   return lines.length
     ? {
         ...r,
+        code: bun.length ? r.code || 1 : r.code,
         text: [r.text, ...lines].join("\n"),
         ...(ttl.length ? { ttl: true } : {}),
         ...(cleanup.length ? { cleanup: true } : {}),
