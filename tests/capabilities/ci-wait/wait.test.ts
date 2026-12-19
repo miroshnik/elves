@@ -558,26 +558,17 @@ describe("Коммит мержа ждут по номеру PR — SHA мерж
 });
 
 /**
- * Публикация спеки — выкладка документации, а не проверка (#443): за три недели в проектах ни одной находки, а её
- * гонка пуша делала ожидание после мержа FAIL — деплой и чеки main ждутся без неё.
+ * Исключения для job публикации спеки (#443) больше нет (#960): флоу публикацию не делает, и чек с таким именем — чек
+ * проекта, как любой другой.
  */
-describe("Публикация спеки — не проверка: её исход и незавершённость не решают ожидание", () => {
-  it("упавшая публикация спеки не делает ожидание после мержа FAIL", () => {
+describe("Чек с именем job публикации спеки — обычный чек", () => {
+  it("незавершённый чек `spec-publish` после мержа ждётся, упавший — FAIL, как у любого чека", () => {
     write("pull", [{ state: "closed", merged: true, merge_commit_sha: MERGE, head: { sha: HEAD }, base: { ref: "main" } }]);
-    // публикация ещё идёт, когда деплой уже зелёный, — её не ждут; затем падает — и тот же job в реюзабельном workflow
     writeChecks([
-      { runs: [ok("tests"), run("deploy", "in_progress"), run("spec-publish", "in_progress")] },
-      { runs: [ok("tests"), ok("deploy"), failed("spec-publish"), failed("ci / spec-publish")] },
+      { runs: [ok("tests"), ok("deploy"), run("spec-publish", "in_progress")] },
+      { runs: [ok("tests"), ok("deploy"), failed("spec-publish")] },
     ]);
     const r = ciWait(["merged", "7"]);
-    expect([r.code, r.result]).toEqual([0, "PASS (2 checks)"]);
-    expect(r.stdout).not.toContain("spec-publish");
-  });
-
-  it("публикацию спеки, названную в --context, ждут, как любой чек", () => {
-    write("pull", [{ state: "closed", merged: true, merge_commit_sha: MERGE, head: { sha: HEAD }, base: { ref: "main" } }]);
-    writeChecks([{ runs: [ok("tests"), failed("spec-publish")] }]);
-    const r = ciWait(["merged", "7", "--context", "spec-publish"]);
     expect([r.code, r.result]).toEqual([1, "FAIL spec-publish"]);
   });
 });

@@ -6707,16 +6707,9 @@ const RED_RUN = new Set(["failure", "timed_out", "startup_failure"]);
 const RED_STATUS = new Set(["failure", "error"]);
 
 /**
- * The spec publish job (the `spec` skill, `ci.md`; `<job> / spec-publish` — the same job in a reusable workflow) —
- * publishing the documentation, not a check of the branch: its red isn't a red main (#443). A copy — in ci-wait's
- * `wait-ci.sh` (`SPEC_PUBLISH`): both answer by one table, `tests/standards/scripts/spec-publish-job`.
- */
-export const SPEC_PUBLISH = /^(?:.+ \/ )?spec-publish$/;
-
-/**
  * Red checks of the default branch's last commit — check-runs (the last run of each name) and hosting statuses;
- * `publish` — the red spec publish jobs, apart; `steps` — the failed step of a red GitHub Actions job by its name
- * (#699: a step without a test — install, network — names the bug by the check and the step).
+ * `steps` — the failed step of a red GitHub Actions job by its name (#699: a step without a test — install, network —
+ * names the bug by the check and the step).
  * The base's checks are its own runs (#732): a check-run whose check suite is a run of another branch on the same SHA
  * (a batch branch pushed at the tip of main) isn't the base's — `foreign`, with the branch; a suite without
  * `head_branch` counts as the base's. A red run that started after every cancelled run of its suite had finished —
@@ -6728,7 +6721,7 @@ function redChecksOf(
   io: Io,
   slug: string,
   base: string,
-): { sha: string; names: string[]; publish: string[]; steps: Map<string, string>; foreign: { name: string; branch: string }[]; aggregates: string[]; runs: Map<string, Any> } {
+): { sha: string; names: string[]; steps: Map<string, string>; foreign: { name: string; branch: string }[]; aggregates: string[]; runs: Map<string, Any> } {
   const ref = encodeURIComponent(base);
   const status = restCall(io, ["api", `repos/${slug}/commits/${ref}/status`]);
   const sha = String(status.sha ?? "");
@@ -6749,7 +6742,7 @@ function redChecksOf(
   }
   const isRed = (r: Any) => RED_RUN.has(r.conclusion);
   const foreign = [...others.values()]
-    .filter((r) => isRed(r) && !latest.has(r.name) && !SPEC_PUBLISH.test(r.name))
+    .filter((r) => isRed(r) && !latest.has(r.name))
     .map((r) => ({ name: r.name as string, branch: branchOf.get(r.check_suite.id)! }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const cancelledIn = (suite: unknown) => [...latest.values()].filter((c) => c.check_suite?.id === suite && c.conclusion === "cancelled");
@@ -6758,7 +6751,7 @@ function redChecksOf(
     return !!r.started_at && cancelled.length > 0 && cancelled.every((c) => c.completed_at && Date.parse(c.completed_at) <= Date.parse(r.started_at));
   };
   const reds = [...latest.values()].filter(isRed);
-  const aggregates = reds.filter((r) => !SPEC_PUBLISH.test(r.name) && aggregate(r)).map((r) => r.name as string).sort();
+  const aggregates = reds.filter(aggregate).map((r) => r.name as string).sort();
   const names = [
     ...reds.filter((r) => !aggregates.includes(r.name)).map((r) => r.name as string),
     ...(status.statuses ?? []).filter((x: Any) => RED_STATUS.has(x.state)).map((x: Any) => x.context as string),
@@ -6766,12 +6759,12 @@ function redChecksOf(
   const red = [...new Set(names)].sort();
   const steps = new Map<string, string>();
   for (const r of reds) {
-    if (aggregates.includes(r.name) || SPEC_PUBLISH.test(r.name) || r.app?.id !== ACTIONS_APP) continue;
+    if (aggregates.includes(r.name) || r.app?.id !== ACTIONS_APP) continue;
     const step = failedStepOf(io, slug, r.id);
     if (step) steps.set(r.name, step);
   }
   const runs = new Map(reds.filter((r) => !aggregates.includes(r.name)).map((r) => [r.name as string, r]));
-  return { sha, names: red.filter((n) => !SPEC_PUBLISH.test(n)), publish: red.filter((n) => SPEC_PUBLISH.test(n)), steps, foreign, aggregates, runs };
+  return { sha, names: red, steps, foreign, aggregates, runs };
 }
 
 /**
@@ -7328,9 +7321,6 @@ function premergeVerdict(io: Io, slug: string, number: number, pr: Any): number 
       }
       if (red.aggregates.length) {
         io.out(`○ ${red.aggregates.join(", ")} red on the last commit of ${base} (${red.sha.slice(0, 7)}) after cancelled jobs of its run — the verdict of a cancelled run, not a check of ${base}: not counted`);
-      }
-      if (red.publish.length) {
-        io.out(`○ ${red.publish.join(", ")} red on the last commit of ${base} (${red.sha.slice(0, 7)}) — publishing the documentation, not a check of ${base}: not counted`);
       }
       if (red.names.length) {
         const checks = (names: string[]) => `${names.length > 1 ? "checks" : "check"} ${names.join(", ")}`;

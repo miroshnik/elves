@@ -734,7 +734,7 @@ describe("Мерж в основную ветку — только с зелён
     expect(r.out).toContain(NO_RULE);
     const x = fix(f);
     expect(x.code).toBe(0);
-    // spec-publish на PR пропускается — не зелёный, в обязательные не идёт
+    // deploy на PR пропускается — не зелёный, в обязательные не идёт
     expect(byOp(f, "CreateRuleset")).toEqual([
       {
         sourceId: f.repo.id,
