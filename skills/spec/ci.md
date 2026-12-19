@@ -51,9 +51,21 @@ jobs:
         timeout-minutes: 10
       - run: bun run test:spec --reporter=junit --reporter-outfile=.spec-report-spec.xml
       - uses: actions/upload-artifact@v7
-        with: { name: spec-junit-spec, path: .spec-report-spec.xml, retention-days: 1, include-hidden-files: true }
+        with:
+          {
+            name: spec-junit-spec,
+            path: .spec-report-spec.xml,
+            retention-days: 1,
+            include-hidden-files: true,
+          }
       - uses: actions/upload-artifact@v7 # example code and exception reasons — for spec-doc
-        with: { name: spec-meta-spec, path: .spec-meta/, retention-days: 1, include-hidden-files: true }
+        with:
+          {
+            name: spec-meta-spec,
+            path: .spec-meta/,
+            retention-days: 1,
+            include-hidden-files: true,
+          }
 
   unit:
     runs-on: ubuntu-latest
@@ -69,7 +81,7 @@ jobs:
         timeout-minutes: 10
       # no continue-on-error: "Shards by durations" below
       - name: the last green run's reports — durations for the shard
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           run=$(bun --no-env-file node_modules/.bin/elves spec-run --artifact spec-reports)
           [ -z "$run" ] || gh run download "$run" --name spec-reports --dir .spec-last
@@ -86,9 +98,21 @@ jobs:
           retention-days: 1
           include-hidden-files: true
       - uses: actions/upload-artifact@v7 # entry-point log — for spec-claims
-        with: { name: 'spec-journal-unit-${{ matrix.shard }}', path: .spec-journal/, retention-days: 1, include-hidden-files: true }
+        with:
+          {
+            name: "spec-journal-unit-${{ matrix.shard }}",
+            path: .spec-journal/,
+            retention-days: 1,
+            include-hidden-files: true,
+          }
       - uses: actions/upload-artifact@v7 # example code and exception reasons — for spec-doc
-        with: { name: 'spec-meta-unit-${{ matrix.shard }}', path: .spec-meta/, retention-days: 1, include-hidden-files: true }
+        with:
+          {
+            name: "spec-meta-unit-${{ matrix.shard }}",
+            path: .spec-meta/,
+            retention-days: 1,
+            include-hidden-files: true,
+          }
 
   e2e:
     runs-on: ubuntu-latest
@@ -105,7 +129,7 @@ jobs:
       - run: bunx playwright install --with-deps # browsers and apt packages
         timeout-minutes: 10
       - name: the last green run's reports — durations for the shard
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           run=$(bun --no-env-file node_modules/.bin/elves spec-run --artifact spec-reports)
           [ -z "$run" ] || gh run download "$run" --name spec-reports --dir .spec-last
@@ -117,9 +141,20 @@ jobs:
           list=(); while IFS= read -r f; do list+=("$f"); done <<< "$files"
           bun --bun playwright test "${list[@]}" --reporter=dot,blob
       - uses: actions/upload-artifact@v7
-        with: { name: 'playwright-blob-${{ matrix.shard }}', path: blob-report/, retention-days: 1 }
+        with:
+          {
+            name: "playwright-blob-${{ matrix.shard }}",
+            path: blob-report/,
+            retention-days: 1,
+          }
       - uses: actions/upload-artifact@v7
-        with: { name: 'spec-journal-e2e-${{ matrix.shard }}', path: .spec-journal/, retention-days: 1, include-hidden-files: true }
+        with:
+          {
+            name: "spec-journal-e2e-${{ matrix.shard }}",
+            path: .spec-journal/,
+            retention-days: 1,
+            include-hidden-files: true,
+          }
 
   spec:
     needs: [test-spec, unit, e2e]
@@ -133,9 +168,15 @@ jobs:
       - uses: actions/download-artifact@v8 # the bun test reports and times — into the root, as they are
         with: { pattern: spec-junit-*, merge-multiple: true }
       - uses: actions/download-artifact@v8
-        with: { pattern: playwright-blob-*, path: playwright-blob, merge-multiple: true }
+        with:
+          {
+            pattern: playwright-blob-*,
+            path: playwright-blob,
+            merge-multiple: true,
+          }
       - uses: actions/download-artifact@v8
-        with: { pattern: spec-journal-*, path: .spec-journal, merge-multiple: true }
+        with:
+          { pattern: spec-journal-*, path: .spec-journal, merge-multiple: true }
       - uses: actions/download-artifact@v8
         with: { pattern: spec-meta-*, path: .spec-meta, merge-multiple: true }
       - run: bun run spec:claims # its report goes to spec:doc
@@ -212,7 +253,7 @@ Only `on:` differs, the jobs have no condition on the base:
 ```yaml
 on:
   pull_request:
-    branches-ignore: ['batch/**'] # its gate is local
+    branches-ignore: ["batch/**"] # its gate is local
   push:
     branches: [main] # a merge into the batch branch starts nothing either
 

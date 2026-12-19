@@ -8,7 +8,7 @@ name: CI
 
 on:
   pull_request:
-    branches-ignore: ['batch/**'] # PR в ветку пачки — без прогона: проверки перед коммитом и pr premerge
+    branches-ignore: ["batch/**"] # PR в ветку пачки — без прогона: проверки перед коммитом и pr premerge
   push:
     branches: [main] # мерж в ветку пачки тоже ничего не запускает
 

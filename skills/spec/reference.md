@@ -8,14 +8,15 @@ decisions' md in Elves (`tests/capabilities/spec`).
 A page answers three questions: why — the md files, what it can do — the
 `describe` headings, what checks it — the tests, collapsed under them.
 
-| Where the prose is | Where it goes in `docs/spec` |
-|---|---|
-| `<topic>.md`, `<section>.md` | the intro under the topic's or the section's heading (md headings go under it); the first paragraph is the line in the index |
-| JSDoc right before `describe` | a paragraph under its heading |
-| JSDoc right before `it` / `test` | a `>` quote under the test line |
+| Where the prose is               | Where it goes in `docs/spec`                                                                                                 |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `<topic>.md`, `<section>.md`     | the intro under the topic's or the section's heading (md headings go under it); the first paragraph is the line in the index |
+| JSDoc right before `describe`    | a paragraph under its heading                                                                                                |
+| JSDoc right before `it` / `test` | a `>` quote under the test line                                                                                              |
 
 ```md
 <!-- tests/capabilities/billing/billing.md -->
+
 Billing: a customer receives a monthly invoice and pays it by card or bank transfer.
 
 The accountant doesn't issue invoices by hand: they arrive by themselves on the

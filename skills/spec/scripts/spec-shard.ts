@@ -32,7 +32,8 @@ import { loadDurations } from "./speclib.ts";
 
 const posix = path.posix;
 
-const USAGE = "spec-shard --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]";
+const USAGE =
+  "spec-shard --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -70,14 +71,24 @@ function listed(file: string, roots: string[]): string[] {
   } catch {
     data = undefined; // not JSON — the same error as another JSON
   }
-  if (!data || typeof data !== "object" || !("suites" in data && "config" in data)) throw new Fail(`--list ${file}: unknown format (expected playwright test --list --reporter=json)`, 2);
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("suites" in data && "config" in data)
+  )
+    throw new Fail(
+      `--list ${file}: unknown format (expected playwright test --list --reporter=json)`,
+      2,
+    );
   // a file's suite — the path relative to config.rootDir
   const d = data as Json;
   const rootDir = str((d.config as Json | null)?.rootDir).replace(/\\/g, "/");
-  const paths = (Array.isArray(d.suites) ? (d.suites as Json[]) : []).map((s) => {
-    const f = (str(s.file) || str(s.title)).replace(/\\/g, "/");
-    return rootDir ? posix.join(rootDir, f) : f;
-  });
+  const paths = (Array.isArray(d.suites) ? (d.suites as Json[]) : []).map(
+    (s) => {
+      const f = (str(s.file) || str(s.title)).replace(/\\/g, "/");
+      return rootDir ? posix.join(rootDir, f) : f;
+    },
+  );
   const out = new Set<string>();
   for (const p of paths) if (p) out.add(relative(p, roots));
   return [...out].sort();
@@ -90,7 +101,10 @@ function relative(p: string, roots: string[]): string {
     const rel = posix.relative(root, p);
     if (rel && rel !== ".." && !rel.startsWith("../")) return rel;
   }
-  throw new Fail(`${p}: outside the root ${roots[0]} — run from the repository root or pass --root`, 2);
+  throw new Fail(
+    `${p}: outside the root ${roots[0]} — run from the repository root or pass --root`,
+    2,
+  );
 }
 
 /**
@@ -100,7 +114,11 @@ function relative(p: string, roots: string[]): string {
  */
 function durations(files: string[], reports: string[]): Map<string, number> {
   const byName = new Map<string, string[]>();
-  for (const f of files) byName.set(posix.basename(f), [...(byName.get(posix.basename(f)) ?? []), f]);
+  for (const f of files)
+    byName.set(posix.basename(f), [
+      ...(byName.get(posix.basename(f)) ?? []),
+      f,
+    ]);
   const out = new Map<string, number>();
   for (const report of reports) {
     if (!existsSync(report)) {
@@ -115,10 +133,13 @@ function durations(files: string[], reports: string[]): Map<string, number> {
     }
     const mine = new Map<string, { length: number; ms: number }>();
     for (const [p, ms] of found) {
-      const f = (byName.get(posix.basename(p)) ?? []).filter((l) => p === l || p.endsWith("/" + l)).sort((a, b) => b.length - a.length)[0];
+      const f = (byName.get(posix.basename(p)) ?? [])
+        .filter((l) => p === l || p.endsWith("/" + l))
+        .sort((a, b) => b.length - a.length)[0];
       if (!f) continue;
       const seen = mine.get(f);
-      if (!seen || p.length < seen.length) mine.set(f, { length: p.length, ms });
+      if (!seen || p.length < seen.length)
+        mine.set(f, { length: p.length, ms });
     }
     for (const [f, { ms }] of mine) out.set(f, Math.max(out.get(f) ?? 0, ms));
   }
@@ -129,9 +150,11 @@ function durations(files: string[], reports: string[]): Map<string, number> {
  * Does the filter of file `a` also take file `b`: Playwright tests the regular expression against the absolute path, and
  * `(^|/)<a>$` takes a file whose path ends with `/<a>`.
  */
-const takes = (a: string, b: string, root: string): boolean => `${root}/${b}`.endsWith(`/${a}`);
+const takes = (a: string, b: string, root: string): boolean =>
+  `${root}/${b}`.endsWith(`/${a}`);
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const escapeRe = (s: string): string =>
+  s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 /** The filter of a file: it takes the file and at most files of its group (`groupsOf`). */
 const filterOf = (file: string): string => `/(^|\\/)${escapeRe(file)}$/`;
@@ -139,11 +162,16 @@ const filterOf = (file: string): string => `/(^|\\/)${escapeRe(file)}$/`;
 /** Files whose filters take one another — groups (a union of the "takes" relation), each by path. */
 function groupsOf(files: string[], root: string): string[][] {
   const parent = files.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  const find = (i: number): number =>
+    parent[i] === i ? i : (parent[i] = find(parent[i]!));
   for (let i = 0; i < files.length; i++)
-    for (let j = 0; j < files.length; j++) if (i !== j && takes(files[i]!, files[j]!, root)) parent[find(j)] = find(i);
+    for (let j = 0; j < files.length; j++)
+      if (i !== j && takes(files[i]!, files[j]!, root))
+        parent[find(j)] = find(i);
   const groups = new Map<number, string[]>();
-  files.forEach((f, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), f]));
+  files.forEach((f, i) =>
+    groups.set(find(i), [...(groups.get(find(i)) ?? []), f]),
+  );
   return [...groups.values()];
 }
 
@@ -151,11 +179,19 @@ function groupsOf(files: string[], root: string): string[][] {
  * Greedy layout: groups from the heaviest into the lightest shard (ties — the first). The sort is stable: groups of one
  * weight stay in path order — the list is sorted.
  */
-function layout(groups: { files: string[]; weight: number }[], n: number): { files: string[]; load: number }[] {
-  const shards = Array.from({ length: n }, () => ({ files: [] as string[], load: 0 }));
+function layout(
+  groups: { files: string[]; weight: number }[],
+  n: number,
+): { files: string[]; load: number }[] {
+  const shards = Array.from({ length: n }, () => ({
+    files: [] as string[],
+    load: 0,
+  }));
   const order = [...groups].sort((x, y) => y.weight - x.weight);
   for (const g of order) {
-    const lightest = shards.reduce((best, s) => (s.load < best.load ? s : best));
+    const lightest = shards.reduce((best, s) =>
+      s.load < best.load ? s : best,
+    );
     lightest.files.push(...g.files);
     lightest.load += g.weight;
   }
@@ -183,34 +219,55 @@ export function main(argv: string[]): number {
       throw new Fail(`${(e as Error).message}\n${USAGE}`, 2);
     }
     const v = opts.values;
-    if (v.help) return console.log(HELP), 0;
+    if (v.help) return (console.log(HELP), 0);
     const m = /^(\d+)\/(\d+)$/.exec(v.shard ?? "");
     const [k, n] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
-    if (!m || k < 1 || k > n) throw new Fail(`--shard: <k>/<n> with 1 ≤ k ≤ n is needed, not «${v.shard ?? ""}»\n${USAGE}`, 2);
+    if (!m || k < 1 || k > n)
+      throw new Fail(
+        `--shard: <k>/<n> with 1 ≤ k ≤ n is needed, not «${v.shard ?? ""}»\n${USAGE}`,
+        2,
+      );
     if (v.runner !== "playwright")
-      throw new Fail(`--runner «${v.runner ?? ""}»: only playwright — bun test splits its files by durations itself: bun test --shard=${k}/${n} --timings=<file>… --update-timings\n${USAGE}`, 2);
+      throw new Fail(
+        `--runner «${v.runner ?? ""}»: only playwright — bun test splits its files by durations itself: bun test --shard=${k}/${n} --timings=<file>… --update-timings\n${USAGE}`,
+        2,
+      );
     if (!v.list) throw new Fail(`--list <file|-> is required\n${USAGE}`, 2);
     const root = path.resolve(v.root ?? process.cwd()).replace(/\\/g, "/");
-    if (!existsSync(root)) throw new Fail(`--root ${root}: no such directory`, 2);
+    if (!existsSync(root))
+      throw new Fail(`--root ${root}: no such directory`, 2);
     const real = realpathSync(root).replace(/\\/g, "/");
 
     const files = listed(v.list, [root, real]);
     const measured = durations(files, v.report);
     const known = [...measured.values()];
     // no durations at all — every file weighs the same: the split is by count
-    const mean = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1;
+    const mean = known.length
+      ? known.reduce((a, b) => a + b, 0) / known.length
+      : 1;
     const weight = (f: string): number => measured.get(f) ?? mean;
-    const groups = groupsOf(files, real).map((g) => ({ files: g, weight: g.reduce((s, f) => s + weight(f), 0) }));
+    const groups = groupsOf(files, real).map((g) => ({
+      files: g,
+      weight: g.reduce((s, f) => s + weight(f), 0),
+    }));
     for (const g of groups)
-      if (g.files.length > 1) console.error(`spec-shard: one shard for ${g.files.join(", ")} — the filter of one also takes another`);
+      if (g.files.length > 1)
+        console.error(
+          `spec-shard: one shard for ${g.files.join(", ")} — the filter of one also takes another`,
+        );
     const shards = layout(groups, n);
     const mine = shards[k - 1]!;
     const total = shards.reduce((s, x) => s + x.load, 0);
     const count = `shard ${k}/${n} — ${mine.files.length} of ${files.length} files`;
-    if (!known.length) console.error(`spec-shard: no durations of the last green run — the files are split equally by count; ${count}`);
+    if (!known.length)
+      console.error(
+        `spec-shard: no durations of the last green run — the files are split equally by count; ${count}`,
+      );
     else {
       const unknown = files.filter((f) => !measured.has(f)).length;
-      console.error(`spec-shard: ${count}, ${sec(mine.load)} of ${sec(total)} by the last green run${unknown ? `; ${unknown} without a measurement — the mean, ${sec(mean)}` : ""}`);
+      console.error(
+        `spec-shard: ${count}, ${sec(mine.load)} of ${sec(total)} by the last green run${unknown ? `; ${unknown} without a measurement — the mean, ${sec(mean)}` : ""}`,
+      );
     }
     const out = [...mine.files].sort().map((f) => filterOf(f));
     if (out.length) process.stdout.write(out.join("\n") + "\n");

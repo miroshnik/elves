@@ -46,7 +46,13 @@ const TSCONFIG = {
 };
 
 /** Модули пакета из `exports` — все, кроме `package.json`: новый экспорт попадает в проверку сам. */
-const EXPORTS = Object.keys((JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8")) as { exports: Record<string, unknown> }).exports)
+const EXPORTS = Object.keys(
+  (
+    JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8")) as {
+      exports: Record<string, unknown>;
+    }
+  ).exports,
+)
   .filter((k) => k !== "./package.json")
   .map((k) => `@miroshnik/elves/${k.slice(2)}`);
 
@@ -57,9 +63,19 @@ const EXPORTS = Object.keys((JSON.parse(readFileSync(path.join(REPO, "package.js
  */
 function consumer(): string {
   // тип модуля, а не `export *`: так берётся и `export =` (knip-hints), а тайпчек проверяет файл модуля целиком
-  const test = EXPORTS.map((m, i) => `export type M${i} = typeof import("${m}");\n`).join("");
-  const dir = packageProject("consumer-typecheck", { "tsconfig.json": JSON.stringify(TSCONFIG, null, 2) + "\n", "tests/exports.test.ts": test });
-  for (const dep of ["@types/bun", "@types/node", "bun-types", "undici-types"]) {
+  const test = EXPORTS.map(
+    (m, i) => `export type M${i} = typeof import("${m}");\n`,
+  ).join("");
+  const dir = packageProject("consumer-typecheck", {
+    "tsconfig.json": JSON.stringify(TSCONFIG, null, 2) + "\n",
+    "tests/exports.test.ts": test,
+  });
+  for (const dep of [
+    "@types/bun",
+    "@types/node",
+    "bun-types",
+    "undici-types",
+  ]) {
     const at = path.join(dir, "node_modules", dep);
     mkdirSync(path.dirname(at), { recursive: true });
     symlinkSync(path.join(REPO, "node_modules", dep), at);
@@ -75,7 +91,10 @@ describe("Пакет @miroshnik/elves в тайпчеке проекта", () =>
    */
   it("модули из exports пакета проходят тайпчек проекта-потребителя со строгими опциями", () => {
     const dir = consumer();
-    const r = spawnSync(process.execPath, ["check", "--no-pretty", "--all"], { cwd: dir, encoding: "utf8" });
+    const r = spawnSync(process.execPath, ["check", "--no-pretty", "--all"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
     const output = (r.stdout ?? "") + (r.stderr ?? "");
     expect(output.split("\n").filter((l) => /error TS\d+/.test(l))).toEqual([]);
     expect({ code: exitOf(r), output }).toMatchObject({ code: 0 });

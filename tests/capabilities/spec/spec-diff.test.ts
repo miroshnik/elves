@@ -1,9 +1,23 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { gitRepo, runScript, setLanguage, tmpDir, junitReport, writeTree } from "../../lib/spec.ts";
+import {
+  gitRepo,
+  runScript,
+  setLanguage,
+  tmpDir,
+  junitReport,
+  writeTree,
+} from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -18,7 +32,8 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const ts = (body: string) => `import { describe, it } from "bun:test";\n${body}\n`;
+const ts = (body: string) =>
+  `import { describe, it } from "bun:test";\n${body}\n`;
 const BILLING = "tests/capabilities/billing/billing.test.ts";
 const DEAD = "tests/standards/dead-code/dead-code.test.ts";
 const ARCH = "tests/architecture/modules/modules.test.ts";
@@ -30,18 +45,30 @@ function diffFrom(base: string, ...args: string[]) {
 describe("Снятые требования — первыми, потом изменённые и добавленные", () => {
   it("удалённые идут первыми, потом изменённые, потом добавленные", () => {
     const base = repo.commit({
-      [BILLING]: ts(`describe("Счета", () => { it("снято", () => {}); it("выставляется счёт", () => {}); });`),
+      [BILLING]: ts(
+        `describe("Счета", () => { it("снято", () => {}); it("выставляется счёт", () => {}); });`,
+      ),
     });
     repo.commit({
-      [BILLING]: ts(`describe("Счета", () => { it("выставляется счёт за месяц", () => {}); it("новое", () => {}); });`),
+      [BILLING]: ts(
+        `describe("Счета", () => { it("выставляется счёт за месяц", () => {}); it("новое", () => {}); });`,
+      ),
     });
     const r = diffFrom(base);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("## Спека (тесты)");
-    expect(r.stdout).toContain("**Удалены (1):**\n\n- `tests/capabilities/billing` · Счета › снято");
-    expect(r.stdout).toContain("**Изменены (1):**\n\n- `tests/capabilities/billing` · Счета › ~~выставляется счёт~~ → выставляется счёт за месяц");
-    expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/capabilities/billing` · Счета › новое");
-    const order = ["Удалены", "Изменены", "Добавлены"].map((w) => r.stdout.indexOf(w));
+    expect(r.stdout).toContain(
+      "**Удалены (1):**\n\n- `tests/capabilities/billing` · Счета › снято",
+    );
+    expect(r.stdout).toContain(
+      "**Изменены (1):**\n\n- `tests/capabilities/billing` · Счета › ~~выставляется счёт~~ → выставляется счёт за месяц",
+    );
+    expect(r.stdout).toContain(
+      "**Добавлены (1):**\n\n- `tests/capabilities/billing` · Счета › новое",
+    );
+    const order = ["Удалены", "Изменены", "Добавлены"].map((w) =>
+      r.stdout.indexOf(w),
+    );
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
@@ -53,8 +80,14 @@ describe("Снятые требования — первыми, потом из�
 
   it("`<` в названиях вне code span экранируется — GitHub не съест `<type>` в теле PR", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); describe("<type>/N", () => { it("маркер <!-- est --> и \`<x>\`", () => {}); });`) });
-    expect(diffFrom(base).stdout).toContain("- `tests/capabilities/billing` · \\<type>/N › маркер \\<!-- est --> и `<x>`\n");
+    repo.commit({
+      [BILLING]: ts(
+        `it("x", () => {}); describe("<type>/N", () => { it("маркер <!-- est --> и \`<x>\`", () => {}); });`,
+      ),
+    });
+    expect(diffFrom(base).stdout).toContain(
+      "- `tests/capabilities/billing` · \\<type>/N › маркер \\<!-- est --> и `<x>`\n",
+    );
   });
 
   it("пустой список — «нет», а не пропуск раздела", () => {
@@ -76,8 +109,16 @@ describe("Снятые требования — первыми, потом из�
  */
 describe("Изменён — только очевидное переименование, иначе удалён и добавлен", () => {
   it("непохожее имя в том же describe — удалён и добавлен, не переименование", () => {
-    const base = repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("удаляет черновик", () => {}); });`) });
-    repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("отправляет письмо бухгалтеру", () => {}); });`) });
+    const base = repo.commit({
+      [BILLING]: ts(
+        `describe("Счета", () => { it("удаляет черновик", () => {}); });`,
+      ),
+    });
+    repo.commit({
+      [BILLING]: ts(
+        `describe("Счета", () => { it("отправляет письмо бухгалтеру", () => {}); });`,
+      ),
+    });
     const out = diffFrom(base).stdout;
     expect(out).toContain("**Удалены (1):**");
     expect(out).toContain("**Добавлены (1):**");
@@ -85,46 +126,87 @@ describe("Изменён — только очевидное переимено�
   });
 
   it("переименован describe — изменён, старый describe зачёркнут", () => {
-    const base = repo.commit({ [BILLING]: ts(`describe("Счёт", () => { it("выставляется", () => {}); });`) });
-    repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("выставляется", () => {}); });`) });
+    const base = repo.commit({
+      [BILLING]: ts(
+        `describe("Счёт", () => { it("выставляется", () => {}); });`,
+      ),
+    });
+    repo.commit({
+      [BILLING]: ts(
+        `describe("Счета", () => { it("выставляется", () => {}); });`,
+      ),
+    });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~Счёт~~ → Счета › выставляется");
+    expect(out).toContain(
+      "**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~Счёт~~ → Счета › выставляется",
+    );
     expect(out).toContain("**Удалены:** нет.");
   });
 
   // Так выглядит перекладка теста в раздел-возможность главного файла: юнит и e2e одной возможности — под одним describe (#63)
   it("тот же тест под другим describe в другом файле папки — изменён: переехал в другой раздел", () => {
-    const base = repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("выставляется", () => {}); });`) });
-    repo.commit({ [BILLING]: null, "tests/capabilities/billing/billing.e2e.ts": ts(`describe("Счёт выставляется сам", () => { it("выставляется", () => {}); });`) });
+    const base = repo.commit({
+      [BILLING]: ts(
+        `describe("Счета", () => { it("выставляется", () => {}); });`,
+      ),
+    });
+    repo.commit({
+      [BILLING]: null,
+      "tests/capabilities/billing/billing.e2e.ts": ts(
+        `describe("Счёт выставляется сам", () => { it("выставляется", () => {}); });`,
+      ),
+    });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~Счета~~ → Счёт выставляется сам › выставляется");
+    expect(out).toContain(
+      "**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~Счета~~ → Счёт выставляется сам › выставляется",
+    );
     expect(out).toContain("**Удалены:** нет.");
   });
 
   // так выглядит перевод названий в утверждения с перекладкой по разделам: проверка та же, слова другие
   it("тест с новыми describe и it и тем же телом — переименование", () => {
-    const base = repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("total", () => { expect(total([1, 2])).toBe(3); }); });`) });
-    repo.commit({ [BILLING]: ts(`describe("Сумма счёта", () => {\n  it("складывает позиции", () => {\n    expect(total([1, 2])).toBe(3);\n  });\n});`) });
+    const base = repo.commit({
+      [BILLING]: ts(
+        `describe("Счета", () => { it("total", () => { expect(total([1, 2])).toBe(3); }); });`,
+      ),
+    });
+    repo.commit({
+      [BILLING]: ts(
+        `describe("Сумма счёта", () => {\n  it("складывает позиции", () => {\n    expect(total([1, 2])).toBe(3);\n  });\n});`,
+      ),
+    });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~Счета › total~~ → Сумма счёта › складывает позиции\n");
+    expect(out).toContain(
+      "**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~Счета › total~~ → Сумма счёта › складывает позиции\n",
+    );
     expect(out).toContain("**Удалены:** нет.");
   });
 
   // название стало длиннее строки — prettier переносит вызов и ставит запятую после колбэка (#324)
   it("переименованный тест, вызов которого prettier перенёс с завершающей запятой, — изменён, а не удалён и добавлен", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("total", () => {\n  expect(total([1, 2])).toBe(3);\n});`) });
+    const base = repo.commit({
+      [BILLING]: ts(
+        `it("total", () => {\n  expect(total([1, 2])).toBe(3);\n});`,
+      ),
+    });
     repo.commit({
-      [BILLING]: ts(`it(\n  "сумма счёта складывает все позиции, включая скидки и налоги",\n  () => {\n    expect(total([1, 2])).toBe(3);\n  },\n);`),
+      [BILLING]: ts(
+        `it(\n  "сумма счёта складывает все позиции, включая скидки и налоги",\n  () => {\n    expect(total([1, 2])).toBe(3);\n  },\n);`,
+      ),
     });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~total~~ → сумма счёта складывает все позиции, включая скидки и налоги\n");
+    expect(out).toContain(
+      "**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~total~~ → сумма счёта складывает все позиции, включая скидки и налоги\n",
+    );
     expect(out).toContain("**Удалены:** нет.");
   });
 
   // тело при переносе сдвигается вправо: его длинные строки prettier тоже переносит — с запятыми в аргументах и параметрах
   it("запятые, которые prettier добавил в теле теста при переносе вызова, тела не меняют", () => {
     const base = repo.commit({
-      [BILLING]: ts(`it("invoice", async ({ page }) => {\n  expect(await invoice(page, { month: 1, year: 2026 })).toEqual([1, 2]);\n});`),
+      [BILLING]: ts(
+        `it("invoice", async ({ page }) => {\n  expect(await invoice(page, { month: 1, year: 2026 })).toEqual([1, 2]);\n});`,
+      ),
     });
     repo.commit({
       [BILLING]: ts(
@@ -132,22 +214,37 @@ describe("Изменён — только очевидное переимено�
       ),
     });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~invoice~~ → счёт за месяц собирается из позиций этого месяца\n");
+    expect(out).toContain(
+      "**Изменены (1):**\n\n- `tests/capabilities/billing` · ~~invoice~~ → счёт за месяц собирается из позиций этого месяца\n",
+    );
     expect(out).toContain("**Удалены:** нет.");
   });
 
   it("одинаковое тело у нескольких тестов файла — не переименование, а удалён и добавлен", () => {
     const check = "{ expect(ok()).toBe(true); }";
-    const base = repo.commit({ [BILLING]: ts(`it("a", () => ${check}); it("b", () => ${check});`) });
-    repo.commit({ [BILLING]: ts(`describe("Раздел", () => { it("первое утверждение", () => ${check}); it("второе утверждение", () => ${check}); });`) });
+    const base = repo.commit({
+      [BILLING]: ts(`it("a", () => ${check}); it("b", () => ${check});`),
+    });
+    repo.commit({
+      [BILLING]: ts(
+        `describe("Раздел", () => { it("первое утверждение", () => ${check}); it("второе утверждение", () => ${check}); });`,
+      ),
+    });
     const out = diffFrom(base).stdout;
     expect(out).toContain("**Удалены (2):**");
     expect(out).toContain("**Изменены:** нет.");
   });
 
   it("переименование в другом файле — не изменение, а удалён и добавлен", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("выставляется счёт", () => {});`) });
-    repo.commit({ [BILLING]: null, "tests/capabilities/billing/other.test.ts": ts(`it("выставляется счёт за месяц", () => {});`) });
+    const base = repo.commit({
+      [BILLING]: ts(`it("выставляется счёт", () => {});`),
+    });
+    repo.commit({
+      [BILLING]: null,
+      "tests/capabilities/billing/other.test.ts": ts(
+        `it("выставляется счёт за месяц", () => {});`,
+      ),
+    });
     const out = diffFrom(base).stdout;
     expect(out).toContain("**Удалены (1):**");
     expect(out).toContain("**Добавлены (1):**");
@@ -162,16 +259,26 @@ describe("Списки PR — по теме и разделу", () => {
   it("снятые, изменённые и добавленные тесты сгруппированы по теме и разделу", () => {
     const ROUTES = "tests/standards/routes";
     const base = repo.commit({
-      [`${ROUTES}/permissions.test.ts`]: ts(`it("маршрут проверяет права", () => {}); it("снято", () => {});`),
-      [`${ROUTES}/naming.test.ts`]: ts(`it("имя маршрута — существительное", () => {});`),
+      [`${ROUTES}/permissions.test.ts`]: ts(
+        `it("маршрут проверяет права", () => {}); it("снято", () => {});`,
+      ),
+      [`${ROUTES}/naming.test.ts`]: ts(
+        `it("имя маршрута — существительное", () => {});`,
+      ),
     });
     repo.commit({
-      [`${ROUTES}/permissions.test.ts`]: ts(`it("маршрут проверяет права", () => {}); it("гость видит 403", () => {});`),
-      [`${ROUTES}/naming.test.ts`]: ts(`it("имя маршрута — существительное", () => {}); it("имя во множественном числе", () => {});`),
+      [`${ROUTES}/permissions.test.ts`]: ts(
+        `it("маршрут проверяет права", () => {}); it("гость видит 403", () => {});`,
+      ),
+      [`${ROUTES}/naming.test.ts`]: ts(
+        `it("имя маршрута — существительное", () => {}); it("имя во множественном числе", () => {});`,
+      ),
       [`${ROUTES}/errors.test.ts`]: ts(`it("ошибка — JSON", () => {});`),
     });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Удалены (1):**\n\n- `tests/standards/routes#permissions` · снято\n");
+    expect(out).toContain(
+      "**Удалены (1):**\n\n- `tests/standards/routes#permissions` · снято\n",
+    );
     expect(out).toContain(
       "**Добавлены (3):**\n\n- `tests/standards/routes#errors` · ошибка — JSON\n- `tests/standards/routes#naming` · имя во множественном числе\n- `tests/standards/routes#permissions` · гость видит 403\n",
     );
@@ -188,21 +295,31 @@ describe("Тест — это место (тема и раздел), цепоч�
     const OLD = "tests/capabilities/billing/invoices.test.ts";
     const base = repo.commit({
       [BILLING]: ts(`it("x", () => {});`),
-      [OLD]: ts(`describe("Счета", () => { it("выставляется", () => {}); }); it("отправляется", () => {});`),
+      [OLD]: ts(
+        `describe("Счета", () => { it("выставляется", () => {}); }); it("отправляется", () => {});`,
+      ),
     });
     repo.commit({
       [OLD]: null,
-      "tests/capabilities/billing/invoices.monthly.test.ts": ts(`describe("Счета", () => { it("выставляется", () => {}); });`),
-      "tests/capabilities/billing/web/invoices.test.ts": ts(`it("отправляется", () => {});`),
+      "tests/capabilities/billing/invoices.monthly.test.ts": ts(
+        `describe("Счета", () => { it("выставляется", () => {}); });`,
+      ),
+      "tests/capabilities/billing/web/invoices.test.ts": ts(
+        `it("отправляется", () => {});`,
+      ),
     });
     expect(diffFrom(base).stdout).toContain("Тесты не менялись.");
   });
 
   it("одноимённые тесты двух разделов одной темы — два требования в дельте спеки", () => {
     const ROUTES = "tests/capabilities/routes";
-    const base = repo.commit({ [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {});`) });
+    const base = repo.commit({
+      [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {});`),
+    });
     repo.commit({
-      [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {}); it("гость видит 403", () => {});`),
+      [`${ROUTES}/routes.test.ts`]: ts(
+        `it("x", () => {}); it("гость видит 403", () => {});`,
+      ),
       [`${ROUTES}/permissions.test.ts`]: ts(`it("гость видит 403", () => {});`),
     });
     expect(diffFrom(base).stdout).toContain(
@@ -212,18 +329,37 @@ describe("Тест — это место (тема и раздел), цепоч�
 
   it("перенос в другой раздел той же темы — снят в одном разделе, добавлен в другом", () => {
     const ROUTES = "tests/capabilities/routes";
-    const test = ts(`describe("Доступ", () => { it("гость видит 403", () => {}); });`);
-    const base = repo.commit({ [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {});`), [`${ROUTES}/permissions.test.ts`]: test });
-    repo.commit({ [`${ROUTES}/permissions.test.ts`]: null, [`${ROUTES}/errors.test.ts`]: test });
+    const test = ts(
+      `describe("Доступ", () => { it("гость видит 403", () => {}); });`,
+    );
+    const base = repo.commit({
+      [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {});`),
+      [`${ROUTES}/permissions.test.ts`]: test,
+    });
+    repo.commit({
+      [`${ROUTES}/permissions.test.ts`]: null,
+      [`${ROUTES}/errors.test.ts`]: test,
+    });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Удалены (1):**\n\n- `tests/capabilities/routes#permissions` · Доступ › гость видит 403\n");
+    expect(out).toContain(
+      "**Удалены (1):**\n\n- `tests/capabilities/routes#permissions` · Доступ › гость видит 403\n",
+    );
     expect(out).toContain("**Изменены:** нет.");
-    expect(out).toContain("**Добавлены (1):**\n\n- `tests/capabilities/routes#errors` · Доступ › гость видит 403\n");
+    expect(out).toContain(
+      "**Добавлены (1):**\n\n- `tests/capabilities/routes#errors` · Доступ › гость видит 403\n",
+    );
   });
 
   it("перенос в другую capability — удалён и добавлен", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("выставляется", () => {});`) });
-    repo.commit({ [BILLING]: null, "tests/capabilities/invoicing/invoicing.test.ts": ts(`it("выставляется", () => {});`) });
+    const base = repo.commit({
+      [BILLING]: ts(`it("выставляется", () => {});`),
+    });
+    repo.commit({
+      [BILLING]: null,
+      "tests/capabilities/invoicing/invoicing.test.ts": ts(
+        `it("выставляется", () => {});`,
+      ),
+    });
     const out = diffFrom(base).stdout;
     expect(out).toContain("- `tests/capabilities/billing` · выставляется");
     expect(out).toContain("- `tests/capabilities/invoicing` · выставляется");
@@ -233,11 +369,15 @@ describe("Тест — это место (тема и раздел), цепоч�
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
     repo.commit({
       "tests/unit/a.test.ts": ts(`it("сирота", () => {});`),
-      "tests/architecture/layers/layers.test.ts": ts(`it("домен не импортирует инфраструктуру", () => {});`),
+      "tests/architecture/layers/layers.test.ts": ts(
+        `it("домен не импортирует инфраструктуру", () => {});`,
+      ),
     });
     const out = diffFrom(base).stdout;
     expect(out).toContain("- `tests/unit` · сирота ⚠️ вне дерева");
-    expect(out).toContain("- `tests/architecture/layers` · домен не импортирует инфраструктуру\n");
+    expect(out).toContain(
+      "- `tests/architecture/layers` · домен не импортирует инфраструктуру\n",
+    );
   });
 });
 
@@ -249,12 +389,18 @@ describe("Сравнение — с тем, что меняет PR, как ди�
   it("merge-base: тест, добавленный в main после ветвления, не считается удалённым", () => {
     repo.commit({ [BILLING]: ts(`it("общий", () => {});`) });
     repo.git("switch", "-q", "-c", "feature");
-    repo.commit({ [BILLING]: ts(`it("общий", () => {}); it("из ветки", () => {});`) });
+    repo.commit({
+      [BILLING]: ts(`it("общий", () => {}); it("из ветки", () => {});`),
+    });
     repo.git("switch", "-q", "main");
-    repo.commit({ "tests/capabilities/other/other.test.ts": ts(`it("из main", () => {});`) });
+    repo.commit({
+      "tests/capabilities/other/other.test.ts": ts(`it("из main", () => {});`),
+    });
     repo.git("switch", "-q", "feature");
     const out = diffFrom("main").stdout;
-    expect(out).toContain("**Добавлены (1):**\n\n- `tests/capabilities/billing` · из ветки");
+    expect(out).toContain(
+      "**Добавлены (1):**\n\n- `tests/capabilities/billing` · из ветки",
+    );
     expect(out).toContain("**Удалены:** нет.");
     expect(out).toContain("_База: `main (merge-base)`._");
   });
@@ -264,17 +410,28 @@ describe("Сравнение — с тем, что меняет PR, как ди�
     repo.git("switch", "-q", "-c", "feature");
     repo.commit({ "src/a.ts": "" });
     repo.git("switch", "-q", "main");
-    repo.commit({ "tests/capabilities/other/other.test.ts": ts(`it("из main", () => {});`) });
+    repo.commit({
+      "tests/capabilities/other/other.test.ts": ts(`it("из main", () => {});`),
+    });
     repo.git("switch", "-q", "feature");
-    expect(diffFrom("main", "--no-merge-base").stdout).toContain("**Удалены (1):**\n\n- `tests/capabilities/other` · из main");
+    expect(diffFrom("main", "--no-merge-base").stdout).toContain(
+      "**Удалены (1):**\n\n- `tests/capabilities/other` · из main",
+    );
   });
 
   it("--worktree видит незакоммиченные и неотслеживаемые тесты", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    writeTree(dir, { [BILLING]: ts(`it("x", () => {}); it("черновик", () => {});`), "src/new.test.ts": ts(`it("вне", () => {});`) });
+    writeTree(dir, {
+      [BILLING]: ts(`it("x", () => {}); it("черновик", () => {});`),
+      "src/new.test.ts": ts(`it("вне", () => {});`),
+    });
     const out = diffFrom(base, "--worktree").stdout;
-    expect(out).toContain("**Добавлены (1):**\n\n- `tests/capabilities/billing` · черновик");
-    expect(out).toContain("**Вне дерева `tests/`** изменены файлы тестов: `src/new.test.ts`.");
+    expect(out).toContain(
+      "**Добавлены (1):**\n\n- `tests/capabilities/billing` · черновик",
+    );
+    expect(out).toContain(
+      "**Вне дерева `tests/`** изменены файлы тестов: `src/new.test.ts`.",
+    );
   });
 
   it("нет такой ревизии — код 2 и подсказка про fetch", () => {
@@ -290,13 +447,17 @@ describe("Изменённые тесты вне дерева видны по и
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
     repo.commit({ "src/sum.test.ts": ts(`it("складывает", () => {});`) });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Вне дерева `tests/`** изменены файлы тестов: `src/sum.test.ts`.");
+    expect(out).toContain(
+      "**Вне дерева `tests/`** изменены файлы тестов: `src/sum.test.ts`.",
+    );
     expect(out).not.toContain("складывает");
   });
 
   it("tests/lib не участвует", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ "tests/lib/factory.test.ts": ts(`it("фабрика", () => {});`) });
+    repo.commit({
+      "tests/lib/factory.test.ts": ts(`it("фабрика", () => {});`),
+    });
     expect(diffFrom(base).stdout).toContain("Тесты не менялись.");
   });
 
@@ -319,12 +480,22 @@ describe("Изменённые тесты вне дерева видны по и
 describe("Тест, которого не видно статически, назван в stderr — не пропадает молча", () => {
   it("название, которое не вычислить статически (шаблон с подстановкой, переменная), — строкой в stderr с местом, один раз на базу и голову", () => {
     const dynamic = "it(`ставка ${rate}%`, () => {});";
-    const base = repo.commit({ [BILLING]: ts(`${dynamic}\nit("x", () => {});`) });
-    repo.commit({ [BILLING]: ts(`${dynamic}\nit("x", () => {}); it("y", () => {});`) });
+    const base = repo.commit({
+      [BILLING]: ts(`${dynamic}\nit("x", () => {});`),
+    });
+    repo.commit({
+      [BILLING]: ts(`${dynamic}\nit("x", () => {}); it("y", () => {});`),
+    });
     const r = diffFrom(base);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/capabilities/billing` · y");
-    expect(r.stderr.split("\n").filter((l) => l.includes("can't be computed statically"))).toEqual([
+    expect(r.stdout).toContain(
+      "**Добавлены (1):**\n\n- `tests/capabilities/billing` · y",
+    );
+    expect(
+      r.stderr
+        .split("\n")
+        .filter((l) => l.includes("can't be computed statically")),
+    ).toEqual([
       `spec-diff: ${base}: ${BILLING}:2: the it name can't be computed statically (\`ставка \${rate}%\`) — the test isn't in the lists`,
     ]);
   });
@@ -332,7 +503,9 @@ describe("Тест, которого не видно статически, на�
   it("файл теста, который не разобрать, spec-diff называет в stderr с местом ошибки", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
     repo.commit({ [BILLING]: ts(`it("x", () => {`) });
-    expect(diffFrom(base).stderr).toContain(`spec-diff: HEAD: ${BILLING}: can't parse: Unexpected token (3:0)`);
+    expect(diffFrom(base).stderr).toContain(
+      `spec-diff: HEAD: ${BILLING}: can't parse: Unexpected token (3:0)`,
+    );
   });
 });
 
@@ -342,10 +515,15 @@ describe("Тест, которого не видно статически, на�
  * файле вне дерева и там исчез, а в дереве появился с той же цепочкой describe и именем, — перенесён.
  */
 describe("Переезд тестов в дерево — сводкой по папкам, а не тысячами «добавлен»", () => {
-  const SUM = ts(`describe("Сумма", () => { it("складывает", () => {}); it("вычитает", () => {}); });`);
+  const SUM = ts(
+    `describe("Сумма", () => { it("складывает", () => {}); it("вычитает", () => {}); });`,
+  );
 
   it("тест с тем же describe и именем из файла вне дерева — перенесён, а не добавлен; сводка по папкам", () => {
-    const base = repo.commit({ "src/sum.test.ts": SUM, "e2e/login.spec.ts": ts(`it("входит", () => {});`) });
+    const base = repo.commit({
+      "src/sum.test.ts": SUM,
+      "e2e/login.spec.ts": ts(`it("входит", () => {});`),
+    });
     repo.commit({
       "src/sum.test.ts": null,
       "e2e/login.spec.ts": null,
@@ -367,18 +545,31 @@ describe("Переезд тестов в дерево — сводкой по п
     const base = repo.commit({ "src/sum.test.ts": SUM });
     repo.commit({
       "src/sum.test.ts": null,
-      "tests/capabilities/math/math.test.ts": ts(`describe("Сумма", () => { it("складывает", () => {}); it("вычитает числа", () => {}); });`),
+      "tests/capabilities/math/math.test.ts": ts(
+        `describe("Сумма", () => { it("складывает", () => {}); it("вычитает числа", () => {}); });`,
+      ),
     });
     const out = diffFrom(base).stdout;
     expect(out).toContain("**Перенесены в дерево (1):**");
-    expect(out).toContain("**Добавлены (1):**\n\n- `tests/capabilities/math` · Сумма › вычитает числа");
-    expect(out).toContain("**Вне дерева `tests/`** изменены файлы тестов: `src/sum.test.ts`.");
+    expect(out).toContain(
+      "**Добавлены (1):**\n\n- `tests/capabilities/math` · Сумма › вычитает числа",
+    );
+    expect(out).toContain(
+      "**Вне дерева `tests/`** изменены файлы тестов: `src/sum.test.ts`.",
+    );
   });
 
   it("одинаковые тесты двух файлов, перенесённые в одну папку, — оба перенесены, файлы не по имени", () => {
-    const same = ts(`describe("Расстояние", () => { it("пустое остаётся пустым", () => {}); });`);
+    const same = ts(
+      `describe("Расстояние", () => { it("пустое остаётся пустым", () => {}); });`,
+    );
     const base = repo.commit({ "src/a.test.ts": same, "src/b.test.ts": same });
-    repo.commit({ "src/a.test.ts": null, "src/b.test.ts": null, "tests/capabilities/api/api.test.ts": same, "tests/capabilities/api/api.e2e.ts": same });
+    repo.commit({
+      "src/a.test.ts": null,
+      "src/b.test.ts": null,
+      "tests/capabilities/api/api.test.ts": same,
+      "tests/capabilities/api/api.e2e.ts": same,
+    });
     const out = diffFrom(base).stdout;
     expect(out).toContain("- `tests/capabilities/api` — 2 теста из 2 файлов");
     expect(out).toContain("**Добавлены:** нет.");
@@ -389,11 +580,16 @@ describe("Переезд тестов в дерево — сводкой по п
   // спряталась бы под видом переноса.
   it("тест, оставшийся и вне дерева, — копия: в дереве он добавлен", () => {
     const base = repo.commit({ "src/sum.test.ts": SUM });
-    repo.commit({ "src/sum.test.ts": SUM + "// тронут\n", "tests/capabilities/math/math.test.ts": SUM });
+    repo.commit({
+      "src/sum.test.ts": SUM + "// тронут\n",
+      "tests/capabilities/math/math.test.ts": SUM,
+    });
     const out = diffFrom(base).stdout;
     expect(out).toContain("**Добавлены (2):**");
     expect(out).not.toContain("Перенесены");
-    expect(out).toContain("**Вне дерева `tests/`** изменены файлы тестов: `src/sum.test.ts`.");
+    expect(out).toContain(
+      "**Вне дерева `tests/`** изменены файлы тестов: `src/sum.test.ts`.",
+    );
   });
 
   it("--worktree: перенос до коммита тоже сворачивается", () => {
@@ -429,7 +625,9 @@ describe("Сценарии задачи сверяются с тестами PR"
     "",
   ].join("\n");
 
-  const THREE = ts(`it("x", () => {}); describe("Счета", () => { it("выставляется за месяц", () => {}); it("черновик удаляется", () => {}); it("в валюте", () => {}); });`);
+  const THREE = ts(
+    `it("x", () => {}); describe("Счета", () => { it("выставляется за месяц", () => {}); it("черновик удаляется", () => {}); it("в валюте", () => {}); });`,
+  );
   const times = (s: string, sub: string) => s.split(sub).length - 1;
 
   // сценарий и его тест — одно название (так их и сверяют): тест уже в списках, вторая и третья строка — шум
@@ -457,7 +655,12 @@ describe("Сценарии задачи сверяются с тестами PR"
         "**Тесты сверх сценариев (1):** в списках выше, с пометкой «сверх сценариев».",
       ].join("\n"),
     );
-    for (const name of ["выставляется за месяц", "черновик удаляется", "в валюте"]) expect(times(out, name)).toBe(1);
+    for (const name of [
+      "выставляется за месяц",
+      "черновик удаляется",
+      "в валюте",
+    ])
+      expect(times(out, name)).toBe(1);
     expect(out).not.toContain("не сценарий");
   });
 
@@ -465,12 +668,22 @@ describe("Сценарии задачи сверяются с тестами PR"
   it("тест с названием сценария в нескольких папках — тесты этого сценария, а не сверх сценариев", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
     const UI = "tests/capabilities/cabinet/cabinet.test.ts";
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); it("выставляется за месяц", () => {});`), [UI]: ts(`it("выставляется за месяц", () => {});`), "issue.md": "## Сценарии\n\n- выставляется за месяц\n" });
+    repo.commit({
+      [BILLING]: ts(
+        `it("x", () => {}); it("выставляется за месяц", () => {});`,
+      ),
+      [UI]: ts(`it("выставляется за месяц", () => {});`),
+      "issue.md": "## Сценарии\n\n- выставляется за месяц\n",
+    });
     const out = diffFrom(base, "--scenarios", "issue.md").stdout;
     expect(out).toContain("**Стали тестами (1):** в списках выше.");
     expect(out).not.toContain("сверх сценариев");
-    const j = JSON.parse(diffFrom(base, "--scenarios", "issue.md", "--json").stdout);
-    expect(j.scenarios[0].tests.map((t: { folder: string }) => t.folder)).toEqual(["tests/capabilities/billing", "tests/capabilities/cabinet"]);
+    const j = JSON.parse(
+      diffFrom(base, "--scenarios", "issue.md", "--json").stdout,
+    );
+    expect(
+      j.scenarios[0].tests.map((t: { folder: string }) => t.folder),
+    ).toEqual(["tests/capabilities/billing", "tests/capabilities/cabinet"]);
     expect(j.extra_tests).toEqual([]);
   });
 
@@ -478,7 +691,13 @@ describe("Сценарии задачи сверяются с тестами PR"
   it("в большом PR списков тестов нет — сценарий, ставший тестом, — ✅ с папкой и названием теста", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
     repo.commit({ [BILLING]: THREE, "issue.md": ISSUE });
-    const out = diffFrom(base, "--scenarios", "issue.md", "--limit", "2").stdout;
+    const out = diffFrom(
+      base,
+      "--scenarios",
+      "issue.md",
+      "--limit",
+      "2",
+    ).stdout;
     expect(out).toContain("**Сводка по папкам**");
     expect(out).toContain(
       [
@@ -498,7 +717,12 @@ describe("Сценарии задачи сверяются с тестами PR"
   // Сценарий пишут при создании задачи, тест — позже: регистр и точка в конце не должны ломать сверку
   it("сценарий совпадает с названием it или цепочкой «describe › it» — без учёта регистра и точки в конце", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); describe("Счета", () => { it("Выставляется за месяц", () => {}); });`), "issue.md": "## Сценарии\n\n- выставляется за месяц.\n" });
+    repo.commit({
+      [BILLING]: ts(
+        `it("x", () => {}); describe("Счета", () => { it("Выставляется за месяц", () => {}); });`,
+      ),
+      "issue.md": "## Сценарии\n\n- выставляется за месяц.\n",
+    });
     const out = diffFrom(base, "--scenarios", "issue.md").stdout;
     expect(out).toContain("**Стали тестами (1):** в списках выше.");
     expect(out).not.toContain("сверх сценариев");
@@ -507,9 +731,21 @@ describe("Сценарии задачи сверяются с тестами PR"
   // сценарии в задачах пишут цитатой со знаком после неё — «…»; — и тест того же названия не находился (#196)
   it("сценарий в кавычках-ёлочках с точкой с запятой после них совпадает с тестом того же названия", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    const tests = ["выставляется за месяц", "черновик удаляется", "оплата картой", "в валюте", "метка `billing` ставится"].map((n) => `it(${JSON.stringify(n)}, () => {});`).join(" ");
-    const issue = "## Сценарии\n\n- «выставляется за месяц»;\n- «черновик удаляется».\n- \"оплата картой\",\n- `в валюте`\n- «метка `billing` ставится»\n";
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); ${tests}`), "issue.md": issue });
+    const tests = [
+      "выставляется за месяц",
+      "черновик удаляется",
+      "оплата картой",
+      "в валюте",
+      "метка `billing` ставится",
+    ]
+      .map((n) => `it(${JSON.stringify(n)}, () => {});`)
+      .join(" ");
+    const issue =
+      '## Сценарии\n\n- «выставляется за месяц»;\n- «черновик удаляется».\n- "оплата картой",\n- `в валюте`\n- «метка `billing` ставится»\n';
+    repo.commit({
+      [BILLING]: ts(`it("x", () => {}); ${tests}`),
+      "issue.md": issue,
+    });
     const out = diffFrom(base, "--scenarios", "issue.md").stdout;
     expect(out).toContain("**Стали тестами (5):** в списках выше.");
     expect(out).not.toContain("сверх сценариев");
@@ -518,10 +754,20 @@ describe("Сценарии задачи сверяются с тестами PR"
   // имя теста само цитирует заголовок в ёлочках — «… «## Сценарии» …» — и вложенная » считалась концом цитаты (#767)
   it("сценарий в ёлочках с вложенными ёлочками совпадает с тестом того же названия, а «a» и «b» — две цитаты, не одна", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    const tests = ["раздел «Счета» выставляется", "«a» и «b»"].map((n) => `it(${JSON.stringify(n)}, () => {});`).join(" ");
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); ${tests}`), "issue.md": "## Сценарии\n\n- «раздел «Счета» выставляется»;\n- «a» и «b»\n- a» и «b\n" });
-    const j = JSON.parse(diffFrom(base, "--scenarios", "issue.md", "--json").stdout);
-    expect(j.scenarios.map((s: { tests: unknown[] }) => s.tests.length)).toEqual([1, 1, 0]);
+    const tests = ["раздел «Счета» выставляется", "«a» и «b»"]
+      .map((n) => `it(${JSON.stringify(n)}, () => {});`)
+      .join(" ");
+    repo.commit({
+      [BILLING]: ts(`it("x", () => {}); ${tests}`),
+      "issue.md":
+        "## Сценарии\n\n- «раздел «Счета» выставляется»;\n- «a» и «b»\n- a» и «b\n",
+    });
+    const j = JSON.parse(
+      diffFrom(base, "--scenarios", "issue.md", "--json").stdout,
+    );
+    expect(
+      j.scenarios.map((s: { tests: unknown[] }) => s.tests.length),
+    ).toEqual([1, 1, 0]);
   });
 
   // spec-diff печатает тест строкой «`<папка>` · <название>», и сценарии в задачу копируют так же (#717)
@@ -533,20 +779,46 @@ describe("Сценарии задачи сверяются с тестами PR"
   );
   const prefixed = (issue: string) => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); it("выставляется за месяц", () => {});`), [UI]: ts(`it("выставляется за месяц", () => {});`), [STD]: AUDIT, "issue.md": issue });
-    return JSON.parse(diffFrom(base, "--scenarios", "issue.md", "--json").stdout);
+    repo.commit({
+      [BILLING]: ts(
+        `it("x", () => {}); it("выставляется за месяц", () => {});`,
+      ),
+      [UI]: ts(`it("выставляется за месяц", () => {});`),
+      [STD]: AUDIT,
+      "issue.md": issue,
+    });
+    return JSON.parse(
+      diffFrom(base, "--scenarios", "issue.md", "--json").stdout,
+    );
   };
 
   it("сценарий с префиксом папки находит тест этой папки", () => {
-    const j = prefixed("## Сценарии\n\n- `billing` · выставляется за месяц\n- `tests/capabilities/cabinet` · выставляется за месяц\n- `audit` · каждая мутация пишет аудит\n");
-    expect(j.scenarios.map((s: { tests: { folder: string }[] }) => s.tests.map((t) => t.folder))).toEqual([["tests/capabilities/billing"], ["tests/capabilities/cabinet"], []]);
+    const j = prefixed(
+      "## Сценарии\n\n- `billing` · выставляется за месяц\n- `tests/capabilities/cabinet` · выставляется за месяц\n- `audit` · каждая мутация пишет аудит\n",
+    );
+    expect(
+      j.scenarios.map((s: { tests: { folder: string }[] }) =>
+        s.tests.map((t) => t.folder),
+      ),
+    ).toEqual([
+      ["tests/capabilities/billing"],
+      ["tests/capabilities/cabinet"],
+      [],
+    ]);
     expect(j.scenarios[2].harness.folder).toBe("tests/standards/audit");
     expect(j.extra_tests).toEqual([]);
   });
 
   it("сценарий с префиксом папки не находит тест с тем же именем в другой папке", () => {
-    const j = prefixed("## Сценарии\n\n- `invoices` · выставляется за месяц\n- `billing` · каждая мутация пишет аудит\n");
-    expect(j.scenarios.map((s: { tests: unknown[]; harness: unknown }) => [s.tests.length, s.harness])).toEqual([
+    const j = prefixed(
+      "## Сценарии\n\n- `invoices` · выставляется за месяц\n- `billing` · каждая мутация пишет аудит\n",
+    );
+    expect(
+      j.scenarios.map((s: { tests: unknown[]; harness: unknown }) => [
+        s.tests.length,
+        s.harness,
+      ]),
+    ).toEqual([
       [0, null],
       [0, null],
     ]);
@@ -555,14 +827,18 @@ describe("Сценарии задачи сверяются с тестами PR"
 
   it("сценарий без префикса находит тест в любой папке", () => {
     const j = prefixed("## Сценарии\n\n- выставляется за месяц\n");
-    expect(j.scenarios[0].tests.map((t: { folder: string }) => t.folder)).toEqual(["tests/capabilities/billing", "tests/capabilities/cabinet"]);
+    expect(
+      j.scenarios[0].tests.map((t: { folder: string }) => t.folder),
+    ).toEqual(["tests/capabilities/billing", "tests/capabilities/cabinet"]);
   });
 
   // в теме с разделами (#685) решение — раздел, и сценарий пишут его именем, а место теста в списках —
   // `<тема>#<раздел>`: префикс сверялся только с папкой, и каждый сценарий раздела выходил «теста нет» (#790)
   const ROUTES = "tests/capabilities/routes";
   const sectioned = (issue: string) => {
-    const base = repo.commit({ [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {});`) });
+    const base = repo.commit({
+      [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {});`),
+    });
     const same = `it("гость видит 403", () => {});`;
     repo.commit({
       [`${ROUTES}/routes.test.ts`]: ts(`it("x", () => {}); ${same}`),
@@ -570,27 +846,45 @@ describe("Сценарии задачи сверяются с тестами PR"
       [`${ROUTES}/web/naming.test.ts`]: ts(same),
       "issue.md": issue,
     });
-    return JSON.parse(diffFrom(base, "--scenarios", "issue.md", "--json").stdout);
+    return JSON.parse(
+      diffFrom(base, "--scenarios", "issue.md", "--json").stdout,
+    );
   };
-  const filesOf = (j: { scenarios: { tests: { file: string }[] }[] }) => j.scenarios.map((s) => s.tests.map((t) => t.file).sort());
+  const filesOf = (j: { scenarios: { tests: { file: string }[] }[] }) =>
+    j.scenarios.map((s) => s.tests.map((t) => t.file).sort());
 
   it("сценарий с разделом темы впереди находит тест этого раздела", () => {
     const j = sectioned(
       "## Сценарии\n\n- `permissions` · гость видит 403\n- `routes#permissions` · гость видит 403\n- `tests/capabilities/routes#naming` · гость видит 403\n",
     );
-    expect(filesOf(j)).toEqual([[`${ROUTES}/permissions.test.ts`], [`${ROUTES}/permissions.test.ts`], [`${ROUTES}/web/naming.test.ts`]]);
+    expect(filesOf(j)).toEqual([
+      [`${ROUTES}/permissions.test.ts`],
+      [`${ROUTES}/permissions.test.ts`],
+      [`${ROUTES}/web/naming.test.ts`],
+    ]);
   });
 
   it("сценарий с разделом впереди не находит одноимённый тест другого раздела", () => {
-    const j = sectioned("## Сценарии\n\n- `permissions` · гость видит 403\n- `errors` · гость видит 403\n");
+    const j = sectioned(
+      "## Сценарии\n\n- `permissions` · гость видит 403\n- `errors` · гость видит 403\n",
+    );
     expect(filesOf(j)).toEqual([[`${ROUTES}/permissions.test.ts`], []]);
-    expect(j.extra_tests.map((t: { file: string }) => t.file).sort()).toEqual([`${ROUTES}/routes.test.ts`, `${ROUTES}/web/naming.test.ts`]);
+    expect(j.extra_tests.map((t: { file: string }) => t.file).sort()).toEqual([
+      `${ROUTES}/routes.test.ts`,
+      `${ROUTES}/web/naming.test.ts`,
+    ]);
   });
 
   // тема впереди — папка решения, как до разделов: сценарии, написанные папкой, не ломаются; раздел только сужает
   it("сценарий с темой впереди находит тест любого её раздела", () => {
-    const j = sectioned("## Сценарии\n\n- `routes` · гость видит 403\n- `tests/capabilities/routes` · гость видит 403\n");
-    const all = [`${ROUTES}/permissions.test.ts`, `${ROUTES}/routes.test.ts`, `${ROUTES}/web/naming.test.ts`];
+    const j = sectioned(
+      "## Сценарии\n\n- `routes` · гость видит 403\n- `tests/capabilities/routes` · гость видит 403\n",
+    );
+    const all = [
+      `${ROUTES}/permissions.test.ts`,
+      `${ROUTES}/routes.test.ts`,
+      `${ROUTES}/web/naming.test.ts`,
+    ];
     expect(filesOf(j)).toEqual([all, all]);
     expect(j.extra_tests).toEqual([]);
   });
@@ -605,23 +899,42 @@ describe("Сценарии задачи сверяются с тестами PR"
     repo.commit({ "tests/capabilities/billing/invoices.test.ts": check });
     const harnessOf = (scenario: string) => {
       repo.commit({ "issue.md": `## Сценарии\n\n- ${scenario}\n` });
-      return JSON.parse(diffFrom(base, "--scenarios", "issue.md", "--json").stdout).scenarios[0].harness?.folder ?? null;
+      return (
+        JSON.parse(diffFrom(base, "--scenarios", "issue.md", "--json").stdout)
+          .scenarios[0].harness?.folder ?? null
+      );
     };
     const place = "tests/capabilities/billing#invoices";
-    expect(["`billing` · Каждый счёт хранит валюту", "`invoices` · Каждый счёт хранит валюту", "`billing#invoices` · Каждый счёт хранит валюту", "Каждый счёт хранит валюту"].map(harnessOf)).toEqual([place, place, place, place]);
+    expect(
+      [
+        "`billing` · Каждый счёт хранит валюту",
+        "`invoices` · Каждый счёт хранит валюту",
+        "`billing#invoices` · Каждый счёт хранит валюту",
+        "Каждый счёт хранит валюту",
+      ].map(harnessOf),
+    ).toEqual([place, place, place, place]);
     expect(harnessOf("`cabinet` · Каждый счёт хранит валюту")).toBeNull();
   });
 
   // пример раздела в блоке кода в контексте задачи сверка брала за сам раздел (#717)
   it("раздел «## Сценарии» в блоке кода — пример в тексте задачи, а не её сценарии", () => {
-    const j = prefixed("## Контекст\n\n```markdown\n## Сценарии\n\n- пример из текста\n```\n\n## Сценарии\n\n- выставляется за месяц\n");
-    expect(j.scenarios.map((s: { scenario: string }) => s.scenario)).toEqual(["выставляется за месяц"]);
+    const j = prefixed(
+      "## Контекст\n\n```markdown\n## Сценарии\n\n- пример из текста\n```\n\n## Сценарии\n\n- выставляется за месяц\n",
+    );
+    expect(j.scenarios.map((s: { scenario: string }) => s.scenario)).toEqual([
+      "выставляется за месяц",
+    ]);
   });
 
   it("в задаче нет раздела «## Сценарии» — сверка говорит об этом, а не молчит", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); it("новое", () => {});`), "issue.md": "## Контекст\n\nбез сценариев\n" });
-    expect(diffFrom(base, "--scenarios", "issue.md").stdout).toContain("### Сценарии задачи\n\nВ задаче нет раздела «## Сценарии» — сверять не с чем.");
+    repo.commit({
+      [BILLING]: ts(`it("x", () => {}); it("новое", () => {});`),
+      "issue.md": "## Контекст\n\nбез сценариев\n",
+    });
+    expect(diffFrom(base, "--scenarios", "issue.md").stdout).toContain(
+      "### Сценарии задачи\n\nВ задаче нет раздела «## Сценарии» — сверять не с чем.",
+    );
   });
 });
 
@@ -638,8 +951,10 @@ describe("Сценарий стандарта «реестр + инвариан�
         `describe("каждая мутация пишет аудит", () => { invariant(it, { registry: "${registry}", items, name: (m) => m + " пишет аудит" }); });\n` +
         `describe("Логи", () => { describe("console запрещён", () => { examples(it, { rule: "no-console", bad: [] }); }); });`,
     );
-  const ISSUE = "## Сценарии\n\n- Каждая мутация пишет аудит.\n- Логи › console запрещён\n";
-  const AUDIT_LINE = "- ✅ `tests/standards/audit` · каждая мутация пишет аудит — проверка харнесса: реестр «мутации»";
+  const ISSUE =
+    "## Сценарии\n\n- Каждая мутация пишет аудит.\n- Логи › console запрещён\n";
+  const AUDIT_LINE =
+    "- ✅ `tests/standards/audit` · каждая мутация пишет аудит — проверка харнесса: реестр «мутации»";
 
   it("сценарий совпадает с describe, в котором вызван invariant", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
@@ -654,11 +969,17 @@ describe("Сценарий стандарта «реестр + инвариан�
       ].join("\n"),
     );
     expect(out).not.toContain("Тесты сверх сценариев");
-    const j = JSON.parse(diffFrom(base, "--scenarios", "issue.md", "--json").stdout);
+    const j = JSON.parse(
+      diffFrom(base, "--scenarios", "issue.md", "--json").stdout,
+    );
     expect(j.scenarios[0]).toEqual({
       scenario: "Каждая мутация пишет аудит.",
       tests: [],
-      harness: { folder: "tests/standards/audit", describes: ["каждая мутация пишет аудит"], checks: ["реестр «мутации»"] },
+      harness: {
+        folder: "tests/standards/audit",
+        describes: ["каждая мутация пишет аудит"],
+        checks: ["реестр «мутации»"],
+      },
     });
   });
 
@@ -670,8 +991,11 @@ describe("Сценарий стандарта «реестр + инвариан�
           `describe("нет кода без потребителя", () => { deadCode(it, { root: "." }); });\n` +
           `describe("тестам не нужен код продукта", () => { deadCode(it, { root: ".", production: true }); });`,
       ),
-      [ARCH]: ts(`import { architecture } from "../../../harness.ts";\ndescribe("код разложен по модулям модели", () => { architecture(it, { root: ".", model }); });`),
-      "issue.md": "## Сценарии\n\n- нет кода без потребителя\n- тестам не нужен код продукта\n- код разложен по модулям модели\n",
+      [ARCH]: ts(
+        `import { architecture } from "../../../harness.ts";\ndescribe("код разложен по модулям модели", () => { architecture(it, { root: ".", model }); });`,
+      ),
+      "issue.md":
+        "## Сценарии\n\n- нет кода без потребителя\n- тестам не нужен код продукта\n- код разложен по модулям модели\n",
     });
     const out = diffFrom(base, "--scenarios", "issue.md").stdout;
     expect(out).toContain(
@@ -687,10 +1011,17 @@ describe("Сценарий стандарта «реестр + инвариан�
   // как с тестами: сценарий закрывает то, что PR добавил или переименовал, а не то, что уже было
   it("describe проверки харнесса, которого PR не менял, сценария не закрывает; сменился реестр — закрывает", () => {
     const base = repo.commit({ [STD]: audit("мутации") });
-    repo.commit({ [STD]: audit("мутации") + "// проверка элемента строже\n", "issue.md": ISSUE });
-    expect(diffFrom(base, "--scenarios", "issue.md").stdout).toContain("- ❌ Каждая мутация пишет аудит. — теста нет");
+    repo.commit({
+      [STD]: audit("мутации") + "// проверка элемента строже\n",
+      "issue.md": ISSUE,
+    });
+    expect(diffFrom(base, "--scenarios", "issue.md").stdout).toContain(
+      "- ❌ Каждая мутация пишет аудит. — теста нет",
+    );
     repo.commit({ [STD]: audit("мутации и команды") });
-    expect(diffFrom(base, "--scenarios", "issue.md").stdout).toContain("- ✅ `tests/standards/audit` · каждая мутация пишет аудит — проверка харнесса: реестр «мутации и команды»");
+    expect(diffFrom(base, "--scenarios", "issue.md").stdout).toContain(
+      "- ✅ `tests/standards/audit` · каждая мутация пишет аудит — проверка харнесса: реестр «мутации и команды»",
+    );
   });
 });
 
@@ -700,11 +1031,20 @@ describe("Сценарий стандарта «реестр + инвариан�
  */
 describe("Решения вне названий тестов — модель, исключения, проверки харнесса — видны в дельте спеки", () => {
   const MODEL = "tests/architecture/model.ts";
-  const model = (modules: object) => `export default ${JSON.stringify({ modules })};\n`;
+  const model = (modules: object) =>
+    `export default ${JSON.stringify({ modules })};\n`;
 
   it("модуль, зависимость и пакет модели архитектуры: добавленные и снятые", () => {
     const base = repo.commit({
-      [MODEL]: model({ domain: { path: "src/domain", purpose: "x" }, infra: { path: "src/infra", purpose: "y", dependsOn: ["domain"], packages: ["pg"] } }),
+      [MODEL]: model({
+        domain: { path: "src/domain", purpose: "x" },
+        infra: {
+          path: "src/infra",
+          purpose: "y",
+          dependsOn: ["domain"],
+          packages: ["pg"],
+        },
+      }),
     });
     repo.commit({
       [MODEL]: model({
@@ -714,105 +1054,186 @@ describe("Решения вне названий тестов — модель, 
       }),
     });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Модель архитектуры — снято (1):**\n\n- зависимость infra → domain\n");
-    expect(out).toContain("**Модель архитектуры — добавлено (3):**\n\n- модуль ui\n- зависимость ui → domain\n- пакет redis модуля infra\n");
+    expect(out).toContain(
+      "**Модель архитектуры — снято (1):**\n\n- зависимость infra → domain\n",
+    );
+    expect(out).toContain(
+      "**Модель архитектуры — добавлено (3):**\n\n- модуль ui\n- зависимость ui → domain\n- пакет redis модуля infra\n",
+    );
   });
 
   it("исключение папки решения и отключение линта в коде: добавленные и снятые", () => {
     const EXC = "tests/standards/audit/exceptions";
     const base = repo.commit({
-      [`${EXC}/a.json`]: JSON.stringify({ item: "a", issue: 1, reason: "r1" }) + "\n",
-      "src/a.ts": "// eslint-disable-next-line no-console -- #5 старое\nconsole.log(1);\n",
+      [`${EXC}/a.json`]:
+        JSON.stringify({ item: "a", issue: 1, reason: "r1" }) + "\n",
+      "src/a.ts":
+        "// eslint-disable-next-line no-console -- #5 старое\nconsole.log(1);\n",
     });
     repo.commit({
       [`${EXC}/a.json`]: null,
-      [`${EXC}/b.json`]: JSON.stringify({ item: "b", issue: 2, reason: "r2" }) + "\n",
+      [`${EXC}/b.json`]:
+        JSON.stringify({ item: "b", issue: 2, reason: "r2" }) + "\n",
       "src/a.ts": "console.log(1);\n",
       "src/b.ts": "// eslint-disable-next-line eqeqeq -- #6 новое\na == b;\n",
     });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Исключения — снято (2):**\n\n- `src/a.ts` · no-console — #5 старое\n- `tests/standards/audit` · a (#1) — r1\n");
-    expect(out).toContain("**Исключения — добавлено (2):**\n\n- `src/b.ts` · eqeqeq — #6 новое\n- `tests/standards/audit` · b (#2) — r2\n");
+    expect(out).toContain(
+      "**Исключения — снято (2):**\n\n- `src/a.ts` · no-console — #5 старое\n- `tests/standards/audit` · a (#1) — r1\n",
+    );
+    expect(out).toContain(
+      "**Исключения — добавлено (2):**\n\n- `src/b.ts` · eqeqeq — #6 новое\n- `tests/standards/audit` · b (#2) — r2\n",
+    );
   });
 
   // копию флоу ставит install, руками её не правят, линтеры проекта её не видят: её отключения — не исключения проекта
   it("отключение линта в копии флоу (`.agents/`, `.claude/`) — не исключение проекта, тот же файл вне копии — исключение", () => {
-    const off = "// eslint-disable-next-line no-console -- #5 отладка\nconsole.log(1);\n";
+    const off =
+      "// eslint-disable-next-line no-console -- #5 отладка\nconsole.log(1);\n";
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ ".agents/skills/x/scripts/a.ts": off, ".claude/hooks/a.ts": off, "skills/x/scripts/a.ts": off });
-    expect(diffFrom(base).stdout).toContain("**Исключения — добавлено (1):**\n\n- `skills/x/scripts/a.ts` · no-console — #5 отладка\n");
+    repo.commit({
+      ".agents/skills/x/scripts/a.ts": off,
+      ".claude/hooks/a.ts": off,
+      "skills/x/scripts/a.ts": off,
+    });
+    expect(diffFrom(base).stdout).toContain(
+      "**Исключения — добавлено (1):**\n\n- `skills/x/scripts/a.ts` · no-console — #5 отладка\n",
+    );
   });
 
   it("исключение файлом в exceptions/: добавленное и снятое", () => {
     const DIR = "tests/standards/audit/exceptions";
-    const one = (item: string, issue: number, reason: string, rule?: string) => JSON.stringify({ item, ...(rule ? { rule } : {}), issue, reason }) + "\n";
-    const base = repo.commit({ [`${DIR}/a.json`]: one("a", 1, "r1"), [`${DIR}/c.json`]: one("c", 3, "r3") });
-    repo.commit({ [`${DIR}/a.json`]: null, [`${DIR}/audit--b.json`]: one("b", 2, "r2", "audit") });
+    const one = (item: string, issue: number, reason: string, rule?: string) =>
+      JSON.stringify({ item, ...(rule ? { rule } : {}), issue, reason }) + "\n";
+    const base = repo.commit({
+      [`${DIR}/a.json`]: one("a", 1, "r1"),
+      [`${DIR}/c.json`]: one("c", 3, "r3"),
+    });
+    repo.commit({
+      [`${DIR}/a.json`]: null,
+      [`${DIR}/audit--b.json`]: one("b", 2, "r2", "audit"),
+    });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Исключения — снято (1):**\n\n- `tests/standards/audit` · a (#1) — r1\n");
-    expect(out).toContain("**Исключения — добавлено (1):**\n\n- `tests/standards/audit` · b (audit, #2) — r2\n");
+    expect(out).toContain(
+      "**Исключения — снято (1):**\n\n- `tests/standards/audit` · a (#1) — r1\n",
+    );
+    expect(out).toContain(
+      "**Исключения — добавлено (1):**\n\n- `tests/standards/audit` · b (audit, #2) — r2\n",
+    );
   });
 
   // тема с разделами (#685): исключение раздела — в его каталоге, место в строке — как у тестов раздела
   it("строка исключения раздела называет тему и раздел, как у тестов раздела", () => {
-    const one = (item: string, issue: number, reason: string) => JSON.stringify({ item, issue, reason }) + "\n";
-    const base = repo.commit({ "tests/standards/routes/exceptions/permissions/a.json": one("a", 1, "r1") });
-    repo.commit({ "tests/standards/routes/exceptions/permissions/a.json": null, "tests/standards/routes/exceptions/naming/b.json": one("b", 2, "r2") });
+    const one = (item: string, issue: number, reason: string) =>
+      JSON.stringify({ item, issue, reason }) + "\n";
+    const base = repo.commit({
+      "tests/standards/routes/exceptions/permissions/a.json": one("a", 1, "r1"),
+    });
+    repo.commit({
+      "tests/standards/routes/exceptions/permissions/a.json": null,
+      "tests/standards/routes/exceptions/naming/b.json": one("b", 2, "r2"),
+    });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Исключения — снято (1):**\n\n- `tests/standards/routes#permissions` · a (#1) — r1\n");
-    expect(out).toContain("**Исключения — добавлено (1):**\n\n- `tests/standards/routes#naming` · b (#2) — r2\n");
+    expect(out).toContain(
+      "**Исключения — снято (1):**\n\n- `tests/standards/routes#permissions` · a (#1) — r1\n",
+    );
+    expect(out).toContain(
+      "**Исключения — добавлено (1):**\n\n- `tests/standards/routes#naming` · b (#2) — r2\n",
+    );
   });
 
   // файл не на месте исключением не читается — харнесс на нём падает, а в теле PR его нет
   it("файл исключения не на месте — каталог в подпапке, не JSON — в разделе «Исключения» не показан", () => {
-    const base = repo.commit({ "tests/standards/audit/exceptions/a.json": JSON.stringify({ item: "a", issue: 1, reason: "r1" }) + "\n" });
+    const base = repo.commit({
+      "tests/standards/audit/exceptions/a.json":
+        JSON.stringify({ item: "a", issue: 1, reason: "r1" }) + "\n",
+    });
     repo.commit({
-      "tests/standards/audit/sub/exceptions/b.json": JSON.stringify({ item: "b", issue: 2, reason: "r2" }) + "\n",
-      "tests/standards/audit/exceptions/c.txt": JSON.stringify({ item: "c", issue: 3, reason: "r3" }) + "\n",
+      "tests/standards/audit/sub/exceptions/b.json":
+        JSON.stringify({ item: "b", issue: 2, reason: "r2" }) + "\n",
+      "tests/standards/audit/exceptions/c.txt":
+        JSON.stringify({ item: "c", issue: 3, reason: "r3" }) + "\n",
     });
     expect(diffFrom(base).stdout).not.toContain("**Исключения");
   });
 
   // исключений названий больше нет (#447): оставшийся каталог удаляют, и это не снятие исключений
   it("удалённый каталог `names.exceptions/` — не исключения: раздела «Исключения» нет", () => {
-    const x = JSON.stringify({ file: BILLING, name: "returns 201", issue: 7, reason: "переписать" }) + "\n";
-    const base = repo.commit({ "tests/capabilities/billing/names.exceptions/returns-201.json": x, "tests/capabilities/billing/names.exceptions.ts": `export default [${x}];\n` });
-    repo.commit({ "tests/capabilities/billing/names.exceptions/returns-201.json": null, "tests/capabilities/billing/names.exceptions.ts": null });
+    const x =
+      JSON.stringify({
+        file: BILLING,
+        name: "returns 201",
+        issue: 7,
+        reason: "переписать",
+      }) + "\n";
+    const base = repo.commit({
+      "tests/capabilities/billing/names.exceptions/returns-201.json": x,
+      "tests/capabilities/billing/names.exceptions.ts": `export default [${x}];\n`,
+    });
+    repo.commit({
+      "tests/capabilities/billing/names.exceptions/returns-201.json": null,
+      "tests/capabilities/billing/names.exceptions.ts": null,
+    });
     expect(diffFrom(base).stdout).not.toContain("**Исключения");
   });
 
   it("исключения одного элемента из разных соглашений папки — разные строки", () => {
     const EXC = "tests/standards/audit/exceptions";
-    const one = (rule: string) => JSON.stringify({ item: "a", issue: 1, reason: "r", rule }) + "\n";
-    const base = repo.commit({ [`${EXC}/audit--a.json`]: one("audit"), [`${EXC}/cancel--a.json`]: one("cancel") });
-    repo.commit({ [`${EXC}/audit--a.json`]: null, [`${EXC}/cancel--a.json`]: null });
-    expect(diffFrom(base).stdout).toContain("**Исключения — снято (2):**\n\n- `tests/standards/audit` · a (audit, #1) — r\n- `tests/standards/audit` · a (cancel, #1) — r\n");
+    const one = (rule: string) =>
+      JSON.stringify({ item: "a", issue: 1, reason: "r", rule }) + "\n";
+    const base = repo.commit({
+      [`${EXC}/audit--a.json`]: one("audit"),
+      [`${EXC}/cancel--a.json`]: one("cancel"),
+    });
+    repo.commit({
+      [`${EXC}/audit--a.json`]: null,
+      [`${EXC}/cancel--a.json`]: null,
+    });
+    expect(diffFrom(base).stdout).toContain(
+      "**Исключения — снято (2):**\n\n- `tests/standards/audit` · a (audit, #1) — r\n- `tests/standards/audit` · a (cancel, #1) — r\n",
+    );
   });
 
   it("снято одно из двух одинаковых отключений линта в файле — в разделе одна строка", () => {
-    const off = "// eslint-disable-next-line no-console -- #5 отладка\nconsole.log(1);\n";
+    const off =
+      "// eslint-disable-next-line no-console -- #5 отладка\nconsole.log(1);\n";
     const base = repo.commit({ "src/a.ts": off + off });
     repo.commit({ "src/a.ts": off + "export {};\n" });
-    expect(diffFrom(base).stdout).toContain("**Исключения — снято (1):**\n\n- `src/a.ts` · no-console — #5 отладка\n");
+    expect(diffFrom(base).stdout).toContain(
+      "**Исключения — снято (1):**\n\n- `src/a.ts` · no-console — #5 отладка\n",
+    );
   });
 
   it("добавленная строка с «eslint-disable» в литерале — раздела «Исключения» нет", () => {
     const base = repo.commit({ "src/a.ts": "export const a = 1;\n" });
-    repo.commit({ "src/a.ts": 'export const a = 1;\nexport const fixture = "// eslint-disable-next-line no-console -- #5 отладка";\n' });
+    repo.commit({
+      "src/a.ts":
+        'export const a = 1;\nexport const fixture = "// eslint-disable-next-line no-console -- #5 отладка";\n',
+    });
     expect(diffFrom(base).stdout).not.toContain("Исключения");
   });
 
   it("реестр invariant и правило examples: добавленные и снятые", () => {
     const STD = "tests/standards/audit/audit.test.ts";
     const src = (registry: string, rule: string) =>
-      ts(`it("x", () => {});\ninvariant(it, { registry: "${registry}", items: [] });\nexamples(it, { rule: "${rule}", bad: [] });`);
+      ts(
+        `it("x", () => {});\ninvariant(it, { registry: "${registry}", items: [] });\nexamples(it, { rule: "${rule}", bad: [] });`,
+      );
     const base = repo.commit({ [STD]: src("мутации", "no-console") });
     // значение с подстановкой — не литерал: реестр вычисляется, статически его не назвать
-    repo.commit({ [STD]: src("мутации и команды", "eqeqeq") + 'examples(it, { rule: `${dynamic}`, bad: [] });\n' });
+    repo.commit({
+      [STD]:
+        src("мутации и команды", "eqeqeq") +
+        "examples(it, { rule: `${dynamic}`, bad: [] });\n",
+    });
     const out = diffFrom(base).stdout;
     expect(out).not.toContain("${dynamic}");
-    expect(out).toContain("**Проверки харнесса — снято (2):**\n\n- `tests/standards/audit` · правило no-console\n- `tests/standards/audit` · реестр «мутации»\n");
-    expect(out).toContain("**Проверки харнесса — добавлено (2):**\n\n- `tests/standards/audit` · правило eqeqeq\n- `tests/standards/audit` · реестр «мутации и команды»\n");
+    expect(out).toContain(
+      "**Проверки харнесса — снято (2):**\n\n- `tests/standards/audit` · правило no-console\n- `tests/standards/audit` · реестр «мутации»\n",
+    );
+    expect(out).toContain(
+      "**Проверки харнесса — добавлено (2):**\n\n- `tests/standards/audit` · правило eqeqeq\n- `tests/standards/audit` · реестр «мутации и команды»\n",
+    );
   });
 
   it("реестр и правило в комментарии или строке spec-diff проверкой не считает", () => {
@@ -822,7 +1243,7 @@ describe("Решения вне названий тестов — модель, 
       [STD]: ts(
         `it("x", () => {});\n// invariant(it, { registry: "мутации" })\n/* examples(it, { rule: "no-console" }) */\n` +
           `const fixture = 'invariant(it, { registry: "мутации" }); examples(it, { rule: "no-console" });';\n` +
-          "const tpl = `examples(it, { rule: \"eqeqeq\" })`;",
+          'const tpl = `examples(it, { rule: "eqeqeq" })`;',
       ),
     });
     expect(diffFrom(base).stdout).not.toContain("Проверки харнесса");
@@ -831,32 +1252,52 @@ describe("Решения вне названий тестов — модель, 
   it("значение с подстановкой `${…}` — не литерал: реестр не назван, как сейчас", () => {
     const STD = "tests/standards/audit/audit.test.ts";
     const base = repo.commit({ [STD]: ts(`it("x", () => {});`) });
-    repo.commit({ [STD]: ts('it("x", () => {});\ninvariant(it, { registry: `мутации ${kind}`, items: [] });\nh.examples(it, { "rule": "no-" + "console", bad: [] });') });
+    repo.commit({
+      [STD]: ts(
+        'it("x", () => {});\ninvariant(it, { registry: `мутации ${kind}`, items: [] });\nh.examples(it, { "rule": "no-" + "console", bad: [] });',
+      ),
+    });
     const out = diffFrom(base).stdout;
     expect(out).not.toContain("мутации");
     // сложение строк известно без прогона, ключ в кавычках и вызов через объект — те же опции
-    expect(out).toContain("**Проверки харнесса — добавлено (1):**\n\n- `tests/standards/audit` · правило no-console\n");
+    expect(out).toContain(
+      "**Проверки харнесса — добавлено (1):**\n\n- `tests/standards/audit` · правило no-console\n",
+    );
   });
 
   it("`rule` инварианта (соглашение папки) правилом линтера не считается", () => {
     const STD = "tests/standards/audit/audit.test.ts";
     const base = repo.commit({ [STD]: ts(`it("x", () => {});`) });
-    repo.commit({ [STD]: ts(`it("x", () => {});\ninvariant(it, { rule: "audit", registry: "формы", items: [] });`) });
+    repo.commit({
+      [STD]: ts(
+        `it("x", () => {});\ninvariant(it, { rule: "audit", registry: "формы", items: [] });`,
+      ),
+    });
     const out = diffFrom(base).stdout;
-    expect(out).toContain("**Проверки харнесса — добавлено (1):**\n\n- `tests/standards/audit` · реестр «формы»\n");
+    expect(out).toContain(
+      "**Проверки харнесса — добавлено (1):**\n\n- `tests/standards/audit` · реестр «формы»\n",
+    );
     expect(out).not.toContain("правило audit");
   });
 
   it("deadCode и architecture — в проверках харнесса дельты спеки", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [DEAD]: ts(`deadCode(it, { root: "." });\ndeadCode(it, { root: ".", production: true });`), [ARCH]: ts(`architecture(it, { root: ".", model });`) });
+    repo.commit({
+      [DEAD]: ts(
+        `deadCode(it, { root: "." });\ndeadCode(it, { root: ".", production: true });`,
+      ),
+      [ARCH]: ts(`architecture(it, { root: ".", model });`),
+    });
     expect(diffFrom(base).stdout).toContain(
       "**Проверки харнесса — добавлено (3):**\n\n- `tests/architecture/modules` · модель архитектуры\n- `tests/standards/dead-code` · код без потребителя\n- `tests/standards/dead-code` · код без потребителя (production)\n",
     );
   });
 
   it("без изменений модели, исключений и проверок — разделов нет", () => {
-    const base = repo.commit({ [MODEL]: model({ domain: { path: "src/domain", purpose: "x" } }), [BILLING]: ts(`it("x", () => {});`) });
+    const base = repo.commit({
+      [MODEL]: model({ domain: { path: "src/domain", purpose: "x" } }),
+      [BILLING]: ts(`it("x", () => {});`),
+    });
     repo.commit({ [BILLING]: ts(`it("x", () => {}); it("y", () => {});`) });
     const out = diffFrom(base).stdout;
     expect(out).not.toContain("Модель архитектуры");
@@ -873,13 +1314,36 @@ describe("Решения вне названий тестов — модель, 
  */
 describe("Названия сравниваются по исходникам двух ревизий: отчёт прогона и ветка spec диффу не нужны", () => {
   const STD = "tests/standards/audit/audit.test.ts";
-  const registry = ts(`import { invariant } from "../../../harness.ts";\ninvariant(it, { registry: "мутации", items, name: (m) => m + " пишет аудит" });`);
+  const registry = ts(
+    `import { invariant } from "../../../harness.ts";\ninvariant(it, { registry: "мутации", items, name: (m) => m + " пишет аудит" });`,
+  );
 
   it("У `spec-diff` нет `--report` и `--spec-branch`: названия сравниваются по исходникам; `tests.json`, если его читал только этот режим, `spec-doc` не пишет", () => {
-    const base = repo.commit({ [STD]: ts(`it("a пишет аудит", () => {});`), [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [STD]: registry, [BILLING]: ts(`it("x", () => {}); it("y", () => {});`) });
-    writeFileSync(path.join(dir, "r.xml"), junitReport(dir, { [STD]: [[[], "a пишет аудит"], [[], "c пишет аудит"]], [BILLING]: [[[], "x"], [[], "y"]] }));
-    for (const flag of [["--report", "r.xml"], ["--spec-branch", "spec"]]) {
+    const base = repo.commit({
+      [STD]: ts(`it("a пишет аудит", () => {});`),
+      [BILLING]: ts(`it("x", () => {});`),
+    });
+    repo.commit({
+      [STD]: registry,
+      [BILLING]: ts(`it("x", () => {}); it("y", () => {});`),
+    });
+    writeFileSync(
+      path.join(dir, "r.xml"),
+      junitReport(dir, {
+        [STD]: [
+          [[], "a пишет аудит"],
+          [[], "c пишет аудит"],
+        ],
+        [BILLING]: [
+          [[], "x"],
+          [[], "y"],
+        ],
+      }),
+    );
+    for (const flag of [
+      ["--report", "r.xml"],
+      ["--spec-branch", "spec"],
+    ]) {
       const r = diffFrom(base, ...flag);
       expect([r.code, r.stdout]).toEqual([2, ""]);
       expect(r.stderr).toStartWith(`spec-diff: Unknown option '${flag[0]}'`);
@@ -887,10 +1351,16 @@ describe("Названия сравниваются по исходникам д
     // по исходникам: тест, который теперь порождает реестр, — удалён, названий из прогона в списках нет
     const r = diffFrom(base);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("**Удалены (1):**\n\n- `tests/standards/audit` · a пишет аудит\n");
-    expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/capabilities/billing` · y\n");
+    expect(r.stdout).toContain(
+      "**Удалены (1):**\n\n- `tests/standards/audit` · a пишет аудит\n",
+    );
+    expect(r.stdout).toContain(
+      "**Добавлены (1):**\n\n- `tests/capabilities/billing` · y\n",
+    );
     expect(r.stdout).not.toContain("c пишет аудит");
-    expect(r.stdout).toContain("**Проверки харнесса — добавлено (1):**\n\n- `tests/standards/audit` · реестр «мутации»\n");
+    expect(r.stdout).toContain(
+      "**Проверки харнесса — добавлено (1):**\n\n- `tests/standards/audit` · реестр «мутации»\n",
+    );
     // spec-doc собирает страницы из того же отчёта, списка тестов для диффа рядом с ними нет
     expect(runScript("spec-doc", ["r.xml", "--root", dir], dir).code).toBe(0);
     expect(existsSync(path.join(dir, "docs/spec/README.md"))).toBe(true);
@@ -907,15 +1377,29 @@ describe("Большой PR — сводка по папкам, полный с�
   const MATH = "tests/capabilities/math/math.test.ts";
 
   it("дифф выше порога — сводка по папкам, а не список названий", () => {
-    const base = repo.commit({ [MATH]: ts(`describe("Сумма", () => { it("складывает", () => {}); });`) });
+    const base = repo.commit({
+      [MATH]: ts(`describe("Сумма", () => { it("складывает", () => {}); });`),
+    });
     repo.commit({
-      [MATH]: ts(`describe("Сумма", () => { it("складывает числа", () => {}); });`),
-      [BILLING]: ts(`it("выставляется", () => {}); it("отправляется", () => {}); it("оплачивается", () => {});`),
+      [MATH]: ts(
+        `describe("Сумма", () => { it("складывает числа", () => {}); });`,
+      ),
+      [BILLING]: ts(
+        `it("выставляется", () => {}); it("отправляется", () => {}); it("оплачивается", () => {});`,
+      ),
     });
     const out = diffFrom(base, "--limit", "3").stdout;
-    expect(out).toContain("**Сводка по папкам** — 4 теста, больше порога 3: полный список — `spec-diff --full` (в CI — summary джоба).");
     expect(out).toContain(
-      ["| Папка | Удалены | Изменены | Добавлены |", "|---|--:|--:|--:|", "| `tests/capabilities/billing` | 0 | 0 | 3 |", "| `tests/capabilities/math` | 0 | 1 | 0 |", "| **Всего** | 0 | 1 | 3 |"].join("\n"),
+      "**Сводка по папкам** — 4 теста, больше порога 3: полный список — `spec-diff --full` (в CI — summary джоба).",
+    );
+    expect(out).toContain(
+      [
+        "| Папка | Удалены | Изменены | Добавлены |",
+        "|---|--:|--:|--:|",
+        "| `tests/capabilities/billing` | 0 | 0 | 3 |",
+        "| `tests/capabilities/math` | 0 | 1 | 0 |",
+        "| **Всего** | 0 | 1 | 3 |",
+      ].join("\n"),
     );
     expect(out).not.toContain("выставляется");
     expect(out).not.toContain("складывает");
@@ -923,15 +1407,25 @@ describe("Большой PR — сводка по папкам, полный с�
 
   it("удалённые при сводке — списком: снятое требование видно поимённо", () => {
     const base = repo.commit({ [BILLING]: ts(`it("снято", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("выставляется", () => {}); it("отправляется", () => {}); it("оплачивается", () => {});`) });
+    repo.commit({
+      [BILLING]: ts(
+        `it("выставляется", () => {}); it("отправляется", () => {}); it("оплачивается", () => {});`,
+      ),
+    });
     const out = diffFrom(base, "--limit", "3").stdout;
-    expect(out).toContain("**Удалены (1):**\n\n- `tests/capabilities/billing` · снято\n");
+    expect(out).toContain(
+      "**Удалены (1):**\n\n- `tests/capabilities/billing` · снято\n",
+    );
     expect(out).toContain("| `tests/capabilities/billing` | 1 | 0 | 3 |");
     expect(out).not.toContain("выставляется");
   });
 
   it("удалённых больше порога — сводкой и они", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("первое", () => {}); it("второе", () => {}); it("третье", () => {});`) });
+    const base = repo.commit({
+      [BILLING]: ts(
+        `it("первое", () => {}); it("второе", () => {}); it("третье", () => {});`,
+      ),
+    });
     repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
     const out = diffFrom(base, "--limit", "2").stdout;
     expect(out).toContain("| `tests/capabilities/billing` | 3 | 0 | 1 |");
@@ -940,19 +1434,35 @@ describe("Большой PR — сводка по папкам, полный с�
 
   it("--full — полный список при любом размере", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); it("выставляется", () => {}); it("отправляется", () => {});`) });
+    repo.commit({
+      [BILLING]: ts(
+        `it("x", () => {}); it("выставляется", () => {}); it("отправляется", () => {});`,
+      ),
+    });
     const out = diffFrom(base, "--limit", "1", "--full").stdout;
     expect(out).not.toContain("Сводка по папкам");
-    expect(out).toContain("**Добавлены (2):**\n\n- `tests/capabilities/billing` · выставляется\n- `tests/capabilities/billing` · отправляется");
+    expect(out).toContain(
+      "**Добавлены (2):**\n\n- `tests/capabilities/billing` · выставляется\n- `tests/capabilities/billing` · отправляется",
+    );
   });
 
   it("решения выше порога — число на папку, а не список", () => {
     const EXC = "tests/standards/audit/exceptions";
-    const files = (content: (item: string) => string | null) => Object.fromEntries(["a", "b", "c"].map((item) => [`${EXC}/${item}.json`, content(item)]));
-    const base = repo.commit(files((item) => JSON.stringify({ item, issue: 7, reason: "переписать" }) + "\n"));
+    const files = (content: (item: string) => string | null) =>
+      Object.fromEntries(
+        ["a", "b", "c"].map((item) => [`${EXC}/${item}.json`, content(item)]),
+      );
+    const base = repo.commit(
+      files(
+        (item) =>
+          JSON.stringify({ item, issue: 7, reason: "переписать" }) + "\n",
+      ),
+    );
     repo.commit(files(() => null));
     const out = diffFrom(base, "--limit", "2").stdout;
-    expect(out).toContain("**Исключения — снято (3), сводкой:**\n\n- `tests/standards/audit` — 3\n");
+    expect(out).toContain(
+      "**Исключения — снято (3), сводкой:**\n\n- `tests/standards/audit` — 3\n",
+    );
     expect(out).not.toContain("· a (#7)");
   });
 
@@ -969,10 +1479,13 @@ describe("Большой PR — сводка по папкам, полный с�
  * таких среди названий, которые PR вводит, чтобы ревьюер видел их без лога CI. Старое название файла — не этого PR.
  */
 describe("Названия, которые не утверждения, — число в теле PR", () => {
-  const NOTE = "⚠️ **Названия — не утверждения: 2** — новые в этом PR; `spec-doc` называет их предупреждениями.\n";
+  const NOTE =
+    "⚠️ **Названия — не утверждения: 2** — новые в этом PR; `spec-doc` называет их предупреждениями.\n";
 
   it("тело PR называет число названий, которые не утверждения", () => {
-    const base = repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("old_name", () => {}); });`) });
+    const base = repo.commit({
+      [BILLING]: ts(`describe("Счета", () => { it("old_name", () => {}); });`),
+    });
     repo.commit({
       [BILLING]: ts(
         `describe("Счета", () => { it("old_name", () => {}); it("returns 201", () => {}); it("выставляется за месяц", () => {}); }); describe("createInvoice", () => { it("создаёт счёт", () => {}); });`,
@@ -982,46 +1495,91 @@ describe("Названия, которые не утверждения, — чи
   });
 
   it("новые названия — утверждения: строки о названиях нет, старое не-утверждение не считается", () => {
-    const base = repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("old_name", () => {}); });`) });
-    repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("old_name", () => {}); it("выставляется за месяц", () => {}); });`) });
+    const base = repo.commit({
+      [BILLING]: ts(`describe("Счета", () => { it("old_name", () => {}); });`),
+    });
+    repo.commit({
+      [BILLING]: ts(
+        `describe("Счета", () => { it("old_name", () => {}); it("выставляется за месяц", () => {}); });`,
+      ),
+    });
     const out = diffFrom(base).stdout;
     expect(out).toContain("**Добавлены (1):**");
     expect(out).not.toContain("не утверждения");
   });
 
   it("сводка большого PR тоже называет число", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("выставляется", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("выставляется", () => {}); it("returns 201", () => {}); it("returns 404", () => {});`) });
+    const base = repo.commit({
+      [BILLING]: ts(`it("выставляется", () => {});`),
+    });
+    repo.commit({
+      [BILLING]: ts(
+        `it("выставляется", () => {}); it("returns 201", () => {}); it("returns 404", () => {});`,
+      ),
+    });
     const out = diffFrom(base, "--limit", "1").stdout;
     expect(out).toContain("Сводка по папкам");
     expect(out).toContain(NOTE);
   });
 
   it("--json — число в поле `not_statements`", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("выставляется", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("выставляется", () => {}); it("returns 201", () => {});`) });
+    const base = repo.commit({
+      [BILLING]: ts(`it("выставляется", () => {});`),
+    });
+    repo.commit({
+      [BILLING]: ts(
+        `it("выставляется", () => {}); it("returns 201", () => {});`,
+      ),
+    });
     expect(JSON.parse(diffFrom(base, "--json").stdout).not_statements).toBe(1);
   });
 });
 
 describe("--json — то же для машины", () => {
   it("перенесённые — с исходным и новым путём", () => {
-    const base = repo.commit({ "src/sum.test.ts": ts(`describe("Сумма", () => { it("складывает", () => {}); });`) });
-    repo.commit({ "src/sum.test.ts": null, "tests/capabilities/math/math.test.ts": ts(`describe("Сумма", () => { it("складывает", () => {}); });`) });
+    const base = repo.commit({
+      "src/sum.test.ts": ts(
+        `describe("Сумма", () => { it("складывает", () => {}); });`,
+      ),
+    });
+    repo.commit({
+      "src/sum.test.ts": null,
+      "tests/capabilities/math/math.test.ts": ts(
+        `describe("Сумма", () => { it("складывает", () => {}); });`,
+      ),
+    });
     const j = JSON.parse(diffFrom(base, "--json").stdout);
     expect(j.moved).toEqual([
-      { from: "src/sum.test.ts", file: "tests/capabilities/math/math.test.ts", folder: "tests/capabilities/math", describes: ["Сумма"], name: "складывает" },
+      {
+        from: "src/sum.test.ts",
+        file: "tests/capabilities/math/math.test.ts",
+        folder: "tests/capabilities/math",
+        describes: ["Сумма"],
+        name: "складывает",
+      },
     ]);
     expect(j.added).toEqual([]);
     expect(j.out_of_tree_files).toEqual([]);
   });
 
   it("машинный формат с тремя списками и файлами вне дерева", () => {
-    const base = repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("старое", () => {}); });`) });
-    repo.commit({ [BILLING]: ts(`describe("Счета", () => { it("новое", () => {}); });`), "src/a.test.ts": ts(`it("вне", () => {});`) });
+    const base = repo.commit({
+      [BILLING]: ts(`describe("Счета", () => { it("старое", () => {}); });`),
+    });
+    repo.commit({
+      [BILLING]: ts(`describe("Счета", () => { it("новое", () => {}); });`),
+      "src/a.test.ts": ts(`it("вне", () => {});`),
+    });
     const r = diffFrom(base, "--json");
     const j = JSON.parse(r.stdout);
-    expect(j.removed).toEqual([{ file: BILLING, folder: "tests/capabilities/billing", describes: ["Счета"], name: "старое" }]);
+    expect(j.removed).toEqual([
+      {
+        file: BILLING,
+        folder: "tests/capabilities/billing",
+        describes: ["Счета"],
+        name: "старое",
+      },
+    ]);
     expect(j.added[0].name).toBe("новое");
     expect(j.changed).toEqual([]);
     expect(j.out_of_tree_files).toEqual(["src/a.test.ts"]);
@@ -1036,11 +1594,16 @@ describe("Раздел PR — на языке проекта", () => {
   it("spec-diff в проекте на en сверяет сценарии из ## Scenarios", () => {
     setLanguage(dir, "en");
     const base = repo.commit({
-      [BILLING]: ts(`describe("Invoices", () => { it("an invoice is issued", () => {}); }); describe("Refunds", () => { it("a refund is sent by mail", () => {}); });`),
+      [BILLING]: ts(
+        `describe("Invoices", () => { it("an invoice is issued", () => {}); }); describe("Refunds", () => { it("a refund is sent by mail", () => {}); });`,
+      ),
     });
     repo.commit({
-      [BILLING]: ts(`describe("Invoices", () => { it("an invoice is issued for a month", () => {}); it("a draft is deleted", () => {}); it("in a foreign currency", () => {}); });`),
-      "issue.md": "## Context\n\nInvoices.\n\n## Scenarios\n\n- a draft is deleted\n- [ ] paid by card\n\n## Questions\n\n- not a scenario\n",
+      [BILLING]: ts(
+        `describe("Invoices", () => { it("an invoice is issued for a month", () => {}); it("a draft is deleted", () => {}); it("in a foreign currency", () => {}); });`,
+      ),
+      "issue.md":
+        "## Context\n\nInvoices.\n\n## Scenarios\n\n- a draft is deleted\n- [ ] paid by card\n\n## Questions\n\n- not a scenario\n",
     });
     const r = diffFrom(base, "--scenarios", "issue.md");
     expect(r.code).toBe(0);
@@ -1078,32 +1641,66 @@ describe("Раздел PR — на языке проекта", () => {
   it("в проекте на en перенос в дерево, сводка по папкам и решения вне названий — по-английски", () => {
     setLanguage(dir, "en");
     const SUM = ts(`describe("Sum", () => { it("adds numbers", () => {}); });`);
-    const base = repo.commit({ "src/sum.test.ts": SUM, "src/other.test.ts": ts(`it("works", () => {});`) });
+    const base = repo.commit({
+      "src/sum.test.ts": SUM,
+      "src/other.test.ts": ts(`it("works", () => {});`),
+    });
     repo.commit({
       "src/sum.test.ts": null,
-      "src/other.test.ts": ts(`it("works", () => {}); it("works twice", () => {});`),
+      "src/other.test.ts": ts(
+        `it("works", () => {}); it("works twice", () => {});`,
+      ),
       "tests/capabilities/math/math.test.ts": SUM,
-      [BILLING]: ts(`it("an invoice is issued", () => {}); it("a draft is deleted", () => {});`),
+      [BILLING]: ts(
+        `it("an invoice is issued", () => {}); it("a draft is deleted", () => {});`,
+      ),
       "tests/architecture/model.ts": `export default { modules: { domain: { path: "src/domain", purpose: "rules", dependsOn: ["db"], packages: ["zod"] } } };\n`,
-      "tests/standards/audit/exceptions/importLegacy.json": JSON.stringify({ item: "importLegacy", issue: 12, reason: "audit in #12" }),
+      "tests/standards/audit/exceptions/importLegacy.json": JSON.stringify({
+        item: "importLegacy",
+        issue: 12,
+        reason: "audit in #12",
+      }),
       "issue.md": "## Context\n\nno scenarios\n",
     });
-    const out = diffFrom(base, "--limit", "1", "--scenarios", "issue.md").stdout;
+    const out = diffFrom(
+      base,
+      "--limit",
+      "1",
+      "--scenarios",
+      "issue.md",
+    ).stdout;
     expect(out).toContain(
       "**Summary by folder** — 2 tests, over the threshold of 1: the full list — `spec-diff --full` (in CI — the job summary).\n\n" +
         "| Folder | Removed | Changed | Added |\n|---|--:|--:|--:|\n| `tests/capabilities/billing` | 0 | 0 | 2 |\n| **Total** | 0 | 0 | 2 |\n",
     );
-    expect(out).toContain("**Moved into the tree (1):** the same names as outside `tests/` on the base; from 1 file.\n\n- `tests/capabilities/math` — 1 test from 1 file\n");
-    expect(out).toContain("**Outside the `tests/` tree** changed test files: `src/other.test.ts`.");
-    expect(out).toContain("**Architecture model — added (3), as a summary:**\n\n- dependency — 1\n- module — 1\n- package — 1\n");
-    expect(out).toContain("**Exceptions — added (1):**\n\n- `tests/standards/audit` · importLegacy (#12) — audit in #12\n");
-    expect(out).toContain("### Task scenarios\n\nThe issue has no `## Scenarios` section — nothing to check against.");
+    expect(out).toContain(
+      "**Moved into the tree (1):** the same names as outside `tests/` on the base; from 1 file.\n\n- `tests/capabilities/math` — 1 test from 1 file\n",
+    );
+    expect(out).toContain(
+      "**Outside the `tests/` tree** changed test files: `src/other.test.ts`.",
+    );
+    expect(out).toContain(
+      "**Architecture model — added (3), as a summary:**\n\n- dependency — 1\n- module — 1\n- package — 1\n",
+    );
+    expect(out).toContain(
+      "**Exceptions — added (1):**\n\n- `tests/standards/audit` · importLegacy (#12) — audit in #12\n",
+    );
+    expect(out).toContain(
+      "### Task scenarios\n\nThe issue has no `## Scenarios` section — nothing to check against.",
+    );
   });
 
   it("в проекте на ru раздел сценариев задачи на английском тоже сверяется", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [BILLING]: ts(`it("x", () => {}); it("выставляется за месяц", () => {});`), "issue.md": "## Scenarios\n\n- выставляется за месяц\n" });
+    repo.commit({
+      [BILLING]: ts(
+        `it("x", () => {}); it("выставляется за месяц", () => {});`,
+      ),
+      "issue.md": "## Scenarios\n\n- выставляется за месяц\n",
+    });
     const out = diffFrom(base, "--scenarios", "issue.md").stdout;
-    expect(out).toContain("### Сценарии задачи (1)\n\n**Стали тестами (1):** в списках выше.");
+    expect(out).toContain(
+      "### Сценарии задачи (1)\n\n**Стали тестами (1):** в списках выше.",
+    );
   });
 });

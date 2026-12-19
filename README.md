@@ -2,7 +2,7 @@
 
 # Elves
 
-*Elves at work*
+_Elves at work_
 
 **A development flow for AI agents: deterministic checks instead of prose specs.**
 
@@ -45,12 +45,12 @@ Every decision has a **deterministic check** — run by the machine, not judged 
 
 A check is written before the code and fails — the decision isn't implemented yet: that's its acceptance test. The code makes it pass, and from then on it is the regression test. A decision changes the same way: the check first, then the code. A check that can't fail holds nothing: a regression test is proven by reverting the fix and seeing red.
 
-| Decision | Kind | Check | Lives in |
-|---|---|---|---|
-| An order survives a restart | functional | an integration test | `tests/capabilities/orders/persistence` |
-| Search answers in under 300 ms | non-functional, a quality of one capability | a load test with the budget | `tests/capabilities/search/latency` |
-| Every input form has a reset button | non-functional, a standard | "registry + invariant": a test per form from the code | `tests/standards/forms/reset-button` |
-| Data is stored in Postgres | non-functional, architecture | the model: a module importing another driver — red | `tests/architecture/model.ts` |
+| Decision                            | Kind                                        | Check                                                 | Lives in                                |
+| ----------------------------------- | ------------------------------------------- | ----------------------------------------------------- | --------------------------------------- |
+| An order survives a restart         | functional                                  | an integration test                                   | `tests/capabilities/orders/persistence` |
+| Search answers in under 300 ms      | non-functional, a quality of one capability | a load test with the budget                           | `tests/capabilities/search/latency`     |
+| Every input form has a reset button | non-functional, a standard                  | "registry + invariant": a test per form from the code | `tests/standards/forms/reset-button`    |
+| Data is stored in Postgres          | non-functional, architecture                | the model: a module importing another driver — red    | `tests/architecture/model.ts`           |
 
 A decision lives in the folder of its subject (`orders`, `forms`): one statement — one section (`reset-button`), its reason in `<section>.md`, its checks in `<section>.test.ts`. How to choose the folder and wire a check — the [`spec`](skills/spec/SKILL.md) skill.
 
@@ -58,27 +58,27 @@ A decision lives in the folder of its subject (`orders`, `forms`): one statement
 
 An agent writes code fast; everything around the code is what becomes slow and expensive. Each row is a section of the canon, [`AGENTS.md`](AGENTS.md).
 
-| Without the flow | With Elves | Canon |
-|---|---|---|
-| Knowledge lives in the chat and the agent's memory; the next session starts from scratch | Agreed — in the issue: the goal, `## Questions` with answers, `## Scenarios` — future test names; every fact has one home; before a pause — a State comment | [Task tracking](AGENTS.md#task-tracking) · [Judgment](AGENTS.md#judgment) |
-| Rules-as-text go stale silently; a green test may catch nothing | Every decision is held by a deterministic check, and every rule of the canon by a hook, a script or a setting, or it is judgment; a test failed — its root cause is fixed, not a retry added | [Specification — decisions](AGENTS.md#specification--decisions) · [Judgment](AGENTS.md#judgment) |
-| Work isn't linked to a task | Session = task = branch = PR (`#42 …`, `feat/42-slug`, `Closes #42`); a second task — to Backlog and, on a "yes", to a background executor | [Task tracking](AGENTS.md#task-tracking) |
-| The flow's cost is a guess | A measured actual of every task: active hours, tokens and the flow's overhead from the agent's transcripts | [Task tracking](AGENTS.md#task-tracking) |
-| The agent merges on its own — or asks about everything | Reversible — on its own, irreversible — on an explicit "yes"; `auto` runs a task by itself, up to merging its own PR on green checks | [What I do without asking](AGENTS.md#what-i-do-without-asking-and-what-needs-a-yes) |
-| PRs wait in a merge queue | Each PR merges on its own green checks; `main` moved after its CI — fast checks on the merge first; after a deploy — its statuses | [Git, PRs and merging](AGENTS.md#git-prs-and-merging) |
-| Each project has its own process, and the agent improvises its routine | One canon for all projects, a script for everything deterministic; a project pins the version, a session first checks the flow is up to date | [This file and skills](AGENTS.md#this-file-and-skills) · [First step of a session](AGENTS.md#first-step-of-a-session) |
+| Without the flow                                                                         | With Elves                                                                                                                                                                                   | Canon                                                                                                                 |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Knowledge lives in the chat and the agent's memory; the next session starts from scratch | Agreed — in the issue: the goal, `## Questions` with answers, `## Scenarios` — future test names; every fact has one home; before a pause — a State comment                                  | [Task tracking](AGENTS.md#task-tracking) · [Judgment](AGENTS.md#judgment)                                             |
+| Rules-as-text go stale silently; a green test may catch nothing                          | Every decision is held by a deterministic check, and every rule of the canon by a hook, a script or a setting, or it is judgment; a test failed — its root cause is fixed, not a retry added | [Specification — decisions](AGENTS.md#specification--decisions) · [Judgment](AGENTS.md#judgment)                      |
+| Work isn't linked to a task                                                              | Session = task = branch = PR (`#42 …`, `feat/42-slug`, `Closes #42`); a second task — to Backlog and, on a "yes", to a background executor                                                   | [Task tracking](AGENTS.md#task-tracking)                                                                              |
+| The flow's cost is a guess                                                               | A measured actual of every task: active hours, tokens and the flow's overhead from the agent's transcripts                                                                                   | [Task tracking](AGENTS.md#task-tracking)                                                                              |
+| The agent merges on its own — or asks about everything                                   | Reversible — on its own, irreversible — on an explicit "yes"; `auto` runs a task by itself, up to merging its own PR on green checks                                                         | [What I do without asking](AGENTS.md#what-i-do-without-asking-and-what-needs-a-yes)                                   |
+| PRs wait in a merge queue                                                                | Each PR merges on its own green checks; `main` moved after its CI — fast checks on the merge first; after a deploy — its statuses                                                            | [Git, PRs and merging](AGENTS.md#git-prs-and-merging)                                                                 |
+| Each project has its own process, and the agent improvises its routine                   | One canon for all projects, a script for everything deterministic; a project pins the version, a session first checks the flow is up to date                                                 | [This file and skills](AGENTS.md#this-file-and-skills) · [First step of a session](AGENTS.md#first-step-of-a-session) |
 
 ## Elves and OpenSpec
 
 [OpenSpec](https://github.com/Fission-AI/OpenSpec) is a popular spec-driven framework: requirements in Markdown (`SHALL`, `WHEN` / `THEN` scenarios), every change is a folder in `openspec/changes/` with `proposal.md`, `tasks.md`, `design.md` and spec deltas merged into `openspec/specs/` after rollout. Elves used to run on top of OpenSpec; now it replaces it entirely.
 
-| | OpenSpec | Elves |
-|---|---|---|
-| **Where a requirement lives** | `openspec/specs/<capability>/spec.md` — prose | `tests/capabilities/<capability>/` — `describe` is the requirement, `it` a scenario; it runs |
-| **What keeps the spec true** | the agent's discipline; `validate` checks structure, not truth | CI: behavior changed without a test — red |
-| **Agreement before code** | `proposal.md`, `tasks.md` | the issue: `## Questions` and `## Scenarios` — future test names |
-| **A change in the PR** | ADDED / MODIFIED / REMOVED deltas — separate files written by the agent | `spec-diff` from git: added, changed and removed requirements |
-| **Documentation** | the specs themselves — read them whole | the `tests/` tree: a decision's prose next to its tests; pages from test names — built by `spec-doc` |
+|                               | OpenSpec                                                                | Elves                                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Where a requirement lives** | `openspec/specs/<capability>/spec.md` — prose                           | `tests/capabilities/<capability>/` — `describe` is the requirement, `it` a scenario; it runs         |
+| **What keeps the spec true**  | the agent's discipline; `validate` checks structure, not truth          | CI: behavior changed without a test — red                                                            |
+| **Agreement before code**     | `proposal.md`, `tasks.md`                                               | the issue: `## Questions` and `## Scenarios` — future test names                                     |
+| **A change in the PR**        | ADDED / MODIFIED / REMOVED deltas — separate files written by the agent | `spec-diff` from git: added, changed and removed requirements                                        |
+| **Documentation**             | the specs themselves — read them whole                                  | the `tests/` tree: a decision's prose next to its tests; pages from test names — built by `spec-doc` |
 
 **What a live project showed.** A product project on OpenSpec — 68 specs, ≈1000 requirements, 3 MB of Markdown — with `openspec validate --strict` green: 6 of 11 requirements checked were stale, and in a measured task ≈26% of what the agent read was OpenSpec artifacts. Its 1052 requirements moved into tests in 13 PRs: only 56% had a test; check by breaking found at least 165 tests that counted as coverage but didn't catch the breakage, and 70 bugs turned up along the way. The spec format isn't the main token cost, though: subagents and what they are told to read cost more.
 

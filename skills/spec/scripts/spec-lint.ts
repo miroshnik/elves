@@ -28,7 +28,14 @@ Examples:
 export async function main(argv: string[]): Promise<number> {
   let v;
   try {
-    v = parseArgs({ args: argv, options: { write: { type: "boolean" }, root: { type: "string" }, help: { type: "boolean", short: "h" } } }).values;
+    v = parseArgs({
+      args: argv,
+      options: {
+        write: { type: "boolean" },
+        root: { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
+    }).values;
   } catch (e) {
     console.error(`spec-lint: ${(e as Error).message}\n${USAGE}`);
     return 2;
@@ -39,10 +46,12 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = path.resolve(v.root ?? ".");
   try {
-    if (v.write) writeFileSync(path.join(root, "bunfig.toml"), await lintSection(root));
+    if (v.write)
+      writeFileSync(path.join(root, "bunfig.toml"), await lintSection(root));
     const problems = await lintProblems(root);
     for (const p of problems) console.error(`spec-lint: ✗ ${p}`);
-    if (!problems.length) console.error("spec-lint: [lint] of bunfig.toml matches the fragments");
+    if (!problems.length)
+      console.error("spec-lint: [lint] of bunfig.toml matches the fragments");
     return problems.length ? 1 : 0;
   } catch (e) {
     console.error(`spec-lint: ${(e as Error).message}`);

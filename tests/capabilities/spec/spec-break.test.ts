@@ -1,10 +1,23 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { gitRepo, runScript, SCRIPTS, tmpDir, writeTree } from "../../lib/spec.ts";
+import {
+  gitRepo,
+  runScript,
+  SCRIPTS,
+  tmpDir,
+  writeTree,
+} from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -29,13 +42,33 @@ const breakRun = (...args: string[]) => runScript("spec-break", args, dir);
 /** Прогон, оборванный сигналом: команда теста пишет свой pid и ждёт, пока её не убьют. */
 async function interrupted(signal: NodeJS.Signals): Promise<number | null> {
   const cmd = `echo $$ > child.pid; exec sleep 30`;
-  const p = spawn("bun", [path.join(SCRIPTS, "spec-break.ts"), "--no-baseline", "--file", SUM, "--find", "a + b", "--replace", "a - b", "--", "sh", "-c", cmd], {
-    cwd: dir,
-    stdio: "ignore",
-  });
-  const exited = new Promise<number | null>((resolve) => p.on("exit", (code) => resolve(code)));
+  const p = spawn(
+    "bun",
+    [
+      path.join(SCRIPTS, "spec-break.ts"),
+      "--no-baseline",
+      "--file",
+      SUM,
+      "--find",
+      "a + b",
+      "--replace",
+      "a - b",
+      "--",
+      "sh",
+      "-c",
+      cmd,
+    ],
+    {
+      cwd: dir,
+      stdio: "ignore",
+    },
+  );
+  const exited = new Promise<number | null>((resolve) =>
+    p.on("exit", (code) => resolve(code)),
+  );
   // ждём реального события — поломка применена и команда запущена, — а не паузы
-  for (let i = 0; i < 400 && !existsSync(path.join(dir, "child.pid")); i++) await Bun.sleep(25);
+  for (let i = 0; i < 400 && !existsSync(path.join(dir, "child.pid")); i++)
+    await Bun.sleep(25);
   expect(read(SUM)).toContain("a - b");
   p.kill(signal);
   const code = await exited;
@@ -87,7 +120,18 @@ describe("Поломка всегда откатывается: файл воз�
  */
 describe("Отчёт — умеет ли проверка упасть от каждой поломки", () => {
   it("тест, который от неё не падает, — ❌ с названием поломки", () => {
-    const r = breakRun("--file", OTHER, "--find", "= 1", "--replace", "= 2", "--name", "b стал двойкой", "--", ...CHECK);
+    const r = breakRun(
+      "--file",
+      OTHER,
+      "--find",
+      "= 1",
+      "--replace",
+      "= 2",
+      "--name",
+      "b стал двойкой",
+      "--",
+      ...CHECK,
+    );
     expect(r.code).toBe(1);
     expect(r.stdout).toContain(`❌ didn't fail: b стал двойкой (${OTHER})`);
     expect(read(OTHER)).toBe("export const b = 1;\n");
@@ -95,8 +139,18 @@ describe("Отчёт — умеет ли проверка упасть от ка
 
   it("пачка — отчёт по каждой, файлы в исходном виде", () => {
     const plan = [
-      { name: "вычитание вместо сложения", file: SUM, find: "a + b", replace: "a - b" },
-      { name: "сложение с единицей", file: SUM, find: "a + b", replace: "a + b + 1" },
+      {
+        name: "вычитание вместо сложения",
+        file: SUM,
+        find: "a + b",
+        replace: "a - b",
+      },
+      {
+        name: "сложение с единицей",
+        file: SUM,
+        find: "a + b",
+        replace: "a + b + 1",
+      },
       { name: "b стал двойкой", file: OTHER, find: "= 1", replace: "= 2" },
     ];
     writeFileSync(path.join(dir, "plan.json"), JSON.stringify(plan));
@@ -109,11 +163,25 @@ describe("Отчёт — умеет ли проверка упасть от ка
     expect(r.stdout).toContain(`❌ didn't fail: b стал двойкой (${OTHER})`);
     expect(r.stdout).toContain("total: 2 of 3 breakages made the check fail");
     expect(read("runs.log")).toBe("0\n1\n1\n1\n");
-    expect([read(SUM), read(OTHER)]).toEqual([ORIGINAL, "export const b = 1;\n"]);
+    expect([read(SUM), read(OTHER)]).toEqual([
+      ORIGINAL,
+      "export const b = 1;\n",
+    ]);
   });
 
   it("прогон красный и без поломки — ошибка, поломки не применяются", () => {
-    const r = breakRun("--file", SUM, "--find", "a + b", "--replace", "a - b", "--", "sh", "-c", `echo run >> runs.log; exit 1`);
+    const r = breakRun(
+      "--file",
+      SUM,
+      "--find",
+      "a + b",
+      "--replace",
+      "a - b",
+      "--",
+      "sh",
+      "-c",
+      `echo run >> runs.log; exit 1`,
+    );
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("red even without a breakage");
     expect(read("runs.log")).toBe("run\n");
@@ -122,10 +190,32 @@ describe("Отчёт — умеет ли проверка упасть от ка
 
   it("фрагмент не найден или встречается не один раз — ошибка до прогона", () => {
     writeTree(dir, { [OTHER]: "export const b = 1;\nexport const c = 1;\n" });
-    const missing = breakRun("--file", SUM, "--find", "a * b", "--replace", "a / b", "--", "sh", "-c", "echo run >> runs.log");
+    const missing = breakRun(
+      "--file",
+      SUM,
+      "--find",
+      "a * b",
+      "--replace",
+      "a / b",
+      "--",
+      "sh",
+      "-c",
+      "echo run >> runs.log",
+    );
     expect(missing.code).toBe(2);
     expect(missing.stderr).toContain(`«a * b» not found in ${SUM}`);
-    const twice = breakRun("--file", OTHER, "--find", "= 1", "--replace", "= 2", "--", "sh", "-c", "echo run >> runs.log");
+    const twice = breakRun(
+      "--file",
+      OTHER,
+      "--find",
+      "= 1",
+      "--replace",
+      "= 2",
+      "--",
+      "sh",
+      "-c",
+      "echo run >> runs.log",
+    );
     expect(twice.code).toBe(2);
     expect(twice.stderr).toContain(`«= 1» occurs 2 times in ${OTHER}`);
     expect(existsSync(path.join(dir, "runs.log"))).toBe(false);

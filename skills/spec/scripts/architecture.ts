@@ -19,7 +19,12 @@ import path from "node:path";
 
 import locale from "../../github/scripts/locale.ts";
 import type { Names } from "../../github/scripts/locale.ts";
-import { codeOnly, envNamesInCode, invariant, workspaceDirs } from "./harness.ts";
+import {
+  codeOnly,
+  envNamesInCode,
+  invariant,
+  workspaceDirs,
+} from "./harness.ts";
 import type { EnvReader, Exception, Invariant, It } from "./harness.ts";
 import type { LintFragment } from "./lint-config.ts";
 
@@ -95,7 +100,12 @@ export interface Model {
  */
 export function deployUnits(root: string): string[] {
   const out = new Set<string>();
-  for (const f of ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"]) {
+  for (const f of [
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "compose.yml",
+    "compose.yaml",
+  ]) {
     let text: string;
     try {
       text = readFileSync(path.join(root, f), "utf8");
@@ -113,14 +123,19 @@ export function deployUnits(root: string): string[] {
     }
   }
   try {
-    for (const e of readdirSync(path.join(root, "supabase", "functions"), { withFileTypes: true })) {
-      if (e.isDirectory() && !e.name.startsWith("_")) out.add(`supabase-function:${e.name}`);
+    for (const e of readdirSync(path.join(root, "supabase", "functions"), {
+      withFileTypes: true,
+    })) {
+      if (e.isDirectory() && !e.name.startsWith("_"))
+        out.add(`supabase-function:${e.name}`);
     }
   } catch {
     /* no Supabase functions */
   }
   try {
-    const v = JSON.parse(readFileSync(path.join(root, "vercel.json"), "utf8")) as { crons?: { path: string }[] };
+    const v = JSON.parse(
+      readFileSync(path.join(root, "vercel.json"), "utf8"),
+    ) as { crons?: { path: string }[] };
     for (const c of v.crons ?? []) out.add(`vercel-cron:${c.path}`);
   } catch {
     /* no vercel.json or crons */
@@ -128,7 +143,10 @@ export function deployUnits(root: string): string[] {
   walkDirs(root, (rel, entries) => {
     for (const e of entries) {
       if (!e.isFile() || !e.name.endsWith(".tf")) continue;
-      for (const m of readFileSync(path.join(root, rel, e.name), "utf8").matchAll(TF_RESOURCE)) {
+      for (const m of readFileSync(
+        path.join(root, rel, e.name),
+        "utf8",
+      ).matchAll(TF_RESOURCE)) {
         if (TERRAFORM_UNITS.has(m[1]!)) out.add(`terraform:${m[1]}.${m[2]}`);
       }
     }
@@ -166,7 +184,11 @@ export function workspacePackages(root: string): string[] {
  * Walks the repository's directories (without `node_modules`, builds and hidden ones): visit gets the path from the
  * root and the directory's entries.
  */
-function walkDirs(root: string, visit: (rel: string, entries: Dirent[]) => void, rel = ""): void {
+function walkDirs(
+  root: string,
+  visit: (rel: string, entries: Dirent[]) => void,
+  rel = "",
+): void {
   let entries: Dirent[];
   try {
     entries = readdirSync(path.join(root, rel), { withFileTypes: true });
@@ -175,7 +197,8 @@ function walkDirs(root: string, visit: (rel: string, entries: Dirent[]) => void,
   }
   visit(rel, entries);
   for (const e of entries) {
-    if (e.isDirectory() && !SKIP.has(e.name) && !e.name.startsWith(".")) walkDirs(root, visit, rel ? `${rel}/${e.name}` : e.name);
+    if (e.isDirectory() && !SKIP.has(e.name) && !e.name.startsWith("."))
+      walkDirs(root, visit, rel ? `${rel}/${e.name}` : e.name);
   }
 }
 
@@ -188,17 +211,28 @@ function hasCode(dir: string): boolean {
     return false;
   }
   return entries.some((e) =>
-    e.isDirectory() ? !SKIP.has(e.name) && hasCode(path.join(dir, e.name)) : CODE.test(e.name) && !/\.d\.[cm]?ts$/.test(e.name),
+    e.isDirectory()
+      ? !SKIP.has(e.name) && hasCode(path.join(dir, e.name))
+      : CODE.test(e.name) && !/\.d\.[cm]?ts$/.test(e.name),
   );
 }
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const SKIP = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next"]);
+const SKIP = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "coverage",
+  ".next",
+]);
 const BUILTIN = new Set(builtinModules);
 
-const paths = (m: Module): string[] => (Array.isArray(m.path) ? m.path : [m.path]).map((p) => p.replace(/\/+$/, ""));
+const paths = (m: Module): string[] =>
+  (Array.isArray(m.path) ? m.path : [m.path]).map((p) => p.replace(/\/+$/, ""));
 const names = (model: Model): string[] => Object.keys(model.modules).sort();
-const sorted = <T>(xs: T[]): T[] => [...xs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+const sorted = <T>(xs: T[]): T[] =>
+  [...xs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 /**
  * Lint rules of module boundaries from the model: importing a module not in `dependsOn` is an error of Bun's built-in
@@ -207,15 +241,25 @@ const sorted = <T>(xs: T[]): T[] => [...xs].sort((a, b) => (a < b ? -1 : a > b ?
  * — `architecture` checks them. Aliases are resolved by `paths` of the project's tsconfig. `ignores` — files the
  * boundaries don't bind (tests next to the code).
  */
-export function boundariesConfig(model: Model, opts: { ignores?: string[] } = {}): LintFragment[] {
-  const all = names(model).flatMap((name) => paths(model.modules[name]!).map((at) => ({ name, at })));
-  const inside = (name: string, at: string): string[] => all.filter((p) => p.name !== name && p.at.startsWith(`${at}/`)).map((p) => p.at);
+export function boundariesConfig(
+  model: Model,
+  opts: { ignores?: string[] } = {},
+): LintFragment[] {
+  const all = names(model).flatMap((name) =>
+    paths(model.modules[name]!).map((at) => ({ name, at })),
+  );
+  const inside = (name: string, at: string): string[] =>
+    all
+      .filter((p) => p.name !== name && p.at.startsWith(`${at}/`))
+      .map((p) => p.at);
   return all.flatMap(({ name, at }) => {
     const allowed = new Set([name, ...(model.modules[name]!.dependsOn ?? [])]);
     const zones = all
       .filter((p) => !allowed.has(p.name))
       .map((p) => {
-        const except = inside(p.name, p.at).map((n) => `./${path.posix.relative(p.at, n)}`);
+        const except = inside(p.name, p.at).map(
+          (n) => `./${path.posix.relative(p.at, n)}`,
+        );
         return {
           target: `./${at}`,
           from: `./${p.at}`,
@@ -224,21 +268,40 @@ export function boundariesConfig(model: Model, opts: { ignores?: string[] } = {}
         };
       });
     if (!zones.length) return [];
-    const ignores = [...inside(name, at).map((n) => `${n}/**`), ...(opts.ignores ?? [])];
-    return [{ files: [`${at}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}`], ...(ignores.length ? { ignores } : {}), rules: { "import/no-restricted-paths": ["error", { zones }] } }];
+    const ignores = [
+      ...inside(name, at).map((n) => `${n}/**`),
+      ...(opts.ignores ?? []),
+    ];
+    return [
+      {
+        files: [`${at}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}`],
+        ...(ignores.length ? { ignores } : {}),
+        rules: { "import/no-restricted-paths": ["error", { zones }] },
+      },
+    ];
   });
 }
 
 // import … from "x", export … from "x", import "x", import("x"), require("x"); `import type` isn't a code dependency
-const IMPORT = /^\s*(import|export)\s+(type\s+)?[^;'"]*?\s*from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\brequire\s*\(\s*["']([^"']+)["']\s*\)/gm;
+const IMPORT =
+  /^\s*(import|export)\s+(type\s+)?[^;'"]*?\s*from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\brequire\s*\(\s*["']([^"']+)["']\s*\)/gm;
 
 /** External packages a source imports: package name (`@scope/lib`, `lodash`), in order of appearance, no repeats. */
-export function importsIn(text: string, aliases: Record<string, string | string[]> = {}): string[] {
+export function importsIn(
+  text: string,
+  aliases: Record<string, string | string[]> = {},
+): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(IMPORT)) {
     if (m[2]) continue; // import type / export type
     const spec = m[3] ?? m[4] ?? m[5] ?? m[6];
-    if (!spec || spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("node:")) continue;
+    if (
+      !spec ||
+      spec.startsWith(".") ||
+      spec.startsWith("/") ||
+      spec.startsWith("node:")
+    )
+      continue;
     if (Object.keys(aliases).some((a) => spec.startsWith(a))) continue;
     const parts = spec.split("/");
     const pkg = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
@@ -259,14 +322,21 @@ interface Source {
 }
 
 // a URL literal in code: "https://api.example.com/…" — a host; local addresses and IPs aren't external systems
-const URL_HOST = /["'`]https?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?=[\/"'`?#])/gi;
+const URL_HOST =
+  /["'`]https?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?=[\/"'`?#])/gi;
 // local addresses — loopback and "this host" 0.0.0.0 never leave the machine: not external systems, tests may reach
 // them over the network (networkGuard); IPv6 is in brackets, as URL.hostname returns it. Any other IP is an external
 // system's address
-const isLocal = (h: string) => h === "localhost" || h.endsWith(".localhost") || /^127(\.\d+){3}$/.test(h) || h === "0.0.0.0" || h === "[::1]";
+const isLocal = (h: string) =>
+  h === "localhost" ||
+  h.endsWith(".localhost") ||
+  /^127(\.\d+){3}$/.test(h) ||
+  h === "0.0.0.0" ||
+  h === "[::1]";
 // domains for examples, docs and tests (RFC 2606, RFC 6761) — in code they aren't an external system; but a request to
 // them in tests is a forgotten mock or the real network, so networkGuard doesn't let them through (it uses isLocal)
-const isReserved = (h: string) => /(^|\.)(example|invalid|test)$|(^|\.)example\.(com|net|org)$/.test(h);
+const isReserved = (h: string) =>
+  /(^|\.)(example|invalid|test)$|(^|\.)example\.(com|net|org)$/.test(h);
 // XML namespace URIs aren't service addresses: the xmlns attribute and the W3C namespaces (createElementNS)
 const XMLNS = /xmlns(?::[\w-]+)?\s*=\s*$/;
 const NAMESPACE_HOSTS = new Set(["www.w3.org"]);
@@ -276,7 +346,8 @@ const NAMESPACE_HOSTS = new Set(["www.w3.org"]);
 const HREF = /(?<![.\w$])["']?href["']?\s*(?:=\s*\{?|:)\s*$/;
 const OPEN_TAG = /<([A-Za-z][\w.:-]*)[^<>]*$/;
 const isLink = (text: string, at: number): boolean =>
-  HREF.test(text.slice(Math.max(0, at - 40), at)) && OPEN_TAG.exec(text.slice(Math.max(0, at - 2000), at))?.[1] !== "link";
+  HREF.test(text.slice(Math.max(0, at - 40), at)) &&
+  OPEN_TAG.exec(text.slice(Math.max(0, at - 2000), at))?.[1] !== "link";
 
 /**
  * Hosts of external systems in the source's URL literals; comments, namespaces, reserved domains and navigation links
@@ -291,7 +362,13 @@ function hostsInCode(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(URL_HOST)) {
     const h = m[1]!.toLowerCase();
-    if (isLocal(h) || isReserved(h) || NAMESPACE_HOSTS.has(h) || XMLNS.test(text.slice(Math.max(0, m.index - 40), m.index))) continue;
+    if (
+      isLocal(h) ||
+      isReserved(h) ||
+      NAMESPACE_HOSTS.has(h) ||
+      XMLNS.test(text.slice(Math.max(0, m.index - 40), m.index))
+    )
+      continue;
     if (isLink(text, m.index)) continue;
     out.add(h);
   }
@@ -315,9 +392,17 @@ function headersInCode(text: string, declared: Set<string>): string[] {
  * Sources of the model's roots: packages, hosts, environment keys and headers — from code without comments, keys — also
  * via `readers`.
  */
-function sources(root: string, model: Model, readers?: readonly EnvReader[]): Source[] {
+function sources(
+  root: string,
+  model: Model,
+  readers?: readonly EnvReader[],
+): Source[] {
   const out: Source[] = [];
-  const declared = new Set(Object.values(model.externals ?? {}).flatMap((e) => (e.headers ?? []).map((h) => h.toLowerCase())));
+  const declared = new Set(
+    Object.values(model.externals ?? {}).flatMap((e) =>
+      (e.headers ?? []).map((h) => h.toLowerCase()),
+    ),
+  );
   const walk = (rel: string): void => {
     let entries;
     try {
@@ -380,7 +465,13 @@ function owners(model: Model, dir: string): string[] {
  */
 export function architecture(
   it: It,
-  opts: { root: string; model: Model; exceptions?: readonly Exception[]; outside?: readonly Outside[]; readers?: readonly EnvReader[] },
+  opts: {
+    root: string;
+    model: Model;
+    exceptions?: readonly Exception[];
+    outside?: readonly Outside[];
+    readers?: readonly EnvReader[];
+  },
 ): void {
   const { model } = opts;
   // registries and test names are in the project language (the directory the runner runs from), at registration
@@ -395,20 +486,42 @@ export function architecture(
   add({
     registry: N.spec.architecture.dirsRegistry,
     items: dirs,
-    name: (d) => locale.fill(N.spec.architecture.dirName, { dir: d, module: moduleOf(d).length === 1 ? moduleOf(d)[0]! : "?" }),
+    name: (d) =>
+      locale.fill(N.spec.architecture.dirName, {
+        dir: d,
+        module: moduleOf(d).length === 1 ? moduleOf(d)[0]! : "?",
+      }),
     key: (d) => d,
     check: (d) => {
       const own = moduleOf(d);
-      if (!own.length) throw new Error(`${d}: code outside the model's modules — add a module to tests/architecture/model.ts or move the code`);
-      if (own.length > 1) throw new Error(`${d}: the directory is in several modules — ${own.join(", ")}`);
+      if (!own.length)
+        throw new Error(
+          `${d}: code outside the model's modules — add a module to tests/architecture/model.ts or move the code`,
+        );
+      if (own.length > 1)
+        throw new Error(
+          `${d}: the directory is in several modules — ${own.join(", ")}`,
+        );
     },
-    violator: { name: N.spec.architecture.dirViolator, item: "__outside_model__" },
+    violator: {
+      name: N.spec.architecture.dirViolator,
+      item: "__outside_model__",
+    },
   });
 
   // the model's roots are set by hand: the check wouldn't see a new workspace package outside them at all
-  const roots = (model.roots ?? ["src"]).map((r) => r.replace(/^\.\//, "").replace(/\/+$/, ""));
-  const inRoots = (p: string) => roots.some((r) => r === p || r.startsWith(p + "/") || p.startsWith(r + "/"));
-  const packages = roots.some((r) => r === "" || r === ".") ? [] : workspacePackages(opts.root).filter((p) => hasCode(path.join(opts.root, p)));
+  const roots = (model.roots ?? ["src"]).map((r) =>
+    r.replace(/^\.\//, "").replace(/\/+$/, ""),
+  );
+  const inRoots = (p: string) =>
+    roots.some(
+      (r) => r === p || r.startsWith(p + "/") || p.startsWith(r + "/"),
+    );
+  const packages = roots.some((r) => r === "" || r === ".")
+    ? []
+    : workspacePackages(opts.root).filter((p) =>
+        hasCode(path.join(opts.root, p)),
+      );
   if (packages.length) {
     add({
       registry: N.spec.architecture.workspaceRegistry,
@@ -419,9 +532,15 @@ export function architecture(
       // from the project root, not the runner's cwd: absolute, whatever `root` is given as
       fileOf: (p) => path.resolve(opts.root, p, "package.json"),
       check: (p) => {
-        if (!inRoots(p)) throw new Error(`${p}: a workspace package with code outside the model's roots — add it to roots in tests/architecture/model.ts`);
+        if (!inRoots(p))
+          throw new Error(
+            `${p}: a workspace package with code outside the model's roots — add it to roots in tests/architecture/model.ts`,
+          );
       },
-      violator: { name: N.spec.architecture.workspaceViolator, item: "__outside_roots__" },
+      violator: {
+        name: N.spec.architecture.workspaceViolator,
+        item: "__outside_roots__",
+      },
     });
   }
 
@@ -434,36 +553,65 @@ export function architecture(
     for (const p of s.packages) byPkg.set(p, [...(byPkg.get(p) ?? []), s.file]);
     used.set(own[0]!, byPkg);
   }
-  const imports = [...used].flatMap(([mod, byPkg]) => [...byPkg].map(([pkg, files]) => ({ mod, pkg, files })));
+  const imports = [...used].flatMap(([mod, byPkg]) =>
+    [...byPkg].map(([pkg, files]) => ({ mod, pkg, files })),
+  );
   const allowed = (mod: string) => model.modules[mod]?.packages ?? [];
   add({
     registry: N.spec.architecture.importsRegistry,
     items: imports,
-    name: (i) => locale.fill(N.spec.architecture.importsName, { module: i.mod, package: i.pkg }),
+    name: (i) =>
+      locale.fill(N.spec.architecture.importsName, {
+        module: i.mod,
+        package: i.pkg,
+      }),
     key: (i) => `${i.mod}:${i.pkg}`,
     check: (i) => {
-      if (!allowed(i.mod).includes(i.pkg)) throw new Error(`package ${i.pkg} is not allowed for module ${i.mod}: ${i.files.join(", ")}`);
+      if (!allowed(i.mod).includes(i.pkg))
+        throw new Error(
+          `package ${i.pkg} is not allowed for module ${i.mod}: ${i.files.join(", ")}`,
+        );
     },
-    violator: { name: N.spec.architecture.importsViolator, item: { mod: names(model)[0] ?? "", pkg: "__not_allowed__", files: ["__violator__"] } },
+    violator: {
+      name: N.spec.architecture.importsViolator,
+      item: {
+        mod: names(model)[0] ?? "",
+        pkg: "__not_allowed__",
+        files: ["__violator__"],
+      },
+    },
   });
 
-  const declared = names(model).flatMap((mod) => allowed(mod).map((pkg) => ({ mod, pkg })));
+  const declared = names(model).flatMap((mod) =>
+    allowed(mod).map((pkg) => ({ mod, pkg })),
+  );
   add({
     registry: N.spec.architecture.allowedRegistry,
     items: declared,
-    name: (d) => locale.fill(N.spec.architecture.allowedName, { module: d.mod, package: d.pkg }),
+    name: (d) =>
+      locale.fill(N.spec.architecture.allowedName, {
+        module: d.mod,
+        package: d.pkg,
+      }),
     key: (d) => `${d.mod}:${d.pkg}`,
     check: (d) => {
-      if (!used.get(d.mod)?.has(d.pkg)) throw new Error(`module ${d.mod} doesn't import ${d.pkg} — remove the package from the model or fix the code`);
+      if (!used.get(d.mod)?.has(d.pkg))
+        throw new Error(
+          `module ${d.mod} doesn't import ${d.pkg} — remove the package from the model or fix the code`,
+        );
     },
-    violator: { name: N.spec.architecture.allowedViolator, item: { mod: "__no_module__", pkg: "__unused__" } },
+    violator: {
+      name: N.spec.architecture.allowedViolator,
+      item: { mod: "__no_module__", pkg: "__unused__" },
+    },
   });
 
   if (model.externals) externalChecks(add, N, model, src);
   if (model.containers) containerChecks(add, N, opts.root, model, src);
   const exceptions = route(opts.exceptions ?? [], specs);
   const outside = route(opts.outside ?? [], specs);
-  for (const [i, spec] of specs.entries()) invariant(it, { ...spec, exceptions: exceptions[i], outside: outside[i] });
+  for (const [i, spec] of specs.entries())
+    invariant(it, { ...spec, exceptions: exceptions[i], outside: outside[i] });
 }
 
 type Add = <T>(spec: Invariant<T>) => void;
@@ -494,20 +642,31 @@ const REGISTRIES: ((n: Names) => string)[] = [
   (n) => n.spec.architecture.headersRegistry,
 ];
 /** The registry name in the project language for a `rule` in any dictionary language; not a model registry — as is. */
-const registryOf = (rule: string, n: Names): string => REGISTRIES.find((pick) => locale.every(pick).includes(rule))?.(n) ?? rule;
+const registryOf = (rule: string, n: Names): string =>
+  REGISTRIES.find((pick) => locale.every(pick).includes(rule))?.(n) ?? rule;
 
 /**
  * Exceptions and "outside scope" by registry: with `rule` — to the registry with that name, without — to the registries
  * that have its element; the element is nowhere — to the first registry, so the ratchet says "remove the exception"
  * ("remove from scope") instead of staying silent.
  */
-function route<X extends { item: string; rule?: string }>(xs: readonly X[], specs: Invariant<unknown>[]): Omit<X, "rule">[][] {
-  const keys = specs.map((sp) => new Set(sp.items.map((x) => String((sp.key ?? sp.name)(x)))));
+function route<X extends { item: string; rule?: string }>(
+  xs: readonly X[],
+  specs: Invariant<unknown>[],
+): Omit<X, "rule">[][] {
+  const keys = specs.map(
+    (sp) => new Set(sp.items.map((x) => String((sp.key ?? sp.name)(x)))),
+  );
   const out: Omit<X, "rule">[][] = specs.map(() => []);
   const n = locale.names(locale.projectLanguage());
   for (const { rule, ...x } of xs) {
-    const byRule = rule ? specs.findIndex((sp) => sp.registry === registryOf(rule, n)) : -1;
-    let to = byRule >= 0 ? [byRule] : keys.flatMap((k, i) => (!rule && k.has(x.item) ? [i] : []));
+    const byRule = rule
+      ? specs.findIndex((sp) => sp.registry === registryOf(rule, n))
+      : -1;
+    let to =
+      byRule >= 0
+        ? [byRule]
+        : keys.flatMap((k, i) => (!rule && k.has(x.item) ? [i] : []));
     if (!to.length) to = [0];
     for (const i of to) out[i]!.push(x);
   }
@@ -520,8 +679,15 @@ function route<X extends { item: string; rule?: string }>(xs: readonly X[], spec
  */
 function moduleContainers(model: Model): Map<string, string[]> {
   const cont = model.containers ?? {};
-  const out = new Map(Object.keys(model.modules).map((m) => [m, new Set(Object.keys(cont).filter((c) => (cont[c]!.modules ?? []).includes(m)))]));
-  for (let changed = true; changed; ) {
+  const out = new Map(
+    Object.keys(model.modules).map((m) => [
+      m,
+      new Set(
+        Object.keys(cont).filter((c) => (cont[c]!.modules ?? []).includes(m)),
+      ),
+    ]),
+  );
+  for (let changed = true; changed;) {
     changed = false;
     for (const [m, x] of Object.entries(model.modules)) {
       for (const d of x.dependsOn ?? []) {
@@ -543,7 +709,13 @@ function moduleContainers(model: Model): Map<string, string[]> {
  * the target is in every container of the source (across containers — only `uses`); the deployable units of the configs
  * and of the model match both ways; a storage client is only in a container with a `uses` relation to that storage.
  */
-function containerChecks(add: Add, N: Names, root: string, model: Model, src: Source[]): void {
+function containerChecks(
+  add: Add,
+  N: Names,
+  root: string,
+  model: Model,
+  src: Source[],
+): void {
   const cont = model.containers!;
   const of = moduleContainers(model);
   const containerOf = (m: string) => of.get(m) ?? [];
@@ -553,59 +725,102 @@ function containerChecks(add: Add, N: Names, root: string, model: Model, src: So
     items: names(model),
     name: (m) =>
       isLibrary(m)
-        ? locale.fill(N.spec.architecture.libraryName, { module: m, containers: containerOf(m).join(", ") || "?" })
-        : locale.fill(N.spec.architecture.moduleName, { module: m, container: containerOf(m).length === 1 ? containerOf(m)[0]! : "?" }),
+        ? locale.fill(N.spec.architecture.libraryName, {
+            module: m,
+            containers: containerOf(m).join(", ") || "?",
+          })
+        : locale.fill(N.spec.architecture.moduleName, {
+            module: m,
+            container: containerOf(m).length === 1 ? containerOf(m)[0]! : "?",
+          }),
     key: (m) => m,
     check: (m) => {
       const c = containerOf(m);
       if (isLibrary(m)) {
-        if (!c.length) throw new Error(`library ${m} is in no container: no module of the containers depends on it`);
+        if (!c.length)
+          throw new Error(
+            `library ${m} is in no container: no module of the containers depends on it`,
+          );
         return;
       }
-      if (!c.length) throw new Error(`module ${m} is in no container of the model`);
-      if (c.length > 1) throw new Error(`module ${m} is in several containers: ${c.join(", ")} — mark a shared package with library: true`);
+      if (!c.length)
+        throw new Error(`module ${m} is in no container of the model`);
+      if (c.length > 1)
+        throw new Error(
+          `module ${m} is in several containers: ${c.join(", ")} — mark a shared package with library: true`,
+        );
     },
-    violator: { name: N.spec.architecture.containersViolator, item: "__outside_containers__" },
+    violator: {
+      name: N.spec.architecture.containersViolator,
+      item: "__outside_containers__",
+    },
   });
 
-  const edges = names(model).flatMap((m) => (model.modules[m]!.dependsOn ?? []).map((d) => ({ m, d })));
+  const edges = names(model).flatMap((m) =>
+    (model.modules[m]!.dependsOn ?? []).map((d) => ({ m, d })),
+  );
   if (edges.length) {
     add({
       registry: N.spec.architecture.edgesRegistry,
       items: edges,
-      name: (e) => locale.fill(N.spec.architecture.edgeName, { from: e.m, to: e.d }),
+      name: (e) =>
+        locale.fill(N.spec.architecture.edgeName, { from: e.m, to: e.d }),
       key: (e) => `${e.m}→${e.d}`,
       check: (e) => {
         const a = containerOf(e.m);
         const b = containerOf(e.d);
         // a module outside containers isn't "inside a container" either: else a violator would pass on an empty list
         if (!a.length || a.some((c) => !b.includes(c))) {
-          throw new Error(`${e.m} (${a.join(", ") || "?"}) depends on ${e.d} (${b.join(", ") || "?"}) — across containers only a uses link`);
+          throw new Error(
+            `${e.m} (${a.join(", ") || "?"}) depends on ${e.d} (${b.join(", ") || "?"}) — across containers only a uses link`,
+          );
         }
       },
-      violator: { name: N.spec.architecture.edgeViolator, item: { m: "__a__", d: "__b__" } },
+      violator: {
+        name: N.spec.architecture.edgeViolator,
+        item: { m: "__a__", d: "__b__" },
+      },
     });
   }
 
   const found = deployUnits(root);
   const declared = new Map<string, string>();
-  for (const [c, x] of Object.entries(cont)) for (const d of x.deploy ?? []) declared.set(d, c);
+  for (const [c, x] of Object.entries(cont))
+    for (const d of x.deploy ?? []) declared.set(d, c);
   add({
     registry: N.spec.architecture.unitsRegistry,
     items: sorted([...new Set([...found, ...declared.keys()])]),
-    name: (u) => locale.fill(N.spec.architecture.unitName, { unit: u, container: declared.get(u) ?? "?" }),
+    name: (u) =>
+      locale.fill(N.spec.architecture.unitName, {
+        unit: u,
+        container: declared.get(u) ?? "?",
+      }),
     key: (u) => u,
     check: (u) => {
-      if (!declared.has(u)) throw new Error(`${u} is in the deploy configs but not in the model — add a container to tests/architecture/model.ts`);
-      if (!found.includes(u)) throw new Error(`${u} of container ${declared.get(u)} is not in the deploy configs — the model diverged from the deploy`);
+      if (!declared.has(u))
+        throw new Error(
+          `${u} is in the deploy configs but not in the model — add a container to tests/architecture/model.ts`,
+        );
+      if (!found.includes(u))
+        throw new Error(
+          `${u} of container ${declared.get(u)} is not in the deploy configs — the model diverged from the deploy`,
+        );
     },
-    violator: { name: N.spec.architecture.unitViolator, item: "__outside_model__" },
+    violator: {
+      name: N.spec.architecture.unitViolator,
+      item: "__outside_model__",
+    },
   });
 
   // storage clients: which container actually imports them (a library — each of its containers)
-  const storages = Object.entries(cont).flatMap(([s, x]) => (x.clients ?? []).map((pkg) => ({ s, pkg })));
+  const storages = Object.entries(cont).flatMap(([s, x]) =>
+    (x.clients ?? []).map((pkg) => ({ s, pkg })),
+  );
   if (storages.length) {
-    const uses = new Map<string, { s: string; pkg: string; c: string; files: string[] }>();
+    const uses = new Map<
+      string,
+      { s: string; pkg: string; c: string; files: string[] }
+    >();
     for (const src1 of src) {
       const mod = owners(model, src1.dir);
       if (mod.length !== 1) continue;
@@ -622,23 +837,44 @@ function containerChecks(add: Add, N: Names, root: string, model: Model, src: So
     add({
       registry: N.spec.architecture.clientsRegistry,
       items: [...uses.values()],
-      name: (u) => locale.fill(N.spec.architecture.clientName, { package: u.pkg, storage: u.s, container: u.c }),
+      name: (u) =>
+        locale.fill(N.spec.architecture.clientName, {
+          package: u.pkg,
+          storage: u.s,
+          container: u.c,
+        }),
       key: (u) => `${u.pkg}:${u.c}`,
       check: (u) => {
         if (u.c !== u.s && !(cont[u.c]?.uses ?? []).includes(u.s)) {
-          throw new Error(`container ${u.c} imports client ${u.pkg} of storage ${u.s} without a uses link: ${u.files.join(", ")}`);
+          throw new Error(
+            `container ${u.c} imports client ${u.pkg} of storage ${u.s} without a uses link: ${u.files.join(", ")}`,
+          );
         }
       },
-      violator: { name: N.spec.architecture.clientViolator, item: { s: "__storage__", pkg: "__client__", c: "__container__", files: [] } },
+      violator: {
+        name: N.spec.architecture.clientViolator,
+        item: {
+          s: "__storage__",
+          pkg: "__client__",
+          c: "__container__",
+          files: [],
+        },
+      },
     });
   }
 }
 
 /** The external system's adapter modules: none — a perimeter. */
-const adaptersOf = (e: External): string[] => (e.adapter === undefined ? [] : Array.isArray(e.adapter) ? e.adapter : [e.adapter]);
+const adaptersOf = (e: External): string[] =>
+  e.adapter === undefined
+    ? []
+    : Array.isArray(e.adapter)
+      ? e.adapter
+      : [e.adapter];
 
 /** "adapter a" / "adapters a, b" — the form by the number of adapters. */
-const adapterWord = (a: string[], one: string, many: string): string => `${a.length === 1 ? one : many} ${a.join(", ")}`;
+const adapterWord = (a: string[], one: string, many: string): string =>
+  `${a.length === 1 ? one : many} ${a.join(", ")}`;
 
 /**
  * External systems: a system's host is only in its adapters (a host outside the model — red), its package is only with
@@ -647,95 +883,209 @@ const adapterWord = (a: string[], one: string, many: string): string => `${a.len
  */
 function externalChecks(add: Add, N: Names, model: Model, src: Source[]): void {
   const ext = model.externals!;
-  const inAdapters = (s: Source, a: string[]) => owners(model, s.dir).some((m) => a.includes(m));
+  const inAdapters = (s: Source, a: string[]) =>
+    owners(model, s.dir).some((m) => a.includes(m));
   const files = (xs: Source[]) => xs.map((s) => s.file).join(", ");
   const hostOwner = new Map<string, string>();
-  for (const [name, e] of Object.entries(ext)) for (const h of e.hosts ?? []) hostOwner.set(h.toLowerCase(), name);
+  for (const [name, e] of Object.entries(ext))
+    for (const h of e.hosts ?? []) hostOwner.set(h.toLowerCase(), name);
   const hostFiles = new Map<string, Source[]>();
-  for (const s of src) for (const h of s.hosts) hostFiles.set(h, [...(hostFiles.get(h) ?? []), s]);
-  const hosts = sorted([...new Set([...hostOwner.keys(), ...hostFiles.keys()])]);
+  for (const s of src)
+    for (const h of s.hosts) hostFiles.set(h, [...(hostFiles.get(h) ?? []), s]);
+  const hosts = sorted([
+    ...new Set([...hostOwner.keys(), ...hostFiles.keys()]),
+  ]);
   if (hosts.length) {
     add({
       registry: N.spec.architecture.hostsRegistry,
       items: hosts,
       name: (h) => {
         const x = hostOwner.get(h);
-        if (!x) return locale.fill(N.spec.architecture.hostName, { host: h, adapters: locale.fill(N.spec.architecture.inAdapter, { list: "?" }) });
+        if (!x)
+          return locale.fill(N.spec.architecture.hostName, {
+            host: h,
+            adapters: locale.fill(N.spec.architecture.inAdapter, { list: "?" }),
+          });
         const a = adaptersOf(ext[x]!);
-        const adapters = locale.fill(a.length === 1 ? N.spec.architecture.inAdapter : N.spec.architecture.inAdapters, { list: a.join(", ") });
-        return a.length ? locale.fill(N.spec.architecture.hostName, { host: h, adapters }) : locale.fill(N.spec.architecture.hostPerimeter, { host: h, system: x });
+        const adapters = locale.fill(
+          a.length === 1
+            ? N.spec.architecture.inAdapter
+            : N.spec.architecture.inAdapters,
+          { list: a.join(", ") },
+        );
+        return a.length
+          ? locale.fill(N.spec.architecture.hostName, { host: h, adapters })
+          : locale.fill(N.spec.architecture.hostPerimeter, {
+              host: h,
+              system: x,
+            });
       },
       key: (h) => h,
       check: (h) => {
         const found = hostFiles.get(h) ?? [];
         const x = hostOwner.get(h);
-        if (!x) throw new Error(`host ${h} is declared by no external system of the model: ${files(found)}`);
+        if (!x)
+          throw new Error(
+            `host ${h} is declared by no external system of the model: ${files(found)}`,
+          );
         const a = adaptersOf(ext[x]!);
         const outside = found.filter((s) => !inAdapters(s, a));
         if (!outside.length) return;
-        if (!a.length) throw new Error(`external system ${x} has no adapter, yet host ${h} is in the code: ${files(outside)}`);
-        throw new Error(`host ${h} of external system ${x} is outside its ${adapterWord(a, "adapter", "adapters")}: ${files(outside)}`);
+        if (!a.length)
+          throw new Error(
+            `external system ${x} has no adapter, yet host ${h} is in the code: ${files(outside)}`,
+          );
+        throw new Error(
+          `host ${h} of external system ${x} is outside its ${adapterWord(a, "adapter", "adapters")}: ${files(outside)}`,
+        );
       },
-      violator: { name: N.spec.architecture.hostViolator, item: "__outside_model__.example" },
+      violator: {
+        name: N.spec.architecture.hostViolator,
+        item: "__outside_model__.example",
+      },
     });
   }
-  const pkgs = Object.entries(ext).flatMap(([x, e]) => (e.packages ?? []).map((p) => ({ x, p, a: adaptersOf(e) })));
+  const pkgs = Object.entries(ext).flatMap(([x, e]) =>
+    (e.packages ?? []).map((p) => ({ x, p, a: adaptersOf(e) })),
+  );
   if (pkgs.length) {
     add({
       registry: N.spec.architecture.packagesRegistry,
       items: pkgs,
       name: (i) =>
         i.a.length
-          ? locale.fill(N.spec.architecture.packageName, { package: i.p, system: i.x, adapters: locale.fill(i.a.length === 1 ? N.spec.architecture.withAdapter : N.spec.architecture.withAdapters, { list: i.a.join(", ") }) })
-          : locale.fill(N.spec.architecture.packagePerimeter, { package: i.p, system: i.x }),
+          ? locale.fill(N.spec.architecture.packageName, {
+              package: i.p,
+              system: i.x,
+              adapters: locale.fill(
+                i.a.length === 1
+                  ? N.spec.architecture.withAdapter
+                  : N.spec.architecture.withAdapters,
+                { list: i.a.join(", ") },
+              ),
+            })
+          : locale.fill(N.spec.architecture.packagePerimeter, {
+              package: i.p,
+              system: i.x,
+            }),
       key: (i) => `${i.x}:${i.p}`,
       check: (i) => {
-        const allowedTo = names(model).filter((n) => (model.modules[n]!.packages ?? []).includes(i.p));
+        const allowedTo = names(model).filter((n) =>
+          (model.modules[n]!.packages ?? []).includes(i.p),
+        );
         if (!i.a.length) {
-          if (allowedTo.length) throw new Error(`external system ${i.x} has no adapter, yet package ${i.p} is allowed for modules: ${allowedTo.join(", ")}`);
+          if (allowedTo.length)
+            throw new Error(
+              `external system ${i.x} has no adapter, yet package ${i.p} is allowed for modules: ${allowedTo.join(", ")}`,
+            );
           return;
         }
         if (!i.a.some((a) => allowedTo.includes(a))) {
-          throw new Error(`package ${i.p} of external system ${i.x} is not allowed in the model for ${i.a.length === 1 ? `adapter ${i.a[0]}` : `any of adapters ${i.a.join(", ")}`}`);
+          throw new Error(
+            `package ${i.p} of external system ${i.x} is not allowed in the model for ${i.a.length === 1 ? `adapter ${i.a[0]}` : `any of adapters ${i.a.join(", ")}`}`,
+          );
         }
         const others = allowedTo.filter((n) => !i.a.includes(n));
-        if (others.length) throw new Error(`package ${i.p} of external system ${i.x} is allowed not only for ${i.a.length === 1 ? "the adapter" : "the adapters"}: ${others.join(", ")}`);
+        if (others.length)
+          throw new Error(
+            `package ${i.p} of external system ${i.x} is allowed not only for ${i.a.length === 1 ? "the adapter" : "the adapters"}: ${others.join(", ")}`,
+          );
       },
-      violator: { name: N.spec.architecture.packageViolator, item: { x: "__violator__", p: "__none__", a: ["__no_module__"] } },
+      violator: {
+        name: N.spec.architecture.packageViolator,
+        item: { x: "__violator__", p: "__none__", a: ["__no_module__"] },
+      },
     });
   }
 
   // an environment key and a header are one convention: only the adapter reads them; the violator gets its own source
   // that reads outside the adapter
   type Read = { x: string; k: string; a: string[]; src?: Source[] };
-  const readOnlyByAdapters = (registry: string, noun: string, word: string, list: (e: External) => string[] | undefined, reads: (s: Source, k: string) => boolean, fake: Partial<Source>) => {
-    const items: Read[] = Object.entries(ext).flatMap(([x, e]) => (list(e) ?? []).map((k) => ({ x, k, a: adaptersOf(e) })));
+  const readOnlyByAdapters = (
+    registry: string,
+    noun: string,
+    word: string,
+    list: (e: External) => string[] | undefined,
+    reads: (s: Source, k: string) => boolean,
+    fake: Partial<Source>,
+  ) => {
+    const items: Read[] = Object.entries(ext).flatMap(([x, e]) =>
+      (list(e) ?? []).map((k) => ({ x, k, a: adaptersOf(e) })),
+    );
     if (!items.length) return;
     add({
       registry,
       items,
       name: (i) =>
         i.a.length
-          ? locale.fill(i.a.length === 1 ? N.spec.architecture.readName : N.spec.architecture.readNameMany, { noun, key: i.k, system: i.x, list: i.a.join(", ") })
-          : locale.fill(N.spec.architecture.readPerimeter, { noun, key: i.k, system: i.x }),
+          ? locale.fill(
+              i.a.length === 1
+                ? N.spec.architecture.readName
+                : N.spec.architecture.readNameMany,
+              { noun, key: i.k, system: i.x, list: i.a.join(", ") },
+            )
+          : locale.fill(N.spec.architecture.readPerimeter, {
+              noun,
+              key: i.k,
+              system: i.x,
+            }),
       key: (i) => `${i.x}:${i.k}`,
       check: (i) => {
-        const outside = (i.src ?? src).filter((s) => reads(s, i.k) && !inAdapters(s, i.a));
+        const outside = (i.src ?? src).filter(
+          (s) => reads(s, i.k) && !inAdapters(s, i.a),
+        );
         if (!outside.length) return;
-        if (!i.a.length) throw new Error(`external system ${i.x} has no adapter, yet ${word} ${i.k} is read in the code: ${files(outside)}`);
-        throw new Error(`${word} ${i.k} of external system ${i.x} is read outside its ${adapterWord(i.a, "adapter", "adapters")}: ${files(outside)}`);
+        if (!i.a.length)
+          throw new Error(
+            `external system ${i.x} has no adapter, yet ${word} ${i.k} is read in the code: ${files(outside)}`,
+          );
+        throw new Error(
+          `${word} ${i.k} of external system ${i.x} is read outside its ${adapterWord(i.a, "adapter", "adapters")}: ${files(outside)}`,
+        );
       },
       violator: {
         name: locale.fill(N.spec.architecture.readViolator, { noun }),
-        item: { x: "__violator__", k: "__KEY__", a: ["__no_module__"], src: [{ file: "__violator__.ts", dir: "__outside_model__", packages: [], hosts: [], env: [], headers: [], ...fake }] },
+        item: {
+          x: "__violator__",
+          k: "__KEY__",
+          a: ["__no_module__"],
+          src: [
+            {
+              file: "__violator__.ts",
+              dir: "__outside_model__",
+              packages: [],
+              hosts: [],
+              env: [],
+              headers: [],
+              ...fake,
+            },
+          ],
+        },
       },
     });
   };
-  readOnlyByAdapters(N.spec.architecture.envRegistry, N.spec.architecture.envNoun, "key", (e) => e.env, (s, k) => s.env.includes(k), { env: ["__KEY__"] });
-  readOnlyByAdapters(N.spec.architecture.headersRegistry, N.spec.architecture.headerNoun, "header", (e) => e.headers, (s, k) => s.headers.includes(k.toLowerCase()), { headers: ["__key__"] });
+  readOnlyByAdapters(
+    N.spec.architecture.envRegistry,
+    N.spec.architecture.envNoun,
+    "key",
+    (e) => e.env,
+    (s, k) => s.env.includes(k),
+    { env: ["__KEY__"] },
+  );
+  readOnlyByAdapters(
+    N.spec.architecture.headersRegistry,
+    N.spec.architecture.headerNoun,
+    "header",
+    (e) => e.headers,
+    (s, k) => s.headers.includes(k.toLowerCase()),
+    { headers: ["__key__"] },
+  );
 }
 
-type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+type Fetch = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
 
 /** `fetch` under the network guard: rejected requests accumulate until the check after the test. */
 export interface GuardedFetch extends Fetch {
@@ -754,13 +1104,23 @@ export interface GuardedFetch extends Fetch {
  * mocks (`vi.spyOn`, MSW `server.listen()` — on top of it):
  * `const guard = networkGuard(model, globalThis.fetch); globalThis.fetch = guard; afterEach(() => guard.check())`.
  */
-export function networkGuard(model: Model, fetchImpl: Fetch = globalThis.fetch, opts: { allow?: string[] } = {}): GuardedFetch {
+export function networkGuard(
+  model: Model,
+  fetchImpl: Fetch = globalThis.fetch,
+  opts: { allow?: string[] } = {},
+): GuardedFetch {
   const owner = new Map<string, string>();
-  for (const [name, e] of Object.entries(model.externals ?? {})) for (const h of e.hosts ?? []) owner.set(h.toLowerCase(), name);
+  for (const [name, e] of Object.entries(model.externals ?? {}))
+    for (const h of e.hosts ?? []) owner.set(h.toLowerCase(), name);
   const allow = new Set((opts.allow ?? []).map((h) => h.toLowerCase()));
   const rejected: string[] = [];
   const guard: Fetch = async (input, init) => {
-    const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const href =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
     const host = new URL(href).hostname.toLowerCase();
     if (isLocal(host) || allow.has(host)) return fetchImpl(input, init);
     rejected.push(host);
@@ -775,7 +1135,9 @@ export function networkGuard(model: Model, fetchImpl: Fetch = globalThis.fetch, 
     if (!rejected.length) return;
     const hosts = [...new Set(rejected)].join(", ");
     rejected.length = 0;
-    throw new Error(`network requests rejected by the guard: ${hosts} — mock them (the code under test may have caught the fetch exception)`);
+    throw new Error(
+      `network requests rejected by the guard: ${hosts} — mock them (the code under test may have caught the fetch exception)`,
+    );
   };
   return Object.assign(guard, { rejected, check });
 }
@@ -784,7 +1146,18 @@ export function networkGuard(model: Model, fetchImpl: Fetch = globalThis.fetch, 
  * The browser's CSP `connect-src` from the hosts of the model's external systems: a test checks the project's header
  * against it.
  */
-export function cspConnectSrc(model: Model, self: string[] = ["'self'"]): string {
-  const hosts = sorted([...new Set(Object.values(model.externals ?? {}).flatMap((e) => (e.hosts ?? []).map((h) => h.toLowerCase())))]);
-  return ["connect-src", ...self, ...hosts.map((h) => `https://${h}`)].join(" ");
+export function cspConnectSrc(
+  model: Model,
+  self: string[] = ["'self'"],
+): string {
+  const hosts = sorted([
+    ...new Set(
+      Object.values(model.externals ?? {}).flatMap((e) =>
+        (e.hosts ?? []).map((h) => h.toLowerCase()),
+      ),
+    ),
+  ]);
+  return ["connect-src", ...self, ...hosts.map((h) => `https://${h}`)].join(
+    " ",
+  );
 }

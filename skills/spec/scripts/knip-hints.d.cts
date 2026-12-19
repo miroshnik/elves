@@ -9,7 +9,11 @@ interface Hint {
 }
 
 /** knip reporter: configuration hints as a JSON line on stdout. */
-declare function report(options: { cwd: string; configurationHints: Hint[]; isDisableConfigHints?: boolean }): void;
+declare function report(options: {
+  cwd: string;
+  configurationHints: Hint[];
+  isDisableConfigHints?: boolean;
+}): void;
 declare namespace report {
   /** Path of the reporter file — for `knip --reporter`. */
   const file: string;

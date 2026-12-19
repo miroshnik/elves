@@ -14,7 +14,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import locale from "../../github/scripts/locale.ts";
@@ -23,7 +31,13 @@ import type { Model } from "./architecture.ts";
 import knipHints from "./knip-hints.cjs";
 import { lintProblems } from "./lint-config.ts";
 import { PACKAGE_TOOLS } from "./package-run.ts";
-import { commentsOf, decisionFolder, EXCEPTIONS_DIR, exceptionFile, stringsOf } from "./speclib.ts";
+import {
+  commentsOf,
+  decisionFolder,
+  EXCEPTIONS_DIR,
+  exceptionFile,
+  stringsOf,
+} from "./speclib.ts";
 
 /**
  * Harness test names are in the project language (`language` in `.agents/elves.json` of the directory the runner runs
@@ -123,15 +137,25 @@ export interface Mark {
 }
 
 // a mark starts the comment text; the reason runs to the end of the line, without a block comment's closing
-const MARK = /^spec-(outside|exception)\(([^()\s]*)\)\s*(?:#(\d+))?\s*:?\s*(.*?)\s*(?:\*\/|-->)?\s*$/;
+const MARK =
+  /^spec-(outside|exception)\(([^()\s]*)\)\s*(?:#(\d+))?\s*:?\s*(.*?)\s*(?:\*\/|-->)?\s*$/;
 // not a JS file: the mark right after the comment start — //, /*, * of a block, #, --, <!--, ;
-const MARK_LINE = /(?:^|\s)(?:\/\/|\/\*+|\*|#|--|<!--|;)\s*(spec-(?:outside|exception)\(.*)$/;
+const MARK_LINE =
+  /(?:^|\s)(?:\/\/|\/\*+|\*|#|--|<!--|;)\s*(spec-(?:outside|exception)\(.*)$/;
 
 function markOf(file: string, line: number, text: string): Mark | null {
   const m = MARK.exec(text);
   if (!m) return null;
   const [decision, ...rule] = m[2]!.split("/");
-  return { kind: m[1] as Mark["kind"], decision: decision!, ...(rule.length ? { rule: rule.join("/") } : {}), ...(m[3] ? { issue: Number(m[3]) } : {}), reason: m[4]!, file, line };
+  return {
+    kind: m[1] as Mark["kind"],
+    decision: decision!,
+    ...(rule.length ? { rule: rule.join("/") } : {}),
+    ...(m[3] ? { issue: Number(m[3]) } : {}),
+    reason: m[4]!,
+    file,
+    line,
+  };
 }
 
 // a JSON string or a structural token: number values, true and null carry no marks — skipped
@@ -152,8 +176,10 @@ function jsonNotes(text: string): [number, string][] {
     if (t === "{" || t === "[") notes.push(note && t === "[");
     else if (t === "}" || t === "]") notes.pop();
     else if (t.startsWith('"')) {
-      if (note || (notes.length === 2 && notes[1])) out.push([m.index, JSON.parse(t) as string]);
-      else if (notes.length === 1 && (prev === "{" || prev === ",")) key = JSON.parse(t) as string;
+      if (note || (notes.length === 2 && notes[1]))
+        out.push([m.index, JSON.parse(t) as string]);
+      else if (notes.length === 1 && (prev === "{" || prev === ","))
+        key = JSON.parse(t) as string;
     }
     prev = t;
   }
@@ -197,7 +223,11 @@ export function marksIn(file: string, text: string): Mark[] {
     if (!comment.includes("spec-")) continue;
     const first = text.slice(0, at).split("\n").length;
     comment.split("\n").forEach((l, i) => {
-      const mark = markOf(file, first + i, l.replace(/^\s*(?:\/\/+|\/\*+|\*+)?\s*/, ""));
+      const mark = markOf(
+        file,
+        first + i,
+        l.replace(/^\s*(?:\/\/+|\/\*+|\*+)?\s*/, ""),
+      );
       if (mark) out.push(mark);
     });
   }
@@ -216,12 +246,25 @@ export function exceptionsIn(dir?: string, section?: string): Exception[] {
   // from the test file's location, not from cwd: a monorepo package's runner runs from its own directory
   const caller = dir === undefined ? callerFolder() : null;
   const folder = dir ?? caller?.abs;
-  if (folder === undefined) throw new Error("exceptionsIn: not called from a test file — pass the decision folder's directory");
-  const own = section ?? (caller ? path.posix.basename(caller.file).split(".")[0] : undefined);
+  if (folder === undefined)
+    throw new Error(
+      "exceptionsIn: not called from a test file — pass the decision folder's directory",
+    );
+  const own =
+    section ??
+    (caller ? path.posix.basename(caller.file).split(".")[0] : undefined);
   const at = path.join(folder, EXCEPTIONS_DIR);
-  return [...exceptionFiles(at), ...(own ? exceptionFiles(path.join(at, own)) : [])].filter((e, i, all) => {
-    const twin = all.findIndex((x) => x.item === e.item && (x.rule ?? "") === (e.rule ?? ""));
-    if (twin < i) throw new Error(`exception ${e.item}${e.rule ? ` (${e.rule})` : ""} is in two files: ${all[twin]!.file}, ${e.file} — keep one`);
+  return [
+    ...exceptionFiles(at),
+    ...(own ? exceptionFiles(path.join(at, own)) : []),
+  ].filter((e, i, all) => {
+    const twin = all.findIndex(
+      (x) => x.item === e.item && (x.rule ?? "") === (e.rule ?? ""),
+    );
+    if (twin < i)
+      throw new Error(
+        `exception ${e.item}${e.rule ? ` (${e.rule})` : ""} is in two files: ${all[twin]!.file}, ${e.file} — keep one`,
+      );
     return true;
   });
 }
@@ -249,19 +292,34 @@ export function exceptionFiles(at: string): Exception[] {
   for (const name of names) {
     const abs = path.resolve(at, name);
     const file = shownPath(abs);
-    if (!name.endsWith(".json")) throw new Error(`${file}: an exception is an <element>.json file with { item, issue, reason }`);
+    if (!name.endsWith(".json"))
+      throw new Error(
+        `${file}: an exception is an <element>.json file with { item, issue, reason }`,
+      );
     let data: Partial<Exception>;
     try {
       data = JSON.parse(readFileSync(abs, "utf8")) as Partial<Exception>;
     } catch (e) {
       throw new Error(`${file}: not JSON — ${(e as Error).message}`);
     }
-    if (!data || typeof data !== "object" || typeof data.item !== "string") throw new Error(`${file}: an exception is { item, issue, reason }, rule is optional`);
+    if (!data || typeof data !== "object" || typeof data.item !== "string")
+      throw new Error(
+        `${file}: an exception is { item, issue, reason }, rule is optional`,
+      );
     const key = `${data.rule ?? ""}\0${data.item}`;
     const twin = seen.get(key);
-    if (twin) throw new Error(`exception ${data.item}${data.rule ? ` (${data.rule})` : ""} is in two files: ${twin}, ${file} — keep one`);
+    if (twin)
+      throw new Error(
+        `exception ${data.item}${data.rule ? ` (${data.rule})` : ""} is in two files: ${twin}, ${file} — keep one`,
+      );
     seen.set(key, file);
-    out.push({ item: data.item, issue: data.issue as number, reason: String(data.reason ?? ""), ...(data.rule ? { rule: data.rule } : {}), file });
+    out.push({
+      item: data.item,
+      issue: data.issue as number,
+      reason: String(data.reason ?? ""),
+      ...(data.rule ? { rule: data.rule } : {}),
+      file,
+    });
   }
   return out;
 }
@@ -282,14 +340,21 @@ function repoRoot(): string {
 /** A file path for a hint: from the repository root; outside the repository — absolute. */
 function shownPath(abs: string): string {
   const rel = path.relative(repoRoot(), abs);
-  return (rel.startsWith("..") || path.isAbsolute(rel) ? abs : rel).split(path.sep).join("/");
+  return (rel.startsWith("..") || path.isAbsolute(rel) ? abs : rel)
+    .split(path.sep)
+    .join("/");
 }
 
 /**
  * The calling test's decision folder: from the project root (`tests/<kind>/<name>`, outside `tests/` — the file's
  * directory), its absolute path and the project root (the directory with the `tests/` tree) that `rel` is counted from.
  */
-function callerFolder(): { rel: string; abs: string; base: string; file: string } | null {
+function callerFolder(): {
+  rel: string;
+  abs: string;
+  base: string;
+  file: string;
+} | null {
   const t = testFileAt(new Error().stack ?? "", process.cwd());
   if (!t) return null;
   const rel = folderOf(t.rel);
@@ -300,7 +365,9 @@ function callerFolder(): { rel: string; abs: string; base: string; file: string 
 /** A test file's decision folder from the project root: `tests/<kind>/<name>`; outside `tests/` — its directory. */
 function folderOf(file: string): string {
   const parts = file.split("/");
-  return parts[0] === "tests" && parts.length > 3 ? parts.slice(0, 3).join("/") : path.posix.dirname(file);
+  return parts[0] === "tests" && parts.length > 3
+    ? parts.slice(0, 3).join("/")
+    : path.posix.dirname(file);
 }
 
 /**
@@ -316,7 +383,11 @@ function filesUnder(rel: string, base = process.cwd()): string[] {
   }
   return entries
     .filter((e) => !e.name.startsWith(".") && e.name !== "node_modules")
-    .flatMap((e) => (e.isDirectory() ? filesUnder(`${rel}/${e.name}`, base) : [`${rel}/${e.name}`]))
+    .flatMap((e) =>
+      e.isDirectory()
+        ? filesUnder(`${rel}/${e.name}`, base)
+        : [`${rel}/${e.name}`],
+    )
     .sort();
 }
 
@@ -329,7 +400,11 @@ function misplacedExceptions(it: It): void {
   const caller = callerFolder();
   if (caller === null) return;
   const { rel: folder, base } = caller;
-  if (decisionFolder(`${folder}/_`) !== folder || seen.has(`misplaced\0${folder}`)) return;
+  if (
+    decisionFolder(`${folder}/_`) !== folder ||
+    seen.has(`misplaced\0${folder}`)
+  )
+    return;
   seen.add(`misplaced\0${folder}`);
   const misplaced = filesUnder(folder, base).flatMap((f) => {
     const error = exceptionFile(f)?.error;
@@ -363,15 +438,30 @@ const ledgers = new WeakMap<It, Map<string, RuleLedger>>();
  * Rules of other files of the folder (subfolders with a shared `exceptions/`) run in another process or later — their
  * check looks them up as strings in the code of those files.
  */
-function unknownRules(it: It, rule: string | undefined, exceptions: readonly Exception[], marks: readonly Mark[]): void {
+function unknownRules(
+  it: It,
+  rule: string | undefined,
+  exceptions: readonly Exception[],
+  marks: readonly Mark[],
+): void {
   const caller = testFileAt(new Error().stack ?? "", process.cwd());
   const file = caller?.rel ?? "";
   const byFile = ledgers.get(it) ?? new Map<string, RuleLedger>();
   ledgers.set(it, byFile);
-  const ledger = byFile.get(file) ?? { rules: new Set<string>(), skipped: [], marks: [] };
+  const ledger = byFile.get(file) ?? {
+    rules: new Set<string>(),
+    skipped: [],
+    marks: [],
+  };
   byFile.set(file, ledger);
   if (rule) ledger.rules.add(rule);
-  const reconcile = <X extends { rule?: string }>(list: X[], add: readonly X[], name: string, id: (x: X) => string, line: (x: X, have: string) => string): void => {
+  const reconcile = <X extends { rule?: string }>(
+    list: X[],
+    add: readonly X[],
+    name: string,
+    id: (x: X) => string,
+    line: (x: X, have: string) => string,
+  ): void => {
     if (!add.length) return;
     const first = !list.length;
     list.push(...add);
@@ -381,12 +471,19 @@ function unknownRules(it: It, rule: string | undefined, exceptions: readonly Exc
       let elsewhere: Set<string> | null = null;
       for (const x of list) {
         if (ledger.rules.has(x.rule!)) continue;
-        elsewhere ??= caller ? stringsBeside(caller.rel, caller.abs.slice(0, caller.abs.length - caller.rel.length)) : new Set();
+        elsewhere ??= caller
+          ? stringsBeside(
+              caller.rel,
+              caller.abs.slice(0, caller.abs.length - caller.rel.length),
+            )
+          : new Set();
         if (!elsewhere.has(x.rule!)) lost.set(id(x), x);
       }
       if (!lost.size) return;
       const rules = [...ledger.rules].sort();
-      const have = rules.length ? `the file's invariants have: ${rules.join(", ")}` : "the file's invariants have no rule";
+      const have = rules.length
+        ? `the file's invariants have: ${rules.join(", ")}`
+        : "the file's invariants have no rule";
       throw new Error([...lost.values()].map((x) => line(x, have)).join("\n"));
     });
   };
@@ -396,9 +493,17 @@ function unknownRules(it: It, rule: string | undefined, exceptions: readonly Exc
     exceptions.filter((e) => e.rule && e.rule !== rule),
     N.spec.harness.exceptionRules,
     (e) => e.file ?? `${e.rule}\0${e.item}`,
-    (e, have) => `${e.file ?? `exception ${e.item}`}: no invariant of the folder has rule «${e.rule}» (${have}) — fix the rule or ${e.file ? "delete the file" : "remove the exception"}`,
+    (e, have) =>
+      `${e.file ?? `exception ${e.item}`}: no invariant of the folder has rule «${e.rule}» (${have}) — fix the rule or ${e.file ? "delete the file" : "remove the exception"}`,
   );
-  reconcile(ledger.marks, marks, N.spec.harness.markRules, (m) => `${m.file}:${m.line}`, (m, have) => `${m.file}:${m.line}: no invariant of the folder has rule «${m.rule}» (${have}) — fix the mark or remove it`);
+  reconcile(
+    ledger.marks,
+    marks,
+    N.spec.harness.markRules,
+    (m) => `${m.file}:${m.line}`,
+    (m, have) =>
+      `${m.file}:${m.line}: no invariant of the folder has rule «${m.rule}» (${have}) — fix the mark or remove it`,
+  );
 }
 
 /**
@@ -409,7 +514,8 @@ function stringsBeside(file: string, base: string): Set<string> {
   const out = new Set<string>();
   for (const f of filesUnder(folderOf(file), base)) {
     if (f === file || !CODE.test(f)) continue;
-    for (const s of stringsOf(readFileSync(path.resolve(base, f), "utf8"), f)) out.add(s);
+    for (const s of stringsOf(readFileSync(path.resolve(base, f), "utf8"), f))
+      out.add(s);
   }
   return out;
 }
@@ -418,7 +524,12 @@ function stringsBeside(file: string, base: string): Set<string> {
  * What to do with an unneeded exception: remove the mark, delete the exception file, and an exception without a file —
  * remove it from the list.
  */
-const dropHint = (e: Exception): string => (e.line ? `remove the mark in ${e.file}:${e.line}` : e.file ? `remove the exception: delete ${e.file}` : "remove the exception");
+const dropHint = (e: Exception): string =>
+  e.line
+    ? `remove the mark in ${e.file}:${e.line}`
+    : e.file
+      ? `remove the exception: delete ${e.file}`
+      : "remove the exception";
 
 /**
  * The folder's marks in element files (`fileOf`): "outside scope" and exceptions by element key; marks with another
@@ -426,8 +537,17 @@ const dropHint = (e: Exception): string => (e.line ? `remove the mark in ${e.fil
  * one it belongs to is unknown. `fileOf` is read from the project root the decision folder is counted from, not from
  * the runner's cwd; a path with no file is a failing test, not a skip: the mark is there, the harness wouldn't see it.
  */
-function elementMarks<T>(it: It, spec: Invariant<T>, key: (item: T) => string, tag: string): { outside: Outside[]; exceptions: Exception[]; skipped: Mark[] } {
-  const out = { outside: [] as Outside[], exceptions: [] as Exception[], skipped: [] as Mark[] };
+function elementMarks<T>(
+  it: It,
+  spec: Invariant<T>,
+  key: (item: T) => string,
+  tag: string,
+): { outside: Outside[]; exceptions: Exception[]; skipped: Mark[] } {
+  const out = {
+    outside: [] as Outside[],
+    exceptions: [] as Exception[],
+    skipped: [] as Mark[],
+  };
   const folder = spec.fileOf && callerFolder();
   if (!folder) return out;
   // a topic's name — all its sections, a section's (the test file's name, as in exceptionsIn) — only its own
@@ -446,7 +566,10 @@ function elementMarks<T>(it: It, spec: Invariant<T>, key: (item: T) => string, t
     try {
       text = readFileSync(path.resolve(folder.base, file), "utf8");
     } catch (e) {
-      const why = (e as NodeJS.ErrnoException).code === "ENOENT" ? "no such file: fileOf is a path from the project root (the directory with tests/), without a correction for the runner's cwd" : (e as Error).message;
+      const why =
+        (e as NodeJS.ErrnoException).code === "ENOENT"
+          ? "no such file: fileOf is a path from the project root (the directory with tests/), without a correction for the runner's cwd"
+          : (e as Error).message;
       missing.push(`${keys.join(", ")}: fileOf ${file} — ${why}`);
       continue;
     }
@@ -455,25 +578,55 @@ function elementMarks<T>(it: It, spec: Invariant<T>, key: (item: T) => string, t
     const shown = path.isAbsolute(file) ? shownPath(file) : file;
     const all = marksIn(shown, text);
     // a name no topic or section has — the mark is taken by nobody and the element silently turns red or stays out
-    const known = all.some((m) => m.decision !== topic && m.decision !== section) ? decisionNames(folder.base) : null;
+    const known = all.some(
+      (m) => m.decision !== topic && m.decision !== section,
+    )
+      ? decisionNames(folder.base)
+      : null;
     for (const m of all) {
-      if (!known || known.has(m.decision) || m.decision === topic || m.decision === section) continue;
+      if (
+        !known ||
+        known.has(m.decision) ||
+        m.decision === topic ||
+        m.decision === section
+      )
+        continue;
       const at = `${m.file}:${m.line}`;
       if (seen.has(`mark\0${at}`)) continue;
       seen.add(`mark\0${at}`);
-      unknown.push(`${at}: spec-${m.kind}(${m.decision}) — no topic or section of tests/ is named «${m.decision}»: a topic's name takes the file out of all its sections, a section's — out of that section's invariants`);
+      unknown.push(
+        `${at}: spec-${m.kind}(${m.decision}) — no topic or section of tests/ is named «${m.decision}»: a topic's name takes the file out of all its sections, a section's — out of that section's invariants`,
+      );
     }
-    const mine = all.filter((m) => m.decision === topic || m.decision === section);
+    const mine = all.filter(
+      (m) => m.decision === topic || m.decision === section,
+    );
     out.skipped.push(...mine.filter((m) => m.rule && m.rule !== spec.rule));
     const marks = mine.filter((m) => !m.rule || m.rule === spec.rule);
     if (!marks.length) continue;
     if (keys.length > 1) {
-      shared.push(`${shown}:${marks[0]!.line}: the mark is read by elements ${keys.join(", ")} — which one it belongs to is unknown: an element without its own file goes to outside and exceptions/`);
+      shared.push(
+        `${shown}:${marks[0]!.line}: the mark is read by elements ${keys.join(", ")} — which one it belongs to is unknown: an element without its own file goes to outside and exceptions/`,
+      );
       continue;
     }
     for (const m of marks) {
-      if (m.kind === "outside") out.outside.push({ item: keys[0]!, reason: m.reason, file: shown, line: m.line });
-      else out.exceptions.push({ item: keys[0]!, issue: m.issue ?? 0, reason: m.reason, ...(m.rule ? { rule: m.rule } : {}), file: shown, line: m.line });
+      if (m.kind === "outside")
+        out.outside.push({
+          item: keys[0]!,
+          reason: m.reason,
+          file: shown,
+          line: m.line,
+        });
+      else
+        out.exceptions.push({
+          item: keys[0]!,
+          issue: m.issue ?? 0,
+          reason: m.reason,
+          ...(m.rule ? { rule: m.rule } : {}),
+          file: shown,
+          line: m.line,
+        });
     }
   }
   if (shared.length) {
@@ -524,27 +677,53 @@ export function invariant<T>(it: It, spec: Invariant<T>): void {
   const N = localeNames();
   // several conventions over one registry in one describe: the rule tells the service tests apart
   const tag = spec.rule ? ` (${spec.rule})` : "";
-  it(locale.fill(N.spec.harness.registryNotEmpty, { registry: spec.registry, tag }), () => {
-    if (!spec.items.length) throw new Error(`registry «${spec.registry}» is empty — nothing to check: the registry's path or query is wrong`);
-  });
+  it(
+    locale.fill(N.spec.harness.registryNotEmpty, {
+      registry: spec.registry,
+      tag,
+    }),
+    () => {
+      if (!spec.items.length)
+        throw new Error(
+          `registry «${spec.registry}» is empty — nothing to check: the registry's path or query is wrong`,
+        );
+    },
+  );
   const key = spec.key ?? spec.name;
   const byKey = new Map(spec.items.map((item) => [key(item), item]));
   if (spec.includes?.length) {
-    it(locale.fill(N.spec.harness.registryFinds, { registry: spec.registry, items: spec.includes.join(", "), tag }), () => {
-      const missing = spec.includes!.filter((k) => !byKey.has(k));
-      if (missing.length) throw new Error(`registry «${spec.registry}» lacks: ${missing.join(", ")} — the registry's query lost elements`);
-    });
+    it(
+      locale.fill(N.spec.harness.registryFinds, {
+        registry: spec.registry,
+        items: spec.includes.join(", "),
+        tag,
+      }),
+      () => {
+        const missing = spec.includes!.filter((k) => !byKey.has(k));
+        if (missing.length)
+          throw new Error(
+            `registry «${spec.registry}» lacks: ${missing.join(", ")} — the registry's query lost elements`,
+          );
+      },
+    );
   }
-  const violators = Array.isArray(spec.violator) ? spec.violator : [spec.violator as { name: string; item: T }];
+  const violators = Array.isArray(spec.violator)
+    ? spec.violator
+    : [spec.violator as { name: string; item: T }];
   for (const v of violators) {
-    it(locale.fill(N.spec.harness.violator, { tag, name: v.name }), async () => {
-      try {
-        await spec.check(v.item);
-      } catch {
-        return;
-      }
-      throw new Error(`the check passed on violator «${v.name}» — it checks nothing`);
-    });
+    it(
+      locale.fill(N.spec.harness.violator, { tag, name: v.name }),
+      async () => {
+        try {
+          await spec.check(v.item);
+        } catch {
+          return;
+        }
+        throw new Error(
+          `the check passed on violator «${v.name}» — it checks nothing`,
+        );
+      },
+    );
   }
   // a mark in the element's file is its record; the same record also in the test or exceptions/ — a failing test, and
   // the mark applies
@@ -553,22 +732,42 @@ export function invariant<T>(it: It, spec: Invariant<T>): void {
   const twice: string[] = [];
   for (const m of [...marks.outside, ...marks.exceptions]) {
     const at = `${m.file}:${m.line}`;
-    if (marked.has(m.item)) twice.push(`${m.item}: marks ${marked.get(m.item)} and ${at} — keep one`);
+    if (marked.has(m.item))
+      twice.push(`${m.item}: marks ${marked.get(m.item)} and ${at} — keep one`);
     else marked.set(m.item, at);
   }
   // an exception without a rule applies to all conventions of the folder, with a rule — only to its own
-  const listed = [...(spec.exceptions ?? []).filter((e) => !e.rule || e.rule === spec.rule), ...(spec.outside ?? [])] as (Exception | Outside)[];
-  for (const x of listed.filter((x) => marked.has(x.item))) twice.push(`${x.item}: mark ${marked.get(x.item)} and ${x.file ?? "outside in the test"} — keep one`);
+  const listed = [
+    ...(spec.exceptions ?? []).filter((e) => !e.rule || e.rule === spec.rule),
+    ...(spec.outside ?? []),
+  ] as (Exception | Outside)[];
+  for (const x of listed.filter((x) => marked.has(x.item)))
+    twice.push(
+      `${x.item}: mark ${marked.get(x.item)} and ${x.file ?? "outside in the test"} — keep one`,
+    );
   if (twice.length) {
     it(locale.fill(N.spec.harness.oneRecord, { tag }), () => {
       throw new Error(twice.join("\n"));
     });
   }
-  const unmarked = <X extends { item: string }>(xs: readonly X[] | undefined): X[] => (xs ?? []).filter((x) => !marked.has(x.item));
-  const excepted = new Map([...unmarked(spec.exceptions).filter((e) => !e.rule || e.rule === spec.rule), ...marks.exceptions].map((e) => [e.item, e]));
-  const outside = new Map<string, Outside>([...unmarked(spec.outside), ...marks.outside].map((o) => [o.item, o]));
+  const unmarked = <X extends { item: string }>(
+    xs: readonly X[] | undefined,
+  ): X[] => (xs ?? []).filter((x) => !marked.has(x.item));
+  const excepted = new Map(
+    [
+      ...unmarked(spec.exceptions).filter(
+        (e) => !e.rule || e.rule === spec.rule,
+      ),
+      ...marks.exceptions,
+    ].map((e) => [e.item, e]),
+  );
+  const outside = new Map<string, Outside>(
+    [...unmarked(spec.outside), ...marks.outside].map((o) => [o.item, o]),
+  );
   // by name, not in registry order: the order of files and queries depends on the machine, the spec doesn't
-  const named = spec.items.filter((item) => !excepted.has(key(item)) && !outside.has(key(item))).map((item) => ({ name: spec.name(item), item }));
+  const named = spec.items
+    .filter((item) => !excepted.has(key(item)) && !outside.has(key(item)))
+    .map((item) => ({ name: spec.name(item), item }));
   named.sort(byName);
   for (const { name, item } of named) {
     it(name, async () => {
@@ -576,35 +775,61 @@ export function invariant<T>(it: It, spec: Invariant<T>): void {
     });
   }
   // outside scope — deliberately, with the reason on the page; the element is gone — remove the scope record
-  for (const o of [...outside.values()].sort((a, b) => (a.item < b.item ? -1 : a.item > b.item ? 1 : 0))) {
+  for (const o of [...outside.values()].sort((a, b) =>
+    a.item < b.item ? -1 : a.item > b.item ? 1 : 0,
+  )) {
     const name = locale.fill(N.spec.harness.outside, { tag, item: o.item });
     meta(name, { reason: o.reason });
     it(name, () => {
-      if (!o.reason.trim()) throw new Error(`element ${o.item} outside scope has no reason${o.line ? ` — add the reason to the mark in ${o.file}:${o.line}` : ""}`);
-      if (!byKey.has(o.item)) throw new Error(`element ${o.item} is not in registry «${spec.registry}» — remove from scope`);
+      if (!o.reason.trim())
+        throw new Error(
+          `element ${o.item} outside scope has no reason${o.line ? ` — add the reason to the mark in ${o.file}:${o.line}` : ""}`,
+        );
+      if (!byKey.has(o.item))
+        throw new Error(
+          `element ${o.item} is not in registry «${spec.registry}» — remove from scope`,
+        );
     });
   }
   // ratchet: an exception lives while the element breaks the convention; once it complies — remove the exception
-  const exceptions = [...excepted.values()].sort((a, b) => (a.item < b.item ? -1 : a.item > b.item ? 1 : 0));
+  const exceptions = [...excepted.values()].sort((a, b) =>
+    a.item < b.item ? -1 : a.item > b.item ? 1 : 0,
+  );
   for (const e of exceptions) {
-    const name = locale.fill(N.spec.harness.exception, { tag, item: e.item, issue: e.issue });
+    const name = locale.fill(N.spec.harness.exception, {
+      tag,
+      item: e.item,
+      issue: e.issue,
+    });
     meta(name, { issue: e.issue, reason: e.reason });
     it(name, async () => {
-      if (!Number.isInteger(e.issue) || e.issue <= 0) throw new Error(`exception ${e.item} has no task — ${e.line ? `add #N to the mark in ${e.file}:${e.line}` : "issue: the number of the task that pays off the debt"}`);
-      if (!e.reason.trim()) throw new Error(`exception ${e.item} has no reason${e.line ? ` — add the reason to the mark in ${e.file}:${e.line}` : ""}`);
-      if (!byKey.has(e.item)) throw new Error(`element ${e.item} is not in registry «${spec.registry}» — ${dropHint(e)}`);
+      if (!Number.isInteger(e.issue) || e.issue <= 0)
+        throw new Error(
+          `exception ${e.item} has no task — ${e.line ? `add #N to the mark in ${e.file}:${e.line}` : "issue: the number of the task that pays off the debt"}`,
+        );
+      if (!e.reason.trim())
+        throw new Error(
+          `exception ${e.item} has no reason${e.line ? ` — add the reason to the mark in ${e.file}:${e.line}` : ""}`,
+        );
+      if (!byKey.has(e.item))
+        throw new Error(
+          `element ${e.item} is not in registry «${spec.registry}» — ${dropHint(e)}`,
+        );
       try {
         await spec.check(byKey.get(e.item)!);
       } catch {
         return;
       }
-      throw new Error(`${e.item} already complies with the convention — ${dropHint(e)} (#${e.issue})`);
+      throw new Error(
+        `${e.item} already complies with the convention — ${dropHint(e)} (#${e.issue})`,
+      );
     });
   }
   unknownRules(it, spec.rule, spec.exceptions ?? [], marks.skipped);
 }
 
-const byName = (a: { name: string }, b: { name: string }): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+const byName = (a: { name: string }, b: { name: string }): number =>
+  a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 
 /** A linter message about code: the rule (null — not a rule, e.g. a parse error) and the text. */
 export interface LintMessage {
@@ -649,29 +874,46 @@ export function examples(it: It, spec: Examples): void {
   const fires = async (e: Example): Promise<LintMessage[]> => {
     const messages = await spec.linter.lint(e.code, e.path);
     const fatal = messages.find((m) => m.fatal);
-    if (fatal) throw new Error(`the example doesn't parse: ${e.path} — ${fatal.message}`);
+    if (fatal)
+      throw new Error(
+        `the example doesn't parse: ${e.path} — ${fatal.message}`,
+      );
     return messages.filter((m) => m.ruleId === spec.rule);
   };
   const N = localeNames();
   if (!spec.bad.length) {
     it(locale.fill(N.spec.harness.badExample, { rule: spec.rule }), () => {
-      throw new Error(`rule ${spec.rule} has no «not allowed» example — nothing proves it can fail`);
+      throw new Error(
+        `rule ${spec.rule} has no «not allowed» example — nothing proves it can fail`,
+      );
     });
   }
-  for (const e of [...spec.bad.map((x) => [N.spec.harness.bad, x] as const), ...(spec.good ?? []).map((x) => [N.spec.harness.good, x] as const), ...(spec.outside ?? []).map((x) => [N.spec.harness.outsideExample, x] as const)]) {
+  for (const e of [
+    ...spec.bad.map((x) => [N.spec.harness.bad, x] as const),
+    ...(spec.good ?? []).map((x) => [N.spec.harness.good, x] as const),
+    ...(spec.outside ?? []).map(
+      (x) => [N.spec.harness.outsideExample, x] as const,
+    ),
+  ]) {
     meta(`${e[0]}: ${e[1].name}`, { path: e[1].path, code: e[1].code });
   }
   for (const e of spec.bad) {
     it(`${N.spec.harness.bad}: ${e.name}`, async () => {
       const hits = (await fires(e)).length;
-      if (e.count !== undefined && hits !== e.count) throw new Error(`rule ${spec.rule} fired ${hits} ${hits === 1 ? "time" : "times"}, expected ${e.count} — ${e.path}`);
+      if (e.count !== undefined && hits !== e.count)
+        throw new Error(
+          `rule ${spec.rule} fired ${hits} ${hits === 1 ? "time" : "times"}, expected ${e.count} — ${e.path}`,
+        );
       if (!hits) throw new Error(`rule ${spec.rule} didn't fire: ${e.path}`);
     });
   }
   const silent = (label: string) => (e: Example) =>
     it(`${label}: ${e.name}`, async () => {
       const hit = await fires(e);
-      if (hit.length) throw new Error(`rule ${spec.rule} fired: ${e.path} — ${hit.map((m) => m.message).join("; ")}`);
+      if (hit.length)
+        throw new Error(
+          `rule ${spec.rule} fired: ${e.path} — ${hit.map((m) => m.message).join("; ")}`,
+        );
     });
   (spec.good ?? []).forEach(silent(N.spec.harness.good));
   (spec.outside ?? []).forEach(silent(N.spec.harness.outsideExample));
@@ -686,11 +928,33 @@ export function bunLinter(opts: { cwd?: string } = {}): Linter {
   const cwd = path.resolve(opts.cwd ?? process.cwd());
   return {
     async lint(code, filePath) {
-      const r = spawnSync(process.execPath, ["--no-env-file", "lint", "--no-script", "--format", "json", "--stdin", "--stdin-filename", filePath], { cwd, input: code, encoding: "utf8" });
+      const r = spawnSync(
+        process.execPath,
+        [
+          "--no-env-file",
+          "lint",
+          "--no-script",
+          "--format",
+          "json",
+          "--stdin",
+          "--stdin-filename",
+          filePath,
+        ],
+        { cwd, input: code, encoding: "utf8" },
+      );
       // 0 — clean, 1 — there are errors; anything else is a config or linter failure, not "the rule is silent"
-      if (r.error || (r.status !== 0 && r.status !== 1)) throw new Error(`bun lint failed on ${filePath}: ${r.error?.message ?? (r.stderr || r.stdout).trim()}`);
+      if (r.error || (r.status !== 0 && r.status !== 1))
+        throw new Error(
+          `bun lint failed on ${filePath}: ${r.error?.message ?? (r.stderr || r.stdout).trim()}`,
+        );
       const results = JSON.parse(r.stdout) as { messages: LintMessage[] }[];
-      return results.flatMap((x) => x.messages.map((m) => ({ ruleId: m.ruleId, message: m.message, fatal: m.fatal })));
+      return results.flatMap((x) =>
+        x.messages.map((m) => ({
+          ruleId: m.ruleId,
+          message: m.message,
+          fatal: m.fatal,
+        })),
+      );
     },
   };
 }
@@ -701,7 +965,9 @@ export function bunLinter(opts: { cwd?: string } = {}): Linter {
  */
 export function lintRules(it: It, opts: { root?: string } = {}): void {
   it(localeNames().spec.harness.lintRules, async () => {
-    const problems = await lintProblems(path.resolve(opts.root ?? process.cwd()));
+    const problems = await lintProblems(
+      path.resolve(opts.root ?? process.cwd()),
+    );
     if (problems.length) throw new Error(problems.join("\n"));
   });
 }
@@ -715,8 +981,15 @@ export interface Disable {
 }
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage"]);
-const DIRECTIVE = /^(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=\s|\*\/|$)([^\n]*?)(?:\*\/|$)/m;
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "coverage",
+]);
+const DIRECTIVE =
+  /^(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=\s|\*\/|$)([^\n]*?)(?:\*\/|$)/m;
 
 /** A code file for a registry over sources: path from the root and text. */
 export interface SourceFile {
@@ -758,7 +1031,8 @@ export function codeFiles(root: string, dirs: string[]): string[] {
       entries = readdirSync(path.join(root, rel), { withFileTypes: true });
     } catch (e) {
       // not a directory — a code file on its own
-      if ((e as { code?: string }).code === "ENOTDIR" && CODE.test(rel)) out.add(rel);
+      if ((e as { code?: string }).code === "ENOTDIR" && CODE.test(rel))
+        out.add(rel);
       return;
     }
     for (const e of entries) {
@@ -800,7 +1074,10 @@ export function disablesIn(file: string, text: string): Disable[] {
     out.push({
       file,
       line: text.slice(0, at).split("\n").length,
-      rules: head!.split(",").map((r) => r.trim()).filter(Boolean),
+      rules: head!
+        .split(",")
+        .map((r) => r.trim())
+        .filter(Boolean),
       description: desc.join(" -- ").trim(),
     });
   }
@@ -813,27 +1090,64 @@ export function disablesIn(file: string, text: string): Disable[] {
  * both the rules and this check inside the linter — hence it's a test, not a lint rule. No code files — a failing
  * test: the path is wrong. The ratchet (a disable no longer silences anything) is in `[lint]` of `bunfig.toml` (`lintRules`).
  */
-export function lintExceptions(it: It, opts: { root: string; dirs?: string[] }): void {
+export function lintExceptions(
+  it: It,
+  opts: { root: string; dirs?: string[] },
+): void {
   const dirs = opts.dirs ?? ["src"];
   const files = codeFiles(opts.root, dirs);
   const N = localeNames();
   it(locale.fill(N.spec.harness.codeFiles, { dirs: dirs.join(", ") }), () => {
-    if (!files.length) throw new Error(`no code files in ${dirs.join(", ")} — the path is wrong`);
+    if (!files.length)
+      throw new Error(
+        `no code files in ${dirs.join(", ")} — the path is wrong`,
+      );
   });
   for (const file of files) {
     const text = readFileSync(path.join(opts.root, file), "utf8");
     if (!text.includes("eslint-disable")) continue;
     const disables = disablesIn(file, text);
     if (!disables.length) continue;
-    const rules = [...new Set(disables.flatMap((d) => (d.rules.length ? d.rules : [N.spec.lint.allRules])))].sort();
+    const rules = [
+      ...new Set(
+        disables.flatMap((d) =>
+          d.rules.length ? d.rules : [N.spec.lint.allRules],
+        ),
+      ),
+    ].sort();
     // the disables' tasks go into the name: the spec shows which decision allows the exception
-    const issues = [...new Set(disables.map((d) => /^#(\d+)/.exec(d.description)?.[1]).filter((x): x is string => !!x).map(Number))].sort((a, b) => a - b);
-    const name = locale.fill(N.spec.harness.lintExceptions, { file, rules: rules.join(", "), issues: issues.length ? ` (${issues.map((n) => `#${n}`).join(", ")})` : "" });
-    meta(name, { disables: disables.map((d) => ({ line: d.line, rules: d.rules, description: d.description })) });
+    const issues = [
+      ...new Set(
+        disables
+          .map((d) => /^#(\d+)/.exec(d.description)?.[1])
+          .filter((x): x is string => !!x)
+          .map(Number),
+      ),
+    ].sort((a, b) => a - b);
+    const name = locale.fill(N.spec.harness.lintExceptions, {
+      file,
+      rules: rules.join(", "),
+      issues: issues.length
+        ? ` (${issues.map((n) => `#${n}`).join(", ")})`
+        : "",
+    });
+    meta(name, {
+      disables: disables.map((d) => ({
+        line: d.line,
+        rules: d.rules,
+        description: d.description,
+      })),
+    });
     it(name, () => {
       const bad = disables.flatMap((d) => {
-        if (!d.rules.length) return [`${d.file}:${d.line} — a disable without a rule name: a blanket eslint-disable silences everything, checks included`];
-        if (!/^#\d+\s+\S/.test(d.description)) return [`${d.file}:${d.line} — a disable without «-- #N reason»: ${d.rules.join(", ")}`];
+        if (!d.rules.length)
+          return [
+            `${d.file}:${d.line} — a disable without a rule name: a blanket eslint-disable silences everything, checks included`,
+          ];
+        if (!/^#\d+\s+\S/.test(d.description))
+          return [
+            `${d.file}:${d.line} — a disable without «-- #N reason»: ${d.rules.join(", ")}`,
+          ];
         return [];
       });
       if (bad.length) throw new Error(bad.join("\n"));
@@ -844,7 +1158,8 @@ export function lintExceptions(it: It, opts: { root: string; dirs?: string[] }):
 // a test file in the call stack: *.test.* / *.spec.* / *.e2e.* (V8 and JavaScriptCore; file:// — for ESM)
 // for a module's top-level frame Bun writes only the line, no column: "at /…/x.test.ts:4"
 // V8 writes an anonymous async function after await as the frame "at async <path>" — no name, no parentheses
-const STACK_FILE = /(?:\(|\bat\s+(?:async\s+)?)(?:file:\/\/)?(\/[^()\n]*?\.(?:test|spec|e2e)\.[cm]?[jt]sx?)(?=:\d+)/g;
+const STACK_FILE =
+  /(?:\(|\bat\s+(?:async\s+)?)(?:file:\/\/)?(\/[^()\n]*?\.(?:test|spec|e2e)\.[cm]?[jt]sx?)(?=:\d+)/g;
 const seen = new Set<string>();
 const journaled = new Set<string>();
 let journalFile: string | null = null;
@@ -867,12 +1182,17 @@ export function testFileIn(stack: string, root: string): string | null {
  * project root (a monorepo package's directory) or inside its `tests/` (a package of tests, #754) — `rel` from the
  * directory with that `tests/`, not from the runner's cwd.
  */
-function testFileAt(stack: string, root: string): { rel: string; abs: string } | null {
+function testFileAt(
+  stack: string,
+  root: string,
+): { rel: string; abs: string } | null {
   for (const m of stack.matchAll(STACK_FILE)) {
     const abs = m[1]!;
     const rel = path.relative(root, abs).split(path.sep).join("/");
     const i = abs.indexOf("/tests/");
-    const inTests = i >= 0 && !path.relative(abs.slice(0, i + "/tests".length), root).startsWith("..");
+    const inTests =
+      i >= 0 &&
+      !path.relative(abs.slice(0, i + "/tests".length), root).startsWith("..");
     if (!rel.startsWith("..") && !inTests) return { rel, abs };
     if (i >= 0) return { rel: abs.slice(i + 1), abs };
   }
@@ -886,7 +1206,11 @@ let metaFile: string | null = null;
  * JSON line `{ file, test, … }` in `.spec-meta/<process>.jsonl` (`SPEC_META` — another directory); the test file comes
  * from the registration stack. The standard's page shows them under the test's line.
  */
-function meta(test: string, data: object, file: string | null = callerTest(process.cwd())): void {
+function meta(
+  test: string,
+  data: object,
+  file: string | null = callerTest(process.cwd()),
+): void {
   const root = process.cwd();
   if (!file) return;
   const key = `meta\0${file}\0${test}`;
@@ -895,7 +1219,10 @@ function meta(test: string, data: object, file: string | null = callerTest(proce
   if (!metaFile) {
     const dir = path.resolve(root, process.env["SPEC_META"] ?? ".spec-meta");
     mkdirSync(dir, { recursive: true });
-    metaFile = path.join(dir, `${process.pid}-${Math.random().toString(36).slice(2, 10)}.jsonl`);
+    metaFile = path.join(
+      dir,
+      `${process.pid}-${Math.random().toString(36).slice(2, 10)}.jsonl`,
+    );
   }
   appendFileSync(metaFile, JSON.stringify({ file, test, ...data }) + "\n");
 }
@@ -907,28 +1234,43 @@ function meta(test: string, data: object, file: string | null = callerTest(proce
  * `.spec-journal/<process>.jsonl` (`SPEC_JOURNAL` — another directory, each runner has its own: `.spec-journal/unit`);
  * `spec-claims` checks it against the registry after all tests and shards have run.
  */
-export function journal(id: string, opts: { test?: string; root?: string } = {}): void {
+export function journal(
+  id: string,
+  opts: { test?: string; root?: string } = {},
+): void {
   const root = opts.root ?? process.cwd();
-  const test = opts.test ? path.relative(root, path.resolve(root, opts.test)).split(path.sep).join("/") : callerTest(root);
+  const test = opts.test
+    ? path
+        .relative(root, path.resolve(root, opts.test))
+        .split(path.sep)
+        .join("/")
+    : callerTest(root);
   const key = `${id}\0${test}`;
   if (journaled.has(key)) return;
   journaled.add(key);
   if (!journalFile) {
     const dir = journalDir(root);
     mkdirSync(dir, { recursive: true });
-    journalFile = path.join(dir, `${process.pid}-${Math.random().toString(36).slice(2, 10)}.jsonl`);
+    journalFile = path.join(
+      dir,
+      `${process.pid}-${Math.random().toString(36).slice(2, 10)}.jsonl`,
+    );
   }
   appendFileSync(journalFile, JSON.stringify({ id, test }) + "\n");
 }
 
-const journalDir = (root: string): string => path.resolve(root, process.env["SPEC_JOURNAL"] ?? ".spec-journal");
+const journalDir = (root: string): string =>
+  path.resolve(root, process.env["SPEC_JOURNAL"] ?? ".spec-journal");
 
 /**
  * The test run a process is in: a worker of `bun test --parallel` (`BUN_TEST_WORKER_ID` under Bun) — its coordinator's,
  * the parent's; any other process is a run of its own. A `bun test` without `--parallel` that a worker's test started
  * inherits the variable and is in that worker's run; Playwright under Node with an inherited variable — in its own.
  */
-const runOf = (): number => (process.versions["bun"] && process.env["BUN_TEST_WORKER_ID"] ? process.ppid : process.pid);
+const runOf = (): number =>
+  process.versions["bun"] && process.env["BUN_TEST_WORKER_ID"]
+    ? process.ppid
+    : process.pid;
 
 /**
  * Run start — logs of previous runs go away: otherwise a deleted test keeps "calling" an entry point. Called before
@@ -950,7 +1292,10 @@ export function resetJournal(opts: { root?: string } = {}): void {
     first = false;
   }
   if (first) {
-    for (const f of before.filter((f) => f.endsWith(".jsonl") || f.startsWith(".run-"))) rmSync(path.join(dir, f), { force: true });
+    for (const f of before.filter(
+      (f) => f.endsWith(".jsonl") || f.startsWith(".run-"),
+    ))
+      rmSync(path.join(dir, f), { force: true });
   }
   journalFile = null;
   journaled.clear();
@@ -979,7 +1324,12 @@ export function trace(from: string, to: string, message: string): void {
 const callLine = (c: Call): string => `${c.from} → ${c.to}: ${c.message}`;
 
 /** Diagram participants, when a model is given: modules, external systems, containers. */
-const modelParticipants = (m: Model): Set<string> => new Set([...Object.keys(m.modules), ...Object.keys(m.externals ?? {}), ...Object.keys(m.containers ?? {})]);
+const modelParticipants = (m: Model): Set<string> =>
+  new Set([
+    ...Object.keys(m.modules),
+    ...Object.keys(m.externals ?? {}),
+    ...Object.keys(m.containers ?? {}),
+  ]);
 
 /**
  * A capability scenario — a test whose trace of calls at model boundaries becomes a sequence diagram on the capability
@@ -1007,16 +1357,29 @@ export function sequence(
     meta(name, { ...(opts.id ? { id: opts.id } : {}), sequence: calls }, file);
     if (opts.model) {
       const known = modelParticipants(opts.model);
-      const unknown = [...new Set(calls.flatMap((c) => [c.from, c.to]).filter((x) => !known.has(x)))];
-      if (unknown.length) throw new Error(unknown.map((x) => `participant ${x} is not a model element`).join("\n"));
+      const unknown = [
+        ...new Set(
+          calls.flatMap((c) => [c.from, c.to]).filter((x) => !known.has(x)),
+        ),
+      ];
+      if (unknown.length)
+        throw new Error(
+          unknown
+            .map((x) => `participant ${x} is not a model element`)
+            .join("\n"),
+        );
     }
     if (opts.order?.length) {
       const lines = calls.map(callLine);
       let j = 0;
       for (const l of lines) if (l === opts.order[j]) j++;
       if (j < opts.order.length) {
-        const after = j ? `after «${opts.order[j - 1]}»` : "from the start of the scenario";
-        throw new Error(`the order of scenario «${name}» is broken: no «${opts.order[j]}» ${after}\ntrace:\n${lines.join("\n") || "— empty"}`);
+        const after = j
+          ? `after «${opts.order[j - 1]}»`
+          : "from the start of the scenario";
+        throw new Error(
+          `the order of scenario «${name}» is broken: no «${opts.order[j]}» ${after}\ntrace:\n${lines.join("\n") || "— empty"}`,
+        );
       }
     }
   });
@@ -1027,7 +1390,11 @@ const KNIP: [(n: Names) => string, string, string[]][] = [
   [(n) => n.spec.harness.knip.files, "file", ["files"]],
   [(n) => n.spec.harness.knip.exports, "export", ["exports", "nsExports"]],
   [(n) => n.spec.harness.knip.types, "type", ["types", "nsTypes"]],
-  [(n) => n.spec.harness.knip.dependencies, "dependency", ["dependencies", "devDependencies", "optionalPeerDependencies"]],
+  [
+    (n) => n.spec.harness.knip.dependencies,
+    "dependency",
+    ["dependencies", "devDependencies", "optionalPeerDependencies"],
+  ],
   [(n) => n.spec.harness.knip.unlisted, "unlisted", ["unlisted"]],
   [(n) => n.spec.harness.knip.unresolved, "unresolved", ["unresolved"]],
   // knip 6 kinds (JSONReportEntry): enum and namespace members, duplicate exports, binaries, the catalog
@@ -1036,10 +1403,18 @@ const KNIP: [(n: Names) => string, string, string[]][] = [
   [(n) => n.spec.harness.knip.duplicates, "duplicate", ["duplicates"]],
   [(n) => n.spec.harness.knip.binaries, "binary", ["binaries"]],
   [(n) => n.spec.harness.knip.catalog, "catalog", ["catalog"]],
-  [(n) => n.spec.harness.knip.catalogReferences, "catalogReference", ["catalogReferences"]],
+  [
+    (n) => n.spec.harness.knip.catalogReferences,
+    "catalogReference",
+    ["catalogReferences"],
+  ],
 ];
 // report row keys that aren't finding kinds: the file and the owners (CODEOWNERS)
-const KNIP_ROW = new Set(["file", "owners", ...KNIP.flatMap(([, , keys]) => keys)]);
+const KNIP_ROW = new Set([
+  "file",
+  "owners",
+  ...KNIP.flatMap(([, , keys]) => keys),
+]);
 // kinds whose key used to have no file (`dependency:lodash`) and covered the package in all workspaces
 const KEYED_BY_NAME = new Set(["dependency", "unlisted", "binary", "catalog"]);
 // the configuration hints reporter: knip's JSON doesn't have them; the path comes from the reporter itself
@@ -1047,7 +1422,10 @@ const HINTS_REPORTER = knipHints.file;
 
 type KnipItem = { name: string; namespace?: string };
 type KnipHint = { type: string; identifier: string; workspace?: string };
-type KnipReport = { issues?: Record<string, unknown>[]; configurationHints?: KnipHint[] };
+type KnipReport = {
+  issues?: Record<string, unknown>[];
+  configurationHints?: KnipHint[];
+};
 
 /**
  * A knip finding for display and the exception key: a file — its path, the rest — `<file>#<name>`. The file comes from
@@ -1055,14 +1433,20 @@ type KnipReport = { issues?: Record<string, unknown>[]; configurationHints?: Kni
  * import, for a catalog — the catalog file; a name in a namespace (an enum member, a catalog entry) —
  * `<namespace>.<name>`.
  */
-function knipShown(kind: string, file: string, item: KnipItem | KnipItem[]): string {
-  if (Array.isArray(item)) return `${file}#${item.map((x) => x.name).join(" = ")}`; // duplicates: one export's names
+function knipShown(
+  kind: string,
+  file: string,
+  item: KnipItem | KnipItem[],
+): string {
+  if (Array.isArray(item))
+    return `${file}#${item.map((x) => x.name).join(" = ")}`; // duplicates: one export's names
   if (kind === "file") return item.name;
   return `${file}#${item.namespace ? item.namespace + "." : ""}${item.name}`;
 }
 
 /** A configuration hint for display and the exception key (`hint:<…>`): workspace, hint type and what it names. */
-const hintShown = (h: KnipHint): string => `${h.workspace ?? "."}#${h.type}:${h.identifier}`;
+const hintShown = (h: KnipHint): string =>
+  `${h.workspace ?? "."}#${h.type}:${h.identifier}`;
 
 /** Parsed knip output: findings by kind (key → display), lines of unknown kinds, hints (null — not in the output). */
 interface KnipFindings {
@@ -1076,15 +1460,23 @@ interface KnipFindings {
  * display.
  */
 function knipFindings(report: KnipReport): KnipFindings {
-  const kinds = new Map(KNIP.map(([, kind]) => [kind, new Map<string, string>()]));
+  const kinds = new Map(
+    KNIP.map(([, kind]) => [kind, new Map<string, string>()]),
+  );
   const unknown = new Set<string>();
   for (const issue of report.issues ?? []) {
     const file = String(issue["file"] ?? "");
     for (const [, kind, keys] of KNIP) {
       for (const k of keys) {
-        for (const item of (issue[k] as (KnipItem | KnipItem[])[] | undefined) ?? []) {
+        for (const item of (issue[k] as
+          (KnipItem | KnipItem[])[] | undefined) ?? []) {
           // jq of the package's own command (PACKAGE_BUNX) in a script or a workflow step — the machine's utility
-          if (kind === "binary" && !Array.isArray(item) && PACKAGE_TOOLS.includes(item.name)) continue;
+          if (
+            kind === "binary" &&
+            !Array.isArray(item) &&
+            PACKAGE_TOOLS.includes(item.name)
+          )
+            continue;
           const shown = knipShown(kind, file, item);
           kinds.get(kind)!.set(`${kind}:${shown}`, shown);
         }
@@ -1092,9 +1484,18 @@ function knipFindings(report: KnipReport): KnipFindings {
     }
     // a kind the harness doesn't know (new in knip, cycles with --cycles) is not silence: the `catalog:` reference
     // was such a kind
-    for (const [k, v] of Object.entries(issue)) if (!KNIP_ROW.has(k) && Array.isArray(v) && v.length) unknown.add(`${k} (${file})`);
+    for (const [k, v] of Object.entries(issue))
+      if (!KNIP_ROW.has(k) && Array.isArray(v) && v.length)
+        unknown.add(`${k} (${file})`);
   }
-  const hints = Array.isArray(report.configurationHints) ? new Map(report.configurationHints.map((h) => [`hint:${hintShown(h)}`, hintShown(h)])) : null;
+  const hints = Array.isArray(report.configurationHints)
+    ? new Map(
+        report.configurationHints.map((h) => [
+          `hint:${hintShown(h)}`,
+          hintShown(h),
+        ]),
+      )
+    : null;
   return { kinds, unknown: [...unknown].sort(), hints };
 }
 
@@ -1108,7 +1509,10 @@ function knipOutput(text: string): KnipReport {
   } catch {
     const lines = text.split("\n").filter((l) => l.trim());
     if (!lines.length) throw new Error("empty output");
-    return Object.assign({}, ...lines.map((l) => JSON.parse(l) as KnipReport)) as KnipReport;
+    return Object.assign(
+      {},
+      ...lines.map((l) => JSON.parse(l) as KnipReport),
+    ) as KnipReport;
   }
 }
 
@@ -1159,8 +1563,14 @@ export function deadCode(it: It, opts: DeadCode): void {
   misplacedExceptions(it);
   const all = opts.exceptions ?? [];
   const own = all.filter((e) => e.rule === rule || (!e.rule && !rule));
-  const silenced = new Set([...own, ...all.filter((e) => !e.rule)].map((e) => e.item));
-  const open = (found: Map<string, string>) => [...found].filter(([key]) => !silenced.has(key)).map(([, shown]) => shown).sort();
+  const silenced = new Set(
+    [...own, ...all.filter((e) => !e.rule)].map((e) => e.item),
+  );
+  const open = (found: Map<string, string>) =>
+    [...found]
+      .filter(([key]) => !silenced.has(key))
+      .map(([, shown]) => shown)
+      .sort();
   const N = localeNames();
   for (const [name, kind] of KNIP) {
     it(name(N) + tag, () => {
@@ -1170,24 +1580,42 @@ export function deadCode(it: It, opts: DeadCode): void {
   }
   it(locale.fill(N.spec.harness.knip.known, { tag }), () => {
     const { unknown } = load();
-    if (unknown.length) throw new Error(`knip found what the harness doesn't parse: ${unknown.join(", ")} — exclude the kind from the knip run (--exclude) or update the spec skill`);
+    if (unknown.length)
+      throw new Error(
+        `knip found what the harness doesn't parse: ${unknown.join(", ")} — exclude the kind from the knip run (--exclude) or update the spec skill`,
+      );
   });
   if (hints) {
     it(locale.fill(N.spec.harness.knip.hints, { tag }), () => {
       const found = load().hints;
-      const reporter = path.relative(opts.root, HINTS_REPORTER).split(path.sep).join("/");
-      if (!found && opts.report) throw new Error(`report ${opts.report} has no configuration hints — generate it: knip --reporter json --reporter ${reporter} > ${opts.report} (or hints: false)`);
-      if (!found) throw new Error(`knip printed no configuration hints — reporter ${reporter} didn't run`);
+      const reporter = path
+        .relative(opts.root, HINTS_REPORTER)
+        .split(path.sep)
+        .join("/");
+      if (!found && opts.report)
+        throw new Error(
+          `report ${opts.report} has no configuration hints — generate it: knip --reporter json --reporter ${reporter} > ${opts.report} (or hints: false)`,
+        );
+      if (!found)
+        throw new Error(
+          `knip printed no configuration hints — reporter ${reporter} didn't run`,
+        );
       const left = open(found);
       if (left.length) throw new Error(left.join("\n"));
     });
   }
   for (const e of [...own].sort((a, b) => (a.item < b.item ? -1 : 1))) {
-    const name = locale.fill(N.spec.harness.exception, { tag, item: e.item, issue: e.issue });
+    const name = locale.fill(N.spec.harness.exception, {
+      tag,
+      item: e.item,
+      issue: e.issue,
+    });
     meta(name, { issue: e.issue, reason: e.reason });
     it(name, () => {
-      if (!Number.isInteger(e.issue) || e.issue <= 0) throw new Error(`exception ${e.item} has no task`);
-      if (!e.reason.trim()) throw new Error(`exception ${e.item} has no reason`);
+      if (!Number.isInteger(e.issue) || e.issue <= 0)
+        throw new Error(`exception ${e.item} has no task`);
+      if (!e.reason.trim())
+        throw new Error(`exception ${e.item} has no reason`);
       const kind = e.item.split(":")[0]!;
       const found = kind === "hint" ? load().hints : load().kinds.get(kind);
       if (found?.has(e.item)) return;
@@ -1197,11 +1625,19 @@ export function deadCode(it: It, opts: DeadCode): void {
         KEYED_BY_NAME.has(kind) && !name.includes("#")
           ? [...(found?.keys() ?? [])].filter((k) => {
               const tail = k.slice(k.lastIndexOf("#") + 1);
-              return tail === name || (kind === "catalog" && tail.endsWith("." + name));
+              return (
+                tail === name ||
+                (kind === "catalog" && tail.endsWith("." + name))
+              );
             })
           : [];
-      if (renames.length) throw new Error(`key ${e.item} has no file: the exception would hide ${name} in every workspace — rename it to ${renames.join(", ")} (#${e.issue})`);
-      throw new Error(`knip no longer finds ${e.item} — ${dropHint(e)} (#${e.issue})`);
+      if (renames.length)
+        throw new Error(
+          `key ${e.item} has no file: the exception would hide ${name} in every workspace — rename it to ${renames.join(", ")} (#${e.issue})`,
+        );
+      throw new Error(
+        `knip no longer finds ${e.item} — ${dropHint(e)} (#${e.issue})`,
+      );
     });
   }
   unknownRules(it, rule, all, []);
@@ -1213,21 +1649,40 @@ export function deadCode(it: It, opts: DeadCode): void {
  */
 function runKnip(opts: DeadCode, hints: boolean): KnipFindings {
   let text: string;
-  if (opts.report) text = readFileSync(path.resolve(opts.root, opts.report), "utf8");
+  if (opts.report)
+    text = readFileSync(path.resolve(opts.root, opts.report), "utf8");
   else {
-    const args = ["--reporter", "json", ...(hints ? ["--reporter", HINTS_REPORTER] : []), ...(opts.production ? ["--production"] : []), ...(opts.args ?? [])];
+    const args = [
+      "--reporter",
+      "json",
+      ...(hints ? ["--reporter", HINTS_REPORTER] : []),
+      ...(opts.production ? ["--production"] : []),
+      ...(opts.args ?? []),
+    ];
     // a monorepo report is megabytes: the default output buffer (1 MB in Node) would cut it off
-    const r = spawnSync(path.join(opts.root, "node_modules", ".bin", "knip"), args, { cwd: opts.root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-    if (r.error) throw new Error(`knip didn't start: ${r.error.message} — install knip in the project or pass report`);
+    const r = spawnSync(
+      path.join(opts.root, "node_modules", ".bin", "knip"),
+      args,
+      { cwd: opts.root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    );
+    if (r.error)
+      throw new Error(
+        `knip didn't start: ${r.error.message} — install knip in the project or pass report`,
+      );
     // 0 — clean, 1 — there are findings; anything else is a knip failure, not "no dead code"
-    if (r.status !== 0 && r.status !== 1) throw new Error(`knip exited with code ${r.status ?? r.signal}: ${(r.stderr || r.stdout).trim().slice(0, 1000)}`);
+    if (r.status !== 0 && r.status !== 1)
+      throw new Error(
+        `knip exited with code ${r.status ?? r.signal}: ${(r.stderr || r.stdout).trim().slice(0, 1000)}`,
+      );
     text = r.stdout;
   }
   let report: KnipReport;
   try {
     report = knipOutput(text);
   } catch {
-    throw new Error(`knip printed non-JSON — the report can't be parsed: ${text.trim().slice(0, 300)}`);
+    throw new Error(
+      `knip printed non-JSON — the report can't be parsed: ${text.trim().slice(0, 300)}`,
+    );
   }
   return knipFindings(report);
 }
@@ -1241,27 +1696,49 @@ const ENV_SOURCE = `(?:${ENV_OBJECT}|\\bloadEnv\\s*\\((?:[^()]|\\([^()]*\\))*\\)
 // type annotation before "=": a comma only inside <…>, else in `(a: A, env = process.env)` a would become the alias
 const TYPE = "(?:\\s*:\\s*(?:[^=;,(){}<>]|<[^<>]*>)+?)?";
 const ENV_READ = new RegExp(`(?:${ENV_OBJECT})(?:${FIELD})`, "g");
-const ENV_ALIAS = new RegExp(`(?<![\\w$.])([A-Za-z_$][\\w$]*)${TYPE}\\s*=\\s*${ENV_SOURCE}`, "g");
-const ENV_DESTRUCTURE = new RegExp(`\\{([^{}]*)\\}${TYPE}\\s*=\\s*${ENV_SOURCE}`, "g");
+const ENV_ALIAS = new RegExp(
+  `(?<![\\w$.])([A-Za-z_$][\\w$]*)${TYPE}\\s*=\\s*${ENV_SOURCE}`,
+  "g",
+);
+const ENV_DESTRUCTURE = new RegExp(
+  `\\{([^{}]*)\\}${TYPE}\\s*=\\s*${ENV_SOURCE}`,
+  "g",
+);
 const IS_ENV_NAME = new RegExp(`^${ENV_NAME}$`);
 
 /**
  * Service environment variables — outside the `envVars` check; a project with its own registries on `invariant` skips
  * the same ones.
  */
-export const ENV_SERVICE: readonly string[] = ["NODE_ENV", "CI", "TZ", "PORT", "HOME", "PATH", "PWD", "DEV", "PROD", "MODE", "SSR", "BASE_URL"];
+export const ENV_SERVICE: readonly string[] = [
+  "NODE_ENV",
+  "CI",
+  "TZ",
+  "PORT",
+  "HOME",
+  "PATH",
+  "PWD",
+  "DEV",
+  "PROD",
+  "MODE",
+  "SSR",
+  "BASE_URL",
+];
 
 /**
  * The project's own way of reading the environment beyond the built-in ones: a regexp — the name in the `name` group or
  * the first one (the `g` flag isn't needed), a function — names from comment-free code and the file path from the root.
  */
-export type EnvReader = RegExp | ((code: string, file: string) => Iterable<string>);
+export type EnvReader =
+  RegExp | ((code: string, file: string) => Iterable<string>);
 
 /**
  * Config accessor: `.get('X')`, `.getOrThrow<string>('X')` on an object of any name (NestJS `ConfigService`, a custom
  * config). Not built in: `.get('X')` exists on Map, caches and `URLSearchParams` — a project adds it in `readers`.
  */
-export const configGet: RegExp = new RegExp(`\\.(?:get|getOrThrow)\\s*(?:<(?:[^<>()]|<[^<>()]*>)*>)?\\s*\\(\\s*["'\`](?<name>${ENV_NAME})["'\`]`);
+export const configGet: RegExp = new RegExp(
+  `\\.(?:get|getOrThrow)\\s*(?:<(?:[^<>()]|<[^<>()]*>)*>)?\\s*\\(\\s*["'\`](?<name>${ENV_NAME})["'\`]`,
+);
 
 /**
  * Names of environment variables a source reads. One parameter: a project calls `sources.flatMap(envNamesIn)`, and an
@@ -1275,19 +1752,31 @@ export function envNamesIn(source: string): string[] {
  * The same on comment-free code — `codeOnly(text, file)`: the set of parser plugins by file extension. `readers` — the
  * project's own ways of reading (`configGet`, a regexp, a function), `file` — the path for a function.
  */
-export function envNamesInCode(text: string, opts: { file?: string | undefined; readers?: readonly EnvReader[] | undefined } = {}): string[] {
+export function envNamesInCode(
+  text: string,
+  opts: {
+    file?: string | undefined;
+    readers?: readonly EnvReader[] | undefined;
+  } = {},
+): string[] {
   const out = new Set<string>();
   // a source under another name: a default parameter `(env = process.env)`, `const e = import.meta.env`,
   // `const env = loadEnv(mode, root)`
   for (const [, alias] of text.matchAll(ENV_ALIAS)) {
     const a = alias!.replace(/\$/g, "\\$");
-    for (const m of text.matchAll(new RegExp(`(?<![\\w$.])${a}(?:${FIELD})`, "g"))) out.add(m[1] ?? m[2]!);
+    for (const m of text.matchAll(
+      new RegExp(`(?<![\\w$.])${a}(?:${FIELD})`, "g"),
+    ))
+      out.add(m[1] ?? m[2]!);
   }
   for (const m of text.matchAll(ENV_READ)) out.add(m[1] ?? m[2]!);
   // `const { A = "x", B: b } = process.env`: the key runs up to ":" or "=", the `...rest` remainder is not a variable
   for (const m of text.matchAll(ENV_DESTRUCTURE)) {
     for (const part of m[1]!.split(",")) {
-      const name = part.split(/[:=]/)[0]!.trim().replace(/^(["'`])(.*)\1$/, "$2");
+      const name = part
+        .split(/[:=]/)[0]!
+        .trim()
+        .replace(/^(["'`])(.*)\1$/, "$2");
       if (IS_ENV_NAME.test(name)) out.add(name);
     }
   }
@@ -1296,7 +1785,9 @@ export function envNamesInCode(text: string, opts: { file?: string | undefined; 
       for (const n of r(text, opts.file ?? "")) out.add(n);
       continue;
     }
-    for (const m of text.matchAll(new RegExp(r.source, r.flags.includes("g") ? r.flags : r.flags + "g"))) {
+    for (const m of text.matchAll(
+      new RegExp(r.source, r.flags.includes("g") ? r.flags : r.flags + "g"),
+    )) {
       const n = m.groups?.["name"] ?? m.slice(1).find((x) => x !== undefined);
       if (n) out.add(n);
     }
@@ -1313,31 +1804,59 @@ export function dotenvNames(text: string): string[] {
   const out = new Set<string>();
   const commented = new RegExp(`^\\s*#+\\s*(?:export\\s+)?(${ENV_NAME})\\s*=`);
   for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line) ?? commented.exec(line);
+    const m =
+      /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line) ??
+      commented.exec(line);
     if (m) out.add(m[1]!);
   }
   return [...out];
 }
 
 /** Environment variables read by code files (from the root): name → files. `cache` — names of a file shared by apps. */
-function envReads(root: string, files: readonly string[], readers?: readonly EnvReader[], cache = new Map<string, string[]>()): Map<string, string[]> {
+function envReads(
+  root: string,
+  files: readonly string[],
+  readers?: readonly EnvReader[],
+  cache = new Map<string, string[]>(),
+): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const file of files) {
     let names = cache.get(file);
     if (!names) {
-      names = envNamesInCode(codeOnly(readFileSync(path.join(root, file), "utf8"), file), { file, readers });
+      names = envNamesInCode(
+        codeOnly(readFileSync(path.join(root, file), "utf8"), file),
+        { file, readers },
+      );
       cache.set(file, names);
     }
-    for (const n of names) out.set(n, [...new Set([...(out.get(n) ?? []), file])]);
+    for (const n of names)
+      out.set(n, [...new Set([...(out.get(n) ?? []), file])]);
   }
   return out;
 }
 
 /** A directory's package.json (from the root): name and `dependencies` packages; no file or not JSON — null. */
-function packageJson(root: string, dir: string): { name: string | undefined; dependencies: string[]; workspaces: unknown } | null {
+function packageJson(
+  root: string,
+  dir: string,
+): {
+  name: string | undefined;
+  dependencies: string[];
+  workspaces: unknown;
+} | null {
   try {
-    const p = JSON.parse(readFileSync(path.join(root, dir, "package.json"), "utf8")) as { name?: string; dependencies?: Record<string, string>; workspaces?: unknown };
-    return { name: p.name, dependencies: Object.keys(p.dependencies ?? {}), workspaces: p.workspaces };
+    const p = JSON.parse(
+      readFileSync(path.join(root, dir, "package.json"), "utf8"),
+    ) as {
+      name?: string;
+      dependencies?: Record<string, string>;
+      workspaces?: unknown;
+    };
+    return {
+      name: p.name,
+      dependencies: Object.keys(p.dependencies ?? {}),
+      workspaces: p.workspaces,
+    };
   } catch {
     return null;
   }
@@ -1349,9 +1868,14 @@ function packageJson(root: string, dir: string): { name: string | undefined; dep
  */
 function workspacePatterns(root: string): string[] {
   const ws = packageJson(root, ".")?.workspaces;
-  const list: unknown = Array.isArray(ws) ? ws : (ws as { packages?: unknown } | undefined)?.packages;
+  const list: unknown = Array.isArray(ws)
+    ? ws
+    : (ws as { packages?: unknown } | undefined)?.packages;
   if (!Array.isArray(list)) return [];
-  return list.filter((x): x is string => typeof x === "string").map((p) => p.trim().replace(/^\.\//, "").replace(/\/+$/, "")).filter(Boolean);
+  return list
+    .filter((x): x is string => typeof x === "string")
+    .map((p) => p.trim().replace(/^\.\//, "").replace(/\/+$/, ""))
+    .filter(Boolean);
 }
 
 /**
@@ -1364,7 +1888,9 @@ export function workspaceDirs(root: string): string[] {
   const include = patterns.filter((p) => !p.startsWith("!"));
   const matcher = (p: string) => new Bun.Glob(`${p}/package.json`);
   const yes = include.map(matcher);
-  const no = patterns.filter((p) => p.startsWith("!")).map((p) => matcher(p.slice(1)));
+  const no = patterns
+    .filter((p) => p.startsWith("!"))
+    .map((p) => matcher(p.slice(1)));
   // walk only under the patterns' constant part and no deeper than them: without `**` it doesn't descend into the
   // packages' code directories
   const bases = include.map((p) => {
@@ -1372,8 +1898,13 @@ export function workspaceDirs(root: string): string[] {
     const glob = segs.findIndex((s) => /[*?[\]{}()!\\]/.test(s));
     return (glob < 0 ? segs : segs.slice(0, glob)).join("/");
   });
-  const depth = include.some((p) => p.includes("**")) ? Infinity : Math.max(0, ...include.map((p) => p.split("/").length));
-  const near = (d: string) => bases.some((b) => !b || b === d || b.startsWith(d + "/") || d.startsWith(b + "/"));
+  const depth = include.some((p) => p.includes("**"))
+    ? Infinity
+    : Math.max(0, ...include.map((p) => p.split("/").length));
+  const near = (d: string) =>
+    bases.some(
+      (b) => !b || b === d || b.startsWith(d + "/") || d.startsWith(b + "/"),
+    );
   const out: string[] = [];
   const walk = (rel: string, level: number): void => {
     let entries;
@@ -1383,10 +1914,17 @@ export function workspaceDirs(root: string): string[] {
       return;
     }
     const manifest = `${rel}/package.json`;
-    if (rel && entries.some((e) => e.isFile() && e.name === "package.json") && yes.some((g) => g.match(manifest)) && !no.some((g) => g.match(manifest))) out.push(rel);
+    if (
+      rel &&
+      entries.some((e) => e.isFile() && e.name === "package.json") &&
+      yes.some((g) => g.match(manifest)) &&
+      !no.some((g) => g.match(manifest))
+    )
+      out.push(rel);
     if (level >= depth) return;
     for (const e of entries) {
-      if (!e.isDirectory() || e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
+      if (!e.isDirectory() || e.name.startsWith(".") || SKIP_DIRS.has(e.name))
+        continue;
       const child = rel ? `${rel}/${e.name}` : e.name;
       if (near(child)) walk(child, level + 1);
     }
@@ -1396,7 +1934,9 @@ export function workspaceDirs(root: string): string[] {
 }
 
 /** Workspace packages by name: directory from the root and `dependencies`. */
-function workspacePackages(root: string): Map<string, { dir: string; dependencies: string[] }> {
+function workspacePackages(
+  root: string,
+): Map<string, { dir: string; dependencies: string[] }> {
   const out = new Map<string, { dir: string; dependencies: string[] }>();
   for (const dir of workspaceDirs(root)) {
     const p = packageJson(root, dir);
@@ -1420,7 +1960,16 @@ export interface EnvApp {
  * (devDependencies don't get into the build) — a package reads the environment of the app whose build it got into.
  * `dirs` — from each package's directory.
  */
-function appReads(root: string, apps: Record<string, EnvApp>, dirs: string[], readers?: readonly EnvReader[]): { app: string; declared: readonly string[]; reads: Map<string, string[]> }[] {
+function appReads(
+  root: string,
+  apps: Record<string, EnvApp>,
+  dirs: string[],
+  readers?: readonly EnvReader[],
+): {
+  app: string;
+  declared: readonly string[];
+  reads: Map<string, string[]>;
+}[] {
   const ws = workspacePackages(root);
   const cache = new Map<string, string[]>();
   return Object.entries(apps).map(([app, a]) => {
@@ -1436,8 +1985,17 @@ function appReads(root: string, apps: Record<string, EnvApp>, dirs: string[], re
       if (!pkgs.includes(p.dir)) pkgs.push(p.dir);
       queue.push(...p.dependencies);
     }
-    const files = pkgs.flatMap((p) => codeFiles(root, (p === dir ? (a.dirs ?? dirs) : dirs).map((d) => path.posix.join(p, d))));
-    return { app, declared: a.declared, reads: envReads(root, [...new Set(files)], readers, cache) };
+    const files = pkgs.flatMap((p) =>
+      codeFiles(
+        root,
+        (p === dir ? (a.dirs ?? dirs) : dirs).map((d) => path.posix.join(p, d)),
+      ),
+    );
+    return {
+      app,
+      declared: a.declared,
+      reads: envReads(root, [...new Set(files)], readers, cache),
+    };
   });
 }
 
@@ -1460,42 +2018,83 @@ export function envVars(
     /** Deprecated: no reason and no ratchet — a failing test "move it to outside". */
     ignore?: readonly string[];
     exceptions?: readonly Exception[];
-  } & ({ declared: readonly string[]; apps?: undefined } | { apps: Record<string, EnvApp>; declared?: undefined }),
+  } & (
+    | { declared: readonly string[]; apps?: undefined }
+    | { apps: Record<string, EnvApp>; declared?: undefined }
+  ),
 ): void {
   const skip = new Set([...ENV_SERVICE, ...(opts.ignore ?? [])]);
   const N = localeNames();
   if (opts.ignore?.length) {
-    it(locale.fill(N.spec.harness.ignoreNoReason, { items: [...opts.ignore].sort().join(", ") }), () => {
-      throw new Error("ignore holds no reason — move it to outside: [{ item, reason }] (the reason is on the page; once the variable is gone — «remove from scope»)");
-    });
+    it(
+      locale.fill(N.spec.harness.ignoreNoReason, {
+        items: [...opts.ignore].sort().join(", "),
+      }),
+      () => {
+        throw new Error(
+          "ignore holds no reason — move it to outside: [{ item, reason }] (the reason is on the page; once the variable is gone — «remove from scope»)",
+        );
+      },
+    );
   }
   const dirs = opts.dirs ?? ["src"];
   // one app — the element key is the variable name; monorepo apps — <app>/<VAR>
   const apps = opts.apps
     ? appReads(opts.root, opts.apps, dirs, opts.readers)
-    : [{ app: "", declared: opts.declared, reads: envReads(opts.root, codeFiles(opts.root, dirs), opts.readers) }];
-  const byApp = new Map(apps.map((a) => [a.app, { declared: new Set(a.declared), reads: a.reads }]));
-  const of = (app: string) => byApp.get(app) ?? { declared: new Set<string>(), reads: new Map<string, string[]>() };
+    : [
+        {
+          app: "",
+          declared: opts.declared,
+          reads: envReads(opts.root, codeFiles(opts.root, dirs), opts.readers),
+        },
+      ];
+  const byApp = new Map(
+    apps.map((a) => [a.app, { declared: new Set(a.declared), reads: a.reads }]),
+  );
+  const of = (app: string) =>
+    byApp.get(app) ?? {
+      declared: new Set<string>(),
+      reads: new Map<string, string[]>(),
+    };
   type Item = { app: string; v: string };
   const keyOf = (i: Item) => (i.app ? `${i.app}/${i.v}` : i.v);
-  const readItems = apps.flatMap((a) => [...a.reads.keys()].filter((v) => !skip.has(v)).map((v) => ({ app: a.app, v })));
-  const declaredItems = apps.flatMap((a) => [...new Set(a.declared)].filter((v) => !skip.has(v)).map((v) => ({ app: a.app, v })));
+  const readItems = apps.flatMap((a) =>
+    [...a.reads.keys()]
+      .filter((v) => !skip.has(v))
+      .map((v) => ({ app: a.app, v })),
+  );
+  const declaredItems = apps.flatMap((a) =>
+    [...new Set(a.declared)]
+      .filter((v) => !skip.has(v))
+      .map((v) => ({ app: a.app, v })),
+  );
   // an exception and "outside scope" go to the check whose registry has the variable; in none — to the first one:
   // "remove" there
   const inReads = new Set(readItems.map(keyOf));
   const inDeclared = new Set(declaredItems.map(keyOf));
-  const forReads = <T extends { item: string }>(xs?: readonly T[]) => xs?.filter((x) => inReads.has(x.item) || !inDeclared.has(x.item));
-  const forDeclared = <T extends { item: string }>(xs?: readonly T[]) => xs?.filter((x) => inDeclared.has(x.item));
+  const forReads = <T extends { item: string }>(xs?: readonly T[]) =>
+    xs?.filter((x) => inReads.has(x.item) || !inDeclared.has(x.item));
+  const forDeclared = <T extends { item: string }>(xs?: readonly T[]) =>
+    xs?.filter((x) => inDeclared.has(x.item));
   invariant(it, {
     registry: N.spec.harness.env.inCode,
     items: readItems,
-    name: (i) => locale.fill(N.spec.harness.env.declaredName, { name: keyOf(i) }),
+    name: (i) =>
+      locale.fill(N.spec.harness.env.declaredName, { name: keyOf(i) }),
     key: keyOf,
     check: (i) => {
-      const schema = i.app ? `the environment schema of app ${i.app}` : "the environment schema";
-      if (!of(i.app).declared.has(i.v)) throw new Error(`${i.v} is read in ${(of(i.app).reads.get(i.v) ?? []).join(", ")} but not declared in ${schema}`);
+      const schema = i.app
+        ? `the environment schema of app ${i.app}`
+        : "the environment schema";
+      if (!of(i.app).declared.has(i.v))
+        throw new Error(
+          `${i.v} is read in ${(of(i.app).reads.get(i.v) ?? []).join(", ")} but not declared in ${schema}`,
+        );
     },
-    violator: { name: N.spec.harness.env.undeclared, item: { app: "", v: "__UNDECLARED__" } },
+    violator: {
+      name: N.spec.harness.env.undeclared,
+      item: { app: "", v: "__UNDECLARED__" },
+    },
     exceptions: forReads(opts.exceptions),
     outside: forReads(opts.outside),
   });
@@ -1512,7 +2111,10 @@ export function envVars(
           : `${i.v} is declared but not read — remove it from the environment schema`,
       );
     },
-    violator: { name: N.spec.harness.env.unread, item: { app: "", v: "__UNREAD__" } },
+    violator: {
+      name: N.spec.harness.env.unread,
+      item: { app: "", v: "__UNREAD__" },
+    },
     exceptions: forDeclared(opts.exceptions),
     outside: forDeclared(opts.outside),
   });

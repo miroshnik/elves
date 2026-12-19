@@ -17,26 +17,26 @@
 `cat` 227, `Read` с отступом 226, `Read` целиком 2. Раздел засчитан, когда в выводе есть его строки (от трёх, у поиска — от
 одной), проекты / Эльфы; строки, переписанные за это время, не в счёте, поэтому числа занижены:
 
-| Раздел | Чтений |
-|---|---|
-| Task tracking — structure | 95 / 35 |
-| task new | 93 / 36 |
-| Epic refresh on task close | 89 / 27 |
-| Project (GitHub Projects) | 79 / 28 |
-| task start; The dispatcher in Claude Code | 59 / 26; 59 / 38 |
-| task show; task finish | 55 / 19; 50 / 21 |
-| What is checked; pr premerge; Red main | 43 / 38; 41 / 47; 39 / 29 |
-| task answer; pr labels; Milestones | 40 / 14; 40 / 23; 39 / 9 |
-| task actualize; Subtasks and dependencies (ручные команды) | 35 / 18; 30 / 22 |
-| task edit; task status; task close | 28 / 13; 26 / 14; 24 / 29 |
-| Priority (ручные команды); task next; таблицы переходов | 21 / 22; 20 / 2; 20 / 19 |
-| task queue, его состояния, исполнитель, `Next:`, пачка | 10–18 / 12–20 |
-| batch release, его состояния, предел rebase-мержа | 8–14 / 8–13 |
-| task resume; Issue types; Milestones (ручные команды) | 17 / 13; 13 / 6; 12 / 6 |
-| UI steps; task status --branch; Git, PRs and merging | 11 / 22; 11 / 6; 10 / 38 |
-| A call error; fix: who does what | 10 / 16; 9 / 4 |
-| Executors' worktrees; Details the script exists for | 7 / 9; 6 / 6 |
-| hook guard; task drop | 3 / 3; 1 / 5 |
+| Раздел                                                     | Чтений                    |
+| ---------------------------------------------------------- | ------------------------- |
+| Task tracking — structure                                  | 95 / 35                   |
+| task new                                                   | 93 / 36                   |
+| Epic refresh on task close                                 | 89 / 27                   |
+| Project (GitHub Projects)                                  | 79 / 28                   |
+| task start; The dispatcher in Claude Code                  | 59 / 26; 59 / 38          |
+| task show; task finish                                     | 55 / 19; 50 / 21          |
+| What is checked; pr premerge; Red main                     | 43 / 38; 41 / 47; 39 / 29 |
+| task answer; pr labels; Milestones                         | 40 / 14; 40 / 23; 39 / 9  |
+| task actualize; Subtasks and dependencies (ручные команды) | 35 / 18; 30 / 22          |
+| task edit; task status; task close                         | 28 / 13; 26 / 14; 24 / 29 |
+| Priority (ручные команды); task next; таблицы переходов    | 21 / 22; 20 / 2; 20 / 19  |
+| task queue, его состояния, исполнитель, `Next:`, пачка     | 10–18 / 12–20             |
+| batch release, его состояния, предел rebase-мержа          | 8–14 / 8–13               |
+| task resume; Issue types; Milestones (ручные команды)      | 17 / 13; 13 / 6; 12 / 6   |
+| UI steps; task status --branch; Git, PRs and merging       | 11 / 22; 11 / 6; 10 / 38  |
+| A call error; fix: who does what                           | 10 / 16; 9 / 4            |
+| Executors' worktrees; Details the script exists for        | 7 / 9; 6 / 6              |
+| hook guard; task drop                                      | 3 / 3; 1 / 5              |
 
 Раздела совсем без чтений нет, поэтому решал не счёт, а дом: описания команд читали чаще всего перед вызовом — ради
 синтаксиса и того, что команда сделает, а это `--help` и `Next:`. Остались разделы, которым другого дома нет.

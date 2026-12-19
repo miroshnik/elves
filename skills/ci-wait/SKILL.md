@@ -31,13 +31,13 @@ command to restart it from the `SessionStart` hook.
 
 ## What to run when
 
-| Moment | Command |
-|---|---|
-| Pushed the PR branch, before merging | `pr <N>`. A PR into a dispatcher's batch branch runs no CI — no wait: `github pr premerge` decides |
-| Merged, and the merge triggers a deploy or CI on `main` | `merged <N>`, in the same turn as `github task actualize` |
-| My own commit without a PR | `status <sha>` — the full SHA: for a short or nonexistent one the API returns an empty status, and the wait ends in TIMEOUT |
+| Moment                                                    | Command                                                                                                                                |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Pushed the PR branch, before merging                      | `pr <N>`. A PR into a dispatcher's batch branch runs no CI — no wait: `github pr premerge` decides                                     |
+| Merged, and the merge triggers a deploy or CI on `main`   | `merged <N>`, in the same turn as `github task actualize`                                                                              |
+| My own commit without a PR                                | `status <sha>` — the full SHA: for a short or nonexistent one the API returns an empty status, and the wait ends in TIMEOUT            |
 | One check of a commit is needed (the deploy among others) | `--context <name>` with `merged` or `status`: a status context or an Actions job; the names are in the state lines of a run without it |
-| `github pr premerge` — `main` is red | `issue <N>` with the bug of its `Next:`, then `premerge` again |
+| `github pr premerge` — `main` is red                      | `issue <N>` with the bug of its `Next:`, then `premerge` again                                                                         |
 
 Don't fetch the SHA of your own merge — `merged` takes it from the PR: with
 parallel merges `git rev-parse origin/main` returns someone else's commit.

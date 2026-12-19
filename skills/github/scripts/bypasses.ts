@@ -34,14 +34,25 @@ export const BYPASSES: Bypass[] = [
     rule: "Bash(gh issue view *)",
     only: ["--comments", "-c"],
     use: "{github} task show {n}",
-    reason: "a task is read by task show: the description, Status, the epic, blockers, the PRs with their checks, the questions and the comments in one output",
+    reason:
+      "a task is read by task show: the description, Status, the epic, blockers, the PRs with their checks, the questions and the comments in one output",
   },
   {
     rule: "Bash(gh issue edit *)",
     when: ["--body", "-b", "--body-file", "-F"],
     use: "{github} task edit {n} --replace '<old>' '<new>'",
-    reason: "a task's description is edited by task edit in one call — --replace <old> <new>, --add <section> <item>, --check <item>, the rest of the description untouched; an answer to a question — task answer",
+    reason:
+      "a task's description is edited by task edit in one call — --replace <old> <new>, --add <section> <item>, --check <item>, the rest of the description untouched; an answer to a question — task answer",
   },
-  { rule: "Bash(gh run watch *)", use: "bash {wait-ci} pr <N>", reason: `${WAIT}; gh run watch sees one Actions run, not the host's statuses` },
-  { rule: "Bash(gh pr checks *)", when: ["--watch"], use: "bash {wait-ci} pr {n}", reason: `${WAIT}; gh pr checks --watch right after a push takes «no checks yet» for passed` },
+  {
+    rule: "Bash(gh run watch *)",
+    use: "bash {wait-ci} pr <N>",
+    reason: `${WAIT}; gh run watch sees one Actions run, not the host's statuses`,
+  },
+  {
+    rule: "Bash(gh pr checks *)",
+    when: ["--watch"],
+    use: "bash {wait-ci} pr {n}",
+    reason: `${WAIT}; gh pr checks --watch right after a push takes «no checks yet» for passed`,
+  },
 ];

@@ -12,10 +12,10 @@ lifetime"](https://code.claude.com/docs/en/prompt-caching#cache-lifetime).
 
 Claude Code picks the TTL per request, by bucket:
 
-| Bucket | Subscription, within plan usage | Usage credits, API key, cloud provider |
-| - | - | - |
-| Main conversation | 1 hour | 5 minutes |
-| Everything else: subagents, workflows, compaction | 5 minutes | 5 minutes |
+| Bucket                                            | Subscription, within plan usage | Usage credits, API key, cloud provider |
+| ------------------------------------------------- | ------------------------------- | -------------------------------------- |
+| Main conversation                                 | 1 hour                          | 5 minutes                              |
+| Everything else: subagents, workflows, compaction | 5 minutes                       | 5 minutes                              |
 
 So an executor subagent waiting for CI loses its cache on every wait longer than
 5 minutes, and once a subscription goes over its plan's usage onto usage credits
@@ -24,10 +24,10 @@ turns, $842, $384 of it executor subagents after a CI wait (#665).
 
 ## Controls
 
-| Bucket | Setting in `~/.claude/settings.json` | Variable |
-| - | - | - |
-| Main conversation | `promptCacheTtl` | `CLAUDE_CODE_PROMPT_CACHE_TTL` |
-| Everything else | `subagentPromptCacheTtl` | `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` |
+| Bucket            | Setting in `~/.claude/settings.json` | Variable                                |
+| ----------------- | ------------------------------------ | --------------------------------------- |
+| Main conversation | `promptCacheTtl`                     | `CLAUDE_CODE_PROMPT_CACHE_TTL`          |
+| Everything else   | `subagentPromptCacheTtl`             | `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` |
 
 Values — `5m` or `1h`, Claude Code ignores any other; Claude Code 2.1.242 or
 later. A variable wins over its setting; `ENABLE_PROMPT_CACHING_1H=1` asks for

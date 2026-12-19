@@ -49,7 +49,15 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -102,9 +110,11 @@ const MODULE = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE = /(?:\.|_)(?:test|spec)_?\.[cm]?[jt]sx?$/;
 
 /** What every test may depend on and the import graph doesn't show: a change of it — the branch's affected tests again. */
-const SHARED = /(?:^|\/)(?:bun\.lockb?|package\.json|bunfig\.toml|tsconfig[^/]*\.json)$/;
+const SHARED =
+  /(?:^|\/)(?:bun\.lockb?|package\.json|bunfig\.toml|tsconfig[^/]*\.json)$/;
 
-const lines = (root: string, args: string[]): string[] => (git(root, args) ?? "").split("\n").filter(Boolean);
+const lines = (root: string, args: string[]): string[] =>
+  (git(root, args) ?? "").split("\n").filter(Boolean);
 
 /** The files changed against the base: from the merge base, committed or not, untracked too. No base or git — none. */
 const changedSince = (root: string, base: string): string[] => [
@@ -117,9 +127,18 @@ const changedSince = (root: string, base: string): string[] => [
  * whose text names their file name — as `./<path>`, a path for `bun test`.
  */
 function runtimeReaders(root: string, changed: string[]): string[] {
-  const names = [...new Set(changed.filter((f) => !MODULE.test(f)).map((f) => path.basename(f)))];
+  const names = [
+    ...new Set(
+      changed.filter((f) => !MODULE.test(f)).map((f) => path.basename(f)),
+    ),
+  ];
   if (!names.length) return [];
-  const tests = lines(root, ["ls-files", "--cached", "--others", "--exclude-standard"]).filter((f) => TEST_FILE.test(f));
+  const tests = lines(root, [
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+  ]).filter((f) => TEST_FILE.test(f));
   return tests
     .filter((t) => {
       let text: string;
@@ -144,7 +163,12 @@ const readersCheck = (files: string[]): Check => ({
 });
 
 /** The entry points the branch adds against the calls in `journal`: the project's script, its later arguments win. */
-const claimsCheck = (base: string, journal: string): Check => ({ script: CLAIMS, args: ["--since", base, "--journal", journal], tests: false, label: CLAIMS });
+const claimsCheck = (base: string, journal: string): Check => ({
+  script: CLAIMS,
+  args: ["--since", base, "--journal", journal],
+  tests: false,
+  label: CLAIMS,
+});
 const CLAIMS = "spec:claims";
 /** `spec-claims --since`: there is no registry to compare with — neither green nor a failure. */
 const NOT_COMPARED = 3;
@@ -165,7 +189,8 @@ export interface Summary {
 /** A colour or cursor code of a terminal: ESC [ … letter. */
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g");
 const plain = (s: string) => s.replace(ANSI, "").replace(/\r/g, "");
-const sum = (text: string, re: RegExp) => [...text.matchAll(re)].reduce((n, m) => n + Number(m[1]), 0);
+const sum = (text: string, re: RegExp) =>
+  [...text.matchAll(re)].reduce((n, m) => n + Number(m[1]), 0);
 
 /**
  * The runner's summary in its output, or null — none: the run didn't finish. Several runs of one script (`bun test a &&
@@ -175,12 +200,18 @@ export function summaryOf(output: string): Summary | null {
   const text = plain(output);
   // bun test: « 12 pass», « 1 fail», « 1 error» — lines of their own at the end
   if (/^ *\d+ pass$/m.test(text) || /^Ran \d+ tests? across/m.test(text))
-    return { passed: sum(text, /^ *(\d+) pass$/gm), bad: sum(text, /^ *(\d+) fail$/gm) + sum(text, /^ *(\d+) errors?$/gm) };
+    return {
+      passed: sum(text, /^ *(\d+) pass$/gm),
+      bad: sum(text, /^ *(\d+) fail$/gm) + sum(text, /^ *(\d+) errors?$/gm),
+    };
   // Playwright: «  3 passed (5.1s)», «  1 failed», «  1 flaky», «  2 did not run», «  1 interrupted»
   if (/^ +\d+ (?:passed|failed|flaky|did not run|interrupted)\b/m.test(text))
     return {
       passed: sum(text, /^ +(\d+) passed\b/gm),
-      bad: ["failed", "flaky", "did not run", "interrupted"].reduce((n, w) => n + sum(text, new RegExp(`^ +(\\d+) ${w}\\b`, "gm")), 0),
+      bad: ["failed", "flaky", "did not run", "interrupted"].reduce(
+        (n, w) => n + sum(text, new RegExp(`^ +(\\d+) ${w}\\b`, "gm")),
+        0,
+      ),
     };
   return null;
 }
@@ -198,23 +229,49 @@ interface Outcome {
 }
 
 /** The verdict: by the summary for a test check (no summary — not finished), by the code for the rest. */
-export function verdict(tests: boolean, code: number | string, output: string, unmatchedOk = false): { ok: boolean; text: string } {
+export function verdict(
+  tests: boolean,
+  code: number | string,
+  output: string,
+  unmatchedOk = false,
+): { ok: boolean; text: string } {
   const exit = typeof code === "number" ? `code ${code}` : code;
-  if (!tests) return code === 0 ? { ok: true, text: "ok" } : { ok: false, text: exit };
+  if (!tests)
+    return code === 0 ? { ok: true, text: "ok" } : { ok: false, text: exit };
   const s = summaryOf(output);
-  if (!s && unmatchedOk && /^The following filters did not match any test files/m.test(plain(output)))
+  if (
+    !s &&
+    unmatchedOk &&
+    /^The following filters did not match any test files/m.test(plain(output))
+  )
     return { ok: true, text: "none of them the test script runs" };
-  if (!s) return { ok: false, text: `no runner summary — the run didn't finish (${exit})` };
+  if (!s)
+    return {
+      ok: false,
+      text: `no runner summary — the run didn't finish (${exit})`,
+    };
   const counts = `${s.bad ? `${s.bad} failed, ` : ""}${s.passed} passed`;
-  if (s.bad) return { ok: false, text: counts + (code === 0 ? ` (${exit} — the summary decides)` : "") };
-  if (code !== 0) return { ok: false, text: `${counts}, but ${exit} — an error outside the tests` };
+  if (s.bad)
+    return {
+      ok: false,
+      text: counts + (code === 0 ? ` (${exit} — the summary decides)` : ""),
+    };
+  if (code !== 0)
+    return {
+      ok: false,
+      text: `${counts}, but ${exit} — an error outside the tests`,
+    };
   return { ok: true, text: counts };
 }
 
 /** The script's command with its arguments — `bun run` passes them on as is. */
-const command = (root: string, check: Check): string[] => [...projectCommands(root).run(check.script), ...check.args];
+const command = (root: string, check: Check): string[] => [
+  ...projectCommands(root).run(check.script),
+  ...check.args,
+];
 
-const nameOf = (check: Check): string => check.label ?? [check.script, ...check.args].join(" ");
+const nameOf = (check: Check): string =>
+  check.label ?? [check.script, ...check.args].join(" ");
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
@@ -222,12 +279,18 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
  * All the checks at once, the checks of one script in turn: two runs of one script share its directories in the checkout
  * — a runner that clears its entry-point log at the start would erase the log of the run next to it (#949).
  */
-function runChecks(root: string, checks: Check[], running: Running): Promise<Outcome[]> {
+function runChecks(
+  root: string,
+  checks: Check[],
+  running: Running,
+): Promise<Outcome[]> {
   const last = new Map<string, Promise<Outcome>>();
   return Promise.all(
     checks.map((c) => {
       const before = last.get(c.script);
-      const run = before ? before.then(() => runCheck(root, c, running)) : runCheck(root, c, running);
+      const run = before
+        ? before.then(() => runCheck(root, c, running))
+        : runCheck(root, c, running);
       last.set(c.script, run);
       return run;
     }),
@@ -243,27 +306,46 @@ interface Running {
 }
 
 /** The last `spec-claims: …` line of its output that isn't a finding — the summary. */
-const claimsText = (output: string): string | undefined => [...plain(output).matchAll(/^spec-claims: (?!✗)(.*)$/gm)].at(-1)?.[1];
+const claimsText = (output: string): string | undefined =>
+  [...plain(output).matchAll(/^spec-claims: (?!✗)(.*)$/gm)].at(-1)?.[1];
 
 /** One check: the script by the package manager, stdout and stderr together; the outcome line goes out as it finishes. */
-function runCheck(root: string, check: Check, running: Running): Promise<Outcome> {
+function runCheck(
+  root: string,
+  check: Check,
+  running: Running,
+): Promise<Outcome> {
   const [cmd, ...args] = command(root, check) as [string, ...string[]];
   const start = Date.now();
   return new Promise((resolve) => {
     let output = "";
     const done = (code: number | string) => {
       const none = check.script === CLAIMS && code === NOT_COMPARED;
-      const v = none ? { ok: true, text: "" } : verdict(check.tests, code, output, check.unmatchedOk);
+      const v = none
+        ? { ok: true, text: "" }
+        : verdict(check.tests, code, output, check.unmatchedOk);
       const text = (check.script === CLAIMS && claimsText(output)) || v.text;
       const line = `${none ? "○" : v.ok ? "✅" : "❌"} ${nameOf(check)} — ${text} [${seconds(Date.now() - start)}]`;
       process.stdout.write(line + "\n");
-      const outcome = { check, ok: v.ok, none, line, output, start, end: Date.now() };
+      const outcome = {
+        check,
+        ok: v.ok,
+        none,
+        line,
+        output,
+        start,
+        end: Date.now(),
+      };
       running.children.delete(p);
       running.pending.delete(check);
       running.finished(outcome);
       resolve(outcome);
     };
-    const p = spawn(cmd, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...check.env } });
+    const p = spawn(cmd, args, {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...check.env },
+    });
     running.children.add(p);
     p.stdout.on("data", (d) => (output += d));
     p.stderr.on("data", (d) => (output += d));
@@ -279,35 +361,52 @@ function runCheck(root: string, check: Check, running: Running): Promise<Outcome
 export function detailsOf(output: string): string[] {
   const lines = plain(output)
     .split("\n")
-    .filter((l) => !/^\s*(?:\(pass\)|\(skip\)|\(todo\)|✓|√|ok \d)|^\$ /.test(l));
+    .filter(
+      (l) => !/^\s*(?:\(pass\)|\(skip\)|\(todo\)|✓|√|ok \d)|^\$ /.test(l),
+    );
   while (lines.length && !lines.at(-1)!.trim()) lines.pop();
-  return lines.length > DETAIL ? [`… ${lines.length - DETAIL} lines above — in the file`, ...lines.slice(-DETAIL)] : lines;
+  return lines.length > DETAIL
+    ? [
+        `… ${lines.length - DETAIL} lines above — in the file`,
+        ...lines.slice(-DETAIL),
+      ]
+    : lines;
 }
 
 /** Each call once: the kept ones and a new run's repeat each other. */
-const unique = (calls: Call[]): Call[] => [...new Map(calls.map((c) => [`${c.id}\0${c.test}`, c])).values()];
+const unique = (calls: Call[]): Call[] => [
+  ...new Map(calls.map((c) => [`${c.id}\0${c.test}`, c])).values(),
+];
 
 /** The calls in the logs of a directory and its subdirectories; `fresh` — only a log newer than its test file counts. */
 function callsIn(dir: string, fresh?: string): Call[] {
   let files: string[];
   try {
-    files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".jsonl"));
+    files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
+      (f) => f.endsWith(".jsonl"),
+    );
   } catch {
     return [];
   }
   const all = files.flatMap((f) => {
     const log = path.join(dir, f);
-    const calls = readFileSync(log, "utf8").split("\n").filter((l) => l.trim()).flatMap((l): Call[] => {
-      try {
-        return [JSON.parse(l) as Call];
-      } catch {
-        return []; // a line cut off by a killed run
-      }
-    });
+    const calls = readFileSync(log, "utf8")
+      .split("\n")
+      .filter((l) => l.trim())
+      .flatMap((l): Call[] => {
+        try {
+          return [JSON.parse(l) as Call];
+        } catch {
+          return []; // a line cut off by a killed run
+        }
+      });
     if (fresh === undefined) return calls;
     const at = statSync(log).mtimeMs;
     return calls.filter((c) => {
-      const test = c.test === null ? undefined : statSync(path.join(fresh, c.test), { throwIfNoEntry: false });
+      const test =
+        c.test === null
+          ? undefined
+          : statSync(path.join(fresh, c.test), { throwIfNoEntry: false });
       return test !== undefined && test.mtimeMs <= at;
     });
   });
@@ -326,13 +425,22 @@ interface Plan {
  * The checks whose inputs changed since they were green; the rest — a line each with the snapshot they are green on.
  * `test` — what the edit since its green snapshot affects, the runtime reads of the edit too.
  */
-function planOf(root: string, base: string, checks: Check[], marks: Marks | null): Plan {
+function planOf(
+  root: string,
+  base: string,
+  checks: Check[],
+  marks: Marks | null,
+): Plan {
   const run: Check[] = [];
   let kept: Call[] = [];
   let skipped = 0;
   for (const c of checks) {
     const green = marks?.of(c.script) ?? null;
-    const changed = green && (c.script === "typecheck" ? green.changed.filter((f) => !f.endsWith(".md")) : green.changed);
+    const changed =
+      green &&
+      (c.script === "typecheck"
+        ? green.changed.filter((f) => !f.endsWith(".md"))
+        : green.changed);
     const on = green?.snapshot.slice(0, 7);
     if (changed && !changed.length) {
       console.log(`✅ ${nameOf(c)} — already green on ${on}`);
@@ -344,12 +452,22 @@ function planOf(root: string, base: string, checks: Check[], marks: Marks | null
       run.push(c);
       continue;
     }
-    const since = green && !green.changed.some((f) => SHARED.test(f)) ? green : null;
+    const since =
+      green && !green.changed.some((f) => SHARED.test(f)) ? green : null;
     if (since) {
-      kept = since.calls.filter((call) => !call.test || !since.changed.includes(call.test));
-      run.push({ ...c, args: [`--changed=${since.snapshot}`], label: `test --changed=${on} (the rest of the branch — already green there)` });
+      kept = since.calls.filter(
+        (call) => !call.test || !since.changed.includes(call.test),
+      );
+      run.push({
+        ...c,
+        args: [`--changed=${since.snapshot}`],
+        label: `test --changed=${on} (the rest of the branch — already green there)`,
+      });
     } else run.push(c);
-    const readers = runtimeReaders(root, since ? since.changed : changedSince(root, base));
+    const readers = runtimeReaders(
+      root,
+      since ? since.changed : changedSince(root, base),
+    );
     if (readers.length) run.push(readersCheck(readers));
   }
   return { run, kept, skipped };
@@ -363,8 +481,14 @@ class Fail extends Error {}
 export async function main(argv: string[]): Promise<number> {
   let base: string;
   try {
-    const { values } = parseArgs({ args: argv, options: { base: { type: "string" }, help: { type: "boolean", short: "h" } } });
-    if (values.help) return console.log(HELP), 0;
+    const { values } = parseArgs({
+      args: argv,
+      options: {
+        base: { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
+    });
+    if (values.help) return (console.log(HELP), 0);
     base = values.base ?? "origin/main";
     if (!base) throw new Fail("--base <ref>: a ref is needed");
   } catch (e) {
@@ -374,27 +498,49 @@ export async function main(argv: string[]): Promise<number> {
   const root = locale.projectRoot(process.cwd());
   let scripts: Record<string, unknown>;
   try {
-    scripts = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { scripts?: Record<string, unknown> }).scripts ?? {};
+    scripts =
+      (
+        JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
+          scripts?: Record<string, unknown>;
+        }
+      ).scripts ?? {};
   } catch (e) {
-    console.error(`precommit: no package.json in ${root} to take the scripts from — ${(e as Error).message}`);
+    console.error(
+      `precommit: no package.json in ${root} to take the scripts from — ${(e as Error).message}`,
+    );
     return 2;
   }
   const all = checksFor(base);
   const present = all.filter((c) => typeof scripts[c.script] === "string");
-  for (const c of all) if (!present.includes(c)) console.log(`○ ${c.script} — no such script in package.json`);
-  if (!present.length) return console.log("precommit: no checks to run"), 0;
+  for (const c of all)
+    if (!present.includes(c))
+      console.log(`○ ${c.script} — no such script in package.json`);
+  if (!present.length) return (console.log("precommit: no checks to run"), 0);
   const marks = marksOf(root, base);
   const { run, kept, skipped } = planOf(root, base, present, marks);
   const logs = mkdtempSync(path.join(os.tmpdir(), "elves-precommit-journal-"));
   // new entry points: the project has the registry's script, the calls come from the affected tests
-  const claims = marks && typeof scripts[CLAIMS] === "string" && typeof scripts["test"] === "string" ? claimsCheck(marks.base, logs) : null;
+  const claims =
+    marks &&
+    typeof scripts[CLAIMS] === "string" &&
+    typeof scripts["test"] === "string"
+      ? claimsCheck(marks.base, logs)
+      : null;
   // a log of its own for each test check: a runner clears its log at the start, next to it — another check's
-  if (claims) for (const [i, c] of run.entries()) if (c.tests) c.env = { SPEC_JOURNAL: path.join(logs, `${i}-${c.script.replace(":", "-")}`) };
+  if (claims)
+    for (const [i, c] of run.entries())
+      if (c.tests)
+        c.env = {
+          SPEC_JOURNAL: path.join(logs, `${i}-${c.script.replace(":", "-")}`),
+        };
   const testRuns = run.filter((c) => c.script === "test");
-  const testLogs = testRuns.map((c) => c.env?.["SPEC_JOURNAL"]).filter((d) => d !== undefined);
+  const testLogs = testRuns
+    .map((c) => c.env?.["SPEC_JOURNAL"])
+    .filter((d) => d !== undefined);
   const green = new Set<Check>();
   const claimsGreen = claims ? marks!.of(CLAIMS) : null;
-  const claimsDue = claims !== null && !(claimsGreen && !claimsGreen.changed.length);
+  const claimsDue =
+    claims !== null && !(claimsGreen && !claimsGreen.changed.length);
   const running: Running = {
     pending: new Set(claimsDue ? [...run, claims] : run),
     children: new Set(),
@@ -402,26 +548,49 @@ export async function main(argv: string[]): Promise<number> {
       if (!o.ok || o.none) return;
       green.add(o.check);
       if (o.check.script !== "test") marks?.set(o.check.script);
-      else if (testRuns.every((c) => green.has(c))) marks?.set("test", claims ? unique([...kept, ...testLogs.flatMap((d) => callsIn(d))]) : undefined);
+      else if (testRuns.every((c) => green.has(c)))
+        marks?.set(
+          "test",
+          claims
+            ? unique([...kept, ...testLogs.flatMap((d) => callsIn(d))])
+            : undefined,
+        );
     },
   };
   const interrupted = (signal: (typeof SIGNALS)[number]) => {
     for (const p of running.children) p.kill(signal);
     rmSync(logs, { recursive: true, force: true });
-    console.log(`precommit: interrupted by ${signal} — no result: ${[...running.pending].map(nameOf).join(", ")}`);
+    console.log(
+      `precommit: interrupted by ${signal} — no result: ${[...running.pending].map(nameOf).join(", ")}`,
+    );
     process.exit(128 + os.constants.signals[signal]);
   };
   for (const s of SIGNALS) process.on(s, interrupted);
   const outcomes: Outcome[] = [];
   try {
-    if (running.pending.size) console.log(`precommit: running ${[...new Set([...running.pending].map((c) => c.script))].join(", ")} — the last line is «precommit: …» with the result; none — the run didn't finish`);
+    if (running.pending.size)
+      console.log(
+        `precommit: running ${[...new Set([...running.pending].map((c) => c.script))].join(", ")} — the last line is «precommit: …» with the result; none — the run didn't finish`,
+      );
     outcomes.push(...(await runChecks(root, run, running)));
-    if (claims && !claimsDue) console.log(`✅ ${CLAIMS} — already green on ${claimsGreen!.snapshot.slice(0, 7)}`);
-    else if (claims && testRuns.some((c) => !green.has(c))) console.log(`○ ${CLAIMS} — not checked: the calls come from the affected tests, and they failed`);
+    if (claims && !claimsDue)
+      console.log(
+        `✅ ${CLAIMS} — already green on ${claimsGreen!.snapshot.slice(0, 7)}`,
+      );
+    else if (claims && testRuns.some((c) => !green.has(c)))
+      console.log(
+        `○ ${CLAIMS} — not checked: the calls come from the affected tests, and they failed`,
+      );
     else if (claims) {
       mkdirSync(path.join(logs, "kept"));
-      const calls = [...kept, ...callsIn(path.join(root, ".spec-journal"), root)];
-      writeFileSync(path.join(logs, "kept", "calls.jsonl"), calls.map((c) => JSON.stringify(c) + "\n").join(""));
+      const calls = [
+        ...kept,
+        ...callsIn(path.join(root, ".spec-journal"), root),
+      ];
+      writeFileSync(
+        path.join(logs, "kept", "calls.jsonl"),
+        calls.map((c) => JSON.stringify(c) + "\n").join(""),
+      );
       outcomes.push(await runCheck(root, claims, running));
     }
   } finally {
@@ -429,19 +598,34 @@ export async function main(argv: string[]): Promise<number> {
     rmSync(logs, { recursive: true, force: true });
   }
   const failed = outcomes.filter((o) => !o.ok);
-  const count = skipped + (claims && !claimsDue ? 1 : 0) + outcomes.filter((o) => !o.none).length;
-  if (!failed.length) return console.log(`precommit: all ${count} green`), 0;
+  const count =
+    skipped +
+    (claims && !claimsDue ? 1 : 0) +
+    outcomes.filter((o) => !o.none).length;
+  if (!failed.length) return (console.log(`precommit: all ${count} green`), 0);
   const dir = mkdtempSync(path.join(os.tmpdir(), "elves-precommit-"));
   for (const [i, o] of failed.entries()) {
     // two failed checks of one script (the `test` runs) — a file each: test.log, test-2.log (#972)
-    const nth = failed.slice(0, i).filter((f) => f.check.script === o.check.script).length + 1;
-    const file = path.join(dir, `${o.check.script.replace(/[^a-z0-9-]/gi, "-")}${nth > 1 ? `-${nth}` : ""}.log`);
+    const nth =
+      failed.slice(0, i).filter((f) => f.check.script === o.check.script)
+        .length + 1;
+    const file = path.join(
+      dir,
+      `${o.check.script.replace(/[^a-z0-9-]/gi, "-")}${nth > 1 ? `-${nth}` : ""}.log`,
+    );
     writeFileSync(file, o.output);
-    console.log(`\n${o.line}\n${detailsOf(o.output).join("\n")}\nthe whole output: ${file}`);
+    console.log(
+      `\n${o.line}\n${detailsOf(o.output).join("\n")}\nthe whole output: ${file}`,
+    );
   }
   // the machine slept while the failed checks ran (#930): their timeouts are the sleep — the summary names it
-  const slept = sleepLine(Math.min(...failed.map((o) => o.start)), Math.max(...failed.map((o) => o.end)));
-  console.log(`\nprecommit: ${failed.length} of ${count} failed — ${failed.map((o) => o.check.script).join(", ")}${slept ? `; ${slept}` : ""}`);
+  const slept = sleepLine(
+    Math.min(...failed.map((o) => o.start)),
+    Math.max(...failed.map((o) => o.end)),
+  );
+  console.log(
+    `\nprecommit: ${failed.length} of ${count} failed — ${failed.map((o) => o.check.script).join(", ")}${slept ? `; ${slept}` : ""}`,
+  );
   return 1;
 }
 

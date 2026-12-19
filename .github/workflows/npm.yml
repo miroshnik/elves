@@ -23,6 +23,11 @@ jobs:
       # Node — только ради npm publish (tests/standards/workflows/setup-node). Trusted publishing — npm CLI ≥ 11.5.1:
       # Node 22 несёт npm 10, линия 24 — npm 11; кэш менеджера пакетов публикации не нужен.
       - uses: actions/setup-node@v7
-        with: { node-version: "24", registry-url: "https://registry.npmjs.org", package-manager-cache: false }
+        with:
+          {
+            node-version: "24",
+            registry-url: "https://registry.npmjs.org",
+            package-manager-cache: false,
+          }
       - run: bun --no-env-file bin/elves.ts pack "$GITHUB_REF_NAME"
       - run: npm publish

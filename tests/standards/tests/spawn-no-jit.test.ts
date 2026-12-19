@@ -6,6 +6,8 @@ describe("Тест, который запускает bun, не падает о�
    * системах бага нет, и JIT остаётся.
    */
   it("на macOS окружение прогона выключает JIT дочерним процессам, на других системах — не трогает", () => {
-    expect(process.env.BUN_JSC_useJIT).toBe(process.platform === "darwin" ? "0" : undefined);
+    expect(process.env.BUN_JSC_useJIT).toBe(
+      process.platform === "darwin" ? "0" : undefined,
+    );
   });
 });

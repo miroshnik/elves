@@ -20,7 +20,9 @@ export const NO_LOAD_WAIT = { ELVES_SLOT_LOAD: "1000000" };
 export function exitOf(r: SpawnSyncReturns<string>): number | string {
   // bun при ошибке запуска отдаёт status undefined, а не null, как node
   if (r.status != null) return r.status;
-  return r.error ? `не запущен: ${r.error.message}` : `убит сигналом ${r.signal}; stderr: ${(r.stderr ?? "").slice(-2000)}`;
+  return r.error
+    ? `не запущен: ${r.error.message}`
+    : `убит сигналом ${r.signal}; stderr: ${(r.stderr ?? "").slice(-2000)}`;
 }
 
 /** uid и gid `nobody`: от него под root идёт процесс, которому тест отказывает в записи. */
@@ -36,11 +38,29 @@ let setpriv: string | undefined;
  */
 export function unprivileged(cmd: string, args: string[]): [string, string[]] {
   // путём от PATH прогона: PATH песочницы теста его не знает
-  setpriv ??= root ? execFileSync("sh", ["-c", "command -v setpriv"], { encoding: "utf8" }).trim() : "";
-  return root ? [setpriv, [`--reuid=${NOBODY}`, `--regid=${NOBODY}`, "--clear-groups", "--", cmd, ...args]] : [cmd, args];
+  setpriv ??= root
+    ? execFileSync("sh", ["-c", "command -v setpriv"], {
+        encoding: "utf8",
+      }).trim()
+    : "";
+  return root
+    ? [
+        setpriv,
+        [
+          `--reuid=${NOBODY}`,
+          `--regid=${NOBODY}`,
+          "--clear-groups",
+          "--",
+          cmd,
+          ...args,
+        ],
+      ]
+    : [cmd, args];
 }
 
 /** Каталоги — на запись процессу `unprivileged`: под root — его, со всем внутри; не под root — и так владельца прогона. */
 export function unprivilegedOwns(...dirs: string[]) {
-  if (root) for (const d of dirs) execFileSync("chown", ["-R", `${NOBODY}:${NOBODY}`, d]);
+  if (root)
+    for (const d of dirs)
+      execFileSync("chown", ["-R", `${NOBODY}:${NOBODY}`, d]);
 }

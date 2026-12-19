@@ -34,6 +34,7 @@ config of a task's stack — `docs/parallel-checkouts.md`.
 
   The runner config, its global setup or the lock file changed — `test` in
   full: every test depends on them, and no import shows it.
+
 - **After a small edit — `precommit` again, it is incremental; the full run
   is CI's.** A check with unchanged inputs is the line «already green on
   <sha>».
@@ -56,6 +57,7 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   cp -R test-results "$TMPDIR/e2e-<task>-$(date +%H%M%S)"
   bunx playwright show-trace "$TMPDIR"/e2e-<task>-*/<test>/trace.zip
   ```
+
 - **A build and a run against it — not in parallel:** rebuilding under a
   running server swaps the chunks of open pages.
 - **A child `playwright test` of a `bun test`** refuses to run under
@@ -79,6 +81,7 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   set -a; . ./.env.e2e; set +a        # own file, local addresses only
   bun run build && bun run test:e2e
   ```
+
 - **Where the env points — check with a command:**
 
   ```bash
@@ -108,6 +111,7 @@ config of a task's stack — `docs/parallel-checkouts.md`.
     { name: 'e2e', dependencies: ['setup'], use: { storageState: 'tests/.auth/user.json' } },
   ],
   ```
+
 - **Log in with a saved session:** the setup project writes `storageState`;
   the login form is checked by one test of the login itself.
 - **Your own data — under a unique prefix**
@@ -122,10 +126,14 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   catches someone else's request.
 
   ```ts
-  const saved = page.waitForResponse((r) => r.url().includes(`/api/orders/${id}`) && r.request().method() === 'PATCH');
-  await page.getByRole('button', { name: 'Save' }).click();
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().includes(`/api/orders/${id}`) && r.request().method() === "PATCH",
+  );
+  await page.getByRole("button", { name: "Save" }).click();
   expect((await saved).ok()).toBe(true);
   ```
+
 - **The first action after an SSR navigation may be lost** before hydration:
   the button is in the HTML, its handler isn't there yet. The action and the
   check of its result go into one retried block, not a pause — only an
@@ -134,14 +142,15 @@ config of a task's stack — `docs/parallel-checkouts.md`.
 
   ```ts
   await expect(async () => {
-    await page.getByRole('button', { name: 'Filter' }).click();
-    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1_000 });
+    await page.getByRole("button", { name: "Filter" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 10_000 });
   ```
 
   Navigate straight to the canonical URL: a redirect is one more hydration.
   Assertions are web-first (`toHaveText`, `toBeVisible`), not
   `textContent()`.
+
 - **A guard for a framework's dev warning** (hydration, list keys) — a unit
   test in dev mode (happy-dom): the production build strips the warnings, and
   in e2e the guard can't fail.
@@ -155,15 +164,21 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   accessibility tree (`read_page`, `find`) or JS:
 
   ```js
-  ((el) => el && {
-    state: el.dataset.state ?? (el.hasAttribute('data-closed') ? 'closed' : 'open'),
-    anims: el.getAnimations({ subtree: true }).map((a) => a.playState),
-  })(document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]'));
+  ((el) =>
+    el && {
+      state:
+        el.dataset.state ??
+        (el.hasAttribute("data-closed") ? "closed" : "open"),
+      anims: el.getAnimations({ subtree: true }).map((a) => a.playState),
+    })(
+    document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]'),
+  );
   ```
 
   `data-state` — Radix, shadcn/ui; `data-open`/`data-closed` — Base UI,
   Headless UI; no element — the popup is closed. A bug — the state didn't
   change, or the animations ended and the closed element is still visible.
+
 - **A screenshot of the result** — with the pane visible and after the
   animations end, not after a pause.
 - **Login** — the same `storageState`, without typing a password.

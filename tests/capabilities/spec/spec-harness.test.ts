@@ -1,9 +1,25 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
-import { codeFiles, deadCode, envVars, examples, invariant, lintExceptions, source, sources } from "../../../skills/spec/scripts/harness.ts";
+import {
+  codeFiles,
+  deadCode,
+  envVars,
+  examples,
+  invariant,
+  lintExceptions,
+  source,
+  sources,
+} from "../../../skills/spec/scripts/harness.ts";
 import type { It } from "../../../skills/spec/scripts/harness.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
@@ -11,7 +27,9 @@ import { SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
 setDefaultTimeout(SPAWN_TIMEOUT);
 
 // `it` раннера подменяется сборщиком: харнесс только регистрирует тесты, запускать их — дело раннера
-function collect(register: (it: It) => void): { name: string; run: () => Promise<string> }[] {
+function collect(
+  register: (it: It) => void,
+): { name: string; run: () => Promise<string> }[] {
   const tests: { name: string; run: () => Promise<string> }[] = [];
   register((name, fn) => {
     tests.push({
@@ -29,7 +47,9 @@ function collect(register: (it: It) => void): { name: string; run: () => Promise
   return tests;
 }
 
-async function outcomes(register: (it: It) => void): Promise<Record<string, string>> {
+async function outcomes(
+  register: (it: It) => void,
+): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const t of collect(register)) out[t.name] = await t.run();
   return out;
@@ -43,7 +63,10 @@ interface Mutation {
 const mustAudit = (m: Mutation) => {
   if (!m.audits) throw new Error(`${m.name} не пишет аудит`);
 };
-const violator = { name: "мутация без записи аудита", item: { name: "fake", audits: false } };
+const violator = {
+  name: "мутация без записи аудита",
+  item: { name: "fake", audits: false },
+};
 
 describe("Соглашение проверяется на каждом элементе реестра из кода, а не на одном примере", () => {
   it("по тесту на элемент с названием-утверждением о нём; нарушающий элемент — упавший тест с причиной", async () => {
@@ -52,28 +75,62 @@ describe("Соглашение проверяется на каждом элем
       { name: "deleteDraft", audits: false },
     ];
     const r = await outcomes((it) =>
-      invariant(it, { registry: "мутации", items, name: (m) => `${m.name} пишет запись аудита`, check: mustAudit, violator }),
+      invariant(it, {
+        registry: "мутации",
+        items,
+        name: (m) => `${m.name} пишет запись аудита`,
+        check: mustAudit,
+        violator,
+      }),
     );
     expect(r["createInvoice пишет запись аудита"]).toBe("✓");
-    expect(r["deleteDraft пишет запись аудита"]).toBe("✗ deleteDraft не пишет аудит");
+    expect(r["deleteDraft пишет запись аудита"]).toBe(
+      "✗ deleteDraft не пишет аудит",
+    );
   });
 
   // Опечатка в пути или выборке даёт пустой реестр — и зелёную проверку, которая ничего не проверяет
   it("пустой реестр — упавший тест «реестр … не пуст»", async () => {
     const r = await outcomes((it) =>
-      invariant(it, { registry: "мутации", items: [], name: (m: Mutation) => m.name, check: mustAudit, violator }),
+      invariant(it, {
+        registry: "мутации",
+        items: [],
+        name: (m: Mutation) => m.name,
+        check: mustAudit,
+        violator,
+      }),
     );
-    expect(r["реестр «мутации» не пуст"]).toStartWith("✗ registry «мутации» is empty");
+    expect(r["реестр «мутации» не пуст"]).toStartWith(
+      "✗ registry «мутации» is empty",
+    );
   });
 
   it("проверка, которая прошла на заведомом нарушителе, — упавший тест: она ничего не проверяет", async () => {
     const items = [{ name: "createInvoice", audits: true }];
     const lax = await outcomes((it) =>
-      invariant(it, { registry: "мутации", items, name: (m) => m.name, check: () => {}, violator }),
+      invariant(it, {
+        registry: "мутации",
+        items,
+        name: (m) => m.name,
+        check: () => {},
+        violator,
+      }),
     );
-    expect(lax["нарушитель не проходит: мутация без записи аудита"]).toStartWith("✗ the check passed on violator");
-    const strict = await outcomes((it) => invariant(it, { registry: "мутации", items, name: (m) => m.name, check: mustAudit, violator }));
-    expect(strict["нарушитель не проходит: мутация без записи аудита"]).toBe("✓");
+    expect(
+      lax["нарушитель не проходит: мутация без записи аудита"],
+    ).toStartWith("✗ the check passed on violator");
+    const strict = await outcomes((it) =>
+      invariant(it, {
+        registry: "мутации",
+        items,
+        name: (m) => m.name,
+        check: mustAudit,
+        violator,
+      }),
+    );
+    expect(strict["нарушитель не проходит: мутация без записи аудита"]).toBe(
+      "✓",
+    );
     expect(strict["реестр «мутации» не пуст"]).toBe("✓");
   });
 
@@ -81,19 +138,56 @@ describe("Соглашение проверяется на каждом элем
   // с собранным локально (#74)
   it("тесты элементов идут по названию, а не в порядке реестра: спека одинакова на любой машине", () => {
     const names = (items: Mutation[]) =>
-      collect((it) => invariant(it, { registry: "мутации", items, name: (m) => m.name, check: mustAudit, violator }))
+      collect((it) =>
+        invariant(it, {
+          registry: "мутации",
+          items,
+          name: (m) => m.name,
+          check: mustAudit,
+          violator,
+        }),
+      )
         .map((t) => t.name)
         .slice(2);
-    expect(names([{ name: "b", audits: true }, { name: "a", audits: true }])).toEqual(["a", "b"]);
-    expect(names([{ name: "a", audits: true }, { name: "b", audits: true }])).toEqual(["a", "b"]);
+    expect(
+      names([
+        { name: "b", audits: true },
+        { name: "a", audits: true },
+      ]),
+    ).toEqual(["a", "b"]);
+    expect(
+      names([
+        { name: "a", audits: true },
+        { name: "b", audits: true },
+      ]),
+    ).toEqual(["a", "b"]);
   });
 
   it("названия тестов без счётчиков: реестр растёт — меняются только тесты новых элементов", async () => {
-    const one = collect((it) => invariant(it, { registry: "мутации", items: [{ name: "a", audits: true }], name: (m) => m.name, check: mustAudit, violator }));
-    const two = collect((it) =>
-      invariant(it, { registry: "мутации", items: [{ name: "a", audits: true }, { name: "b", audits: true }], name: (m) => m.name, check: mustAudit, violator }),
+    const one = collect((it) =>
+      invariant(it, {
+        registry: "мутации",
+        items: [{ name: "a", audits: true }],
+        name: (m) => m.name,
+        check: mustAudit,
+        violator,
+      }),
     );
-    expect(two.map((t) => t.name).filter((n) => !one.some((t) => t.name === n))).toEqual(["b"]);
+    const two = collect((it) =>
+      invariant(it, {
+        registry: "мутации",
+        items: [
+          { name: "a", audits: true },
+          { name: "b", audits: true },
+        ],
+        name: (m) => m.name,
+        check: mustAudit,
+        violator,
+      }),
+    );
+    expect(
+      two.map((t) => t.name).filter((n) => !one.some((t) => t.name === n)),
+    ).toEqual(["b"]);
   });
 });
 
@@ -110,15 +204,46 @@ describe("Реестр + инвариант на реальном коде: не
 
   it("исключения двух инвариантов одной папки не мешают друг другу", async () => {
     const exceptions = [
-      { rule: "audit", item: "login", issue: 12, reason: "вход без аудита до #12" },
-      { rule: "cancel", item: "invoice", issue: 13, reason: "отмена счёта — в #13" },
+      {
+        rule: "audit",
+        item: "login",
+        issue: 12,
+        reason: "вход без аудита до #12",
+      },
+      {
+        rule: "cancel",
+        item: "invoice",
+        issue: 13,
+        reason: "отмена счёта — в #13",
+      },
     ];
     const noCancel = (m: Mutation) => {
       if (m.name === "invoice") throw new Error("нет отмены");
     };
     const r = await outcomes((it) => {
-      invariant(it, { rule: "audit", registry: "формы", items: forms, key: byNameKey, name: (m) => `${m.name} пишет аудит`, check: mustAudit, violator, exceptions });
-      invariant(it, { rule: "cancel", registry: "формы", items: forms, key: byNameKey, name: (m) => `${m.name} отменяется`, check: noCancel, violator: { name: "форма без отмены", item: { name: "invoice", audits: true } }, exceptions });
+      invariant(it, {
+        rule: "audit",
+        registry: "формы",
+        items: forms,
+        key: byNameKey,
+        name: (m) => `${m.name} пишет аудит`,
+        check: mustAudit,
+        violator,
+        exceptions,
+      });
+      invariant(it, {
+        rule: "cancel",
+        registry: "формы",
+        items: forms,
+        key: byNameKey,
+        name: (m) => `${m.name} отменяется`,
+        check: noCancel,
+        violator: {
+          name: "форма без отмены",
+          item: { name: "invoice", audits: true },
+        },
+        exceptions,
+      });
     });
     expect(r["исключение (audit): login (#12)"]).toBe("✓");
     expect(r["исключение (cancel): invoice (#13)"]).toBe("✓");
@@ -127,12 +252,28 @@ describe("Реестр + инвариант на реальном коде: не
 
   it("два инварианта в одном describe дают разные названия служебных тестов", () => {
     const names = collect((it) => {
-      invariant(it, { rule: "audit", registry: "формы", items: forms, name: (m) => `${m.name} пишет аудит`, check: mustAudit, violator });
-      invariant(it, { rule: "cancel", registry: "формы", items: forms, name: (m) => `${m.name} отменяется`, check: mustAudit, violator });
+      invariant(it, {
+        rule: "audit",
+        registry: "формы",
+        items: forms,
+        name: (m) => `${m.name} пишет аудит`,
+        check: mustAudit,
+        violator,
+      });
+      invariant(it, {
+        rule: "cancel",
+        registry: "формы",
+        items: forms,
+        name: (m) => `${m.name} отменяется`,
+        check: mustAudit,
+        violator,
+      });
     }).map((t) => t.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names).toContain("реестр «формы» не пуст (audit)");
-    expect(names).toContain("нарушитель не проходит (cancel): мутация без записи аудита");
+    expect(names).toContain(
+      "нарушитель не проходит (cancel): мутация без записи аудита",
+    );
   });
 
   it("элемент вне охвата — с причиной на странице, пропал из реестра — «убери из охвата»", async () => {
@@ -140,15 +281,39 @@ describe("Реестр + инвариант на реальном коде: не
       { item: "login", reason: "форма входа — аудит пишет сервис авторизации" },
       { item: "gone", reason: "удалена" },
     ];
-    const r = await outcomes((it) => invariant(it, { registry: "формы", items: forms, key: byNameKey, name: (m) => `${m.name} пишет аудит`, check: mustAudit, violator, outside }));
+    const r = await outcomes((it) =>
+      invariant(it, {
+        registry: "формы",
+        items: forms,
+        key: byNameKey,
+        name: (m) => `${m.name} пишет аудит`,
+        check: mustAudit,
+        violator,
+        outside,
+      }),
+    );
     expect(r["вне охвата: login"]).toBe("✓");
     expect(r["login пишет аудит"]).toBeUndefined();
-    expect(r["вне охвата: gone"]).toStartWith("✗ element gone is not in registry «формы» — remove from scope");
+    expect(r["вне охвата: gone"]).toStartWith(
+      "✗ element gone is not in registry «формы» — remove from scope",
+    );
   });
 
   it("обязательный элемент пропал из реестра — проверка красная", async () => {
-    const r = await outcomes((it) => invariant(it, { registry: "формы", items: forms, key: byNameKey, name: (m) => m.name, check: mustAudit, violator, includes: ["invoice", "signup"] }));
-    expect(r["реестр «формы» находит invoice, signup"]).toStartWith("✗ registry «формы» lacks: signup");
+    const r = await outcomes((it) =>
+      invariant(it, {
+        registry: "формы",
+        items: forms,
+        key: byNameKey,
+        name: (m) => m.name,
+        check: mustAudit,
+        violator,
+        includes: ["invoice", "signup"],
+      }),
+    );
+    expect(r["реестр «формы» находит invoice, signup"]).toStartWith(
+      "✗ registry «формы» lacks: signup",
+    );
   });
 
   it("каждый из нескольких нарушителей валит проверку", async () => {
@@ -164,17 +329,28 @@ describe("Реестр + инвариант на реальном коде: не
         name: (f) => f.name,
         check: clientOnly,
         violator: [
-          { name: "без проверки на клиенте", item: { name: "x", client: false, server: true } },
-          { name: "без проверки на сервере", item: { name: "y", client: true, server: false } },
+          {
+            name: "без проверки на клиенте",
+            item: { name: "x", client: false, server: true },
+          },
+          {
+            name: "без проверки на сервере",
+            item: { name: "y", client: true, server: false },
+          },
         ],
       }),
     );
     expect(r["нарушитель не проходит: без проверки на клиенте"]).toBe("✓");
-    expect(r["нарушитель не проходит: без проверки на сервере"]).toStartWith("✗ the check passed on violator");
+    expect(r["нарушитель не проходит: без проверки на сервере"]).toStartWith(
+      "✗ the check passed on violator",
+    );
   });
 
   it("реестр из исходников читает текст лениво, нарушитель — текстом", async () => {
-    writeTree(dir, { "src/a.ts": "export default 1;\n", "src/b.ts": "export const b = 1;\n" });
+    writeTree(dir, {
+      "src/a.ts": "export default 1;\n",
+      "src/b.ts": "export const b = 1;\n",
+    });
     const items = sources(dir, ["src"]);
     expect(items.map((x) => x.file)).toEqual(["src/a.ts", "src/b.ts"]);
     // текст читается при проверке, а не при сборе реестра
@@ -189,7 +365,10 @@ describe("Реестр + инвариант на реальном коде: не
         check: (x) => {
           if (!/export default/.test(x.text)) throw new Error("нет default");
         },
-        violator: { name: "обработчик без default", item: source("src/fake.ts", "export const x = 1;\n") },
+        violator: {
+          name: "обработчик без default",
+          item: source("src/fake.ts", "export const x = 1;\n"),
+        },
       }),
     );
     expect(r["нарушитель не проходит: обработчик без default"]).toBe("✓");
@@ -198,9 +377,18 @@ describe("Реестр + инвариант на реальном коде: не
 
   // конфиг в корне пакета (vite.config.ts) — исходник, как src/: его каталог целиком — не код
   it("codeFiles и sources берут и отдельные файлы — конфиги в корне пакета", () => {
-    writeTree(dir, { "src/a.ts": "export {};\n", "vite.config.ts": "export default {};\n", "README.md": "# x\n", "scripts/run.ts": "export {};\n" });
-    expect(codeFiles(dir, ["src", "vite.config.ts", "README.md", "missing.ts"])).toEqual(["src/a.ts", "vite.config.ts"]);
-    expect(sources(dir, ["vite.config.ts"]).map((x) => x.file)).toEqual(["vite.config.ts"]);
+    writeTree(dir, {
+      "src/a.ts": "export {};\n",
+      "vite.config.ts": "export default {};\n",
+      "README.md": "# x\n",
+      "scripts/run.ts": "export {};\n",
+    });
+    expect(
+      codeFiles(dir, ["src", "vite.config.ts", "README.md", "missing.ts"]),
+    ).toEqual(["src/a.ts", "vite.config.ts"]);
+    expect(sources(dir, ["vite.config.ts"]).map((x) => x.file)).toEqual([
+      "vite.config.ts",
+    ]);
   });
 });
 
@@ -232,20 +420,37 @@ describe("каждый обработчик экспортирует default", (
 });
 `;
 
-const handlers = { "handlers/a.ts": "export default () => 1;\n", "handlers/b.ts": "export const b = 2;\n" };
+const handlers = {
+  "handlers/a.ts": "export default () => 1;\n",
+  "handlers/b.ts": "export const b = 2;\n",
+};
 
 /** Харнесс не знает раннера: `it` передаёт тест. Тесты проверки видны в отчёте раннера, а значит и в спеке. */
 describe("Тесты проверки — в отчёте раннера проекта", () => {
   it("bun test: по тесту на обработчик, нарушитель и «не пуст» — в отчёте, нарушающий обработчик падает", () => {
-    writeTree(dir, { ...handlers, "handlers.test.ts": fixture('import { describe, it } from "bun:test";') });
-    const r = spawnSync("bun", ["test", "--reporter=junit", "--reporter-outfile=r.xml"], { cwd: dir, encoding: "utf8" });
+    writeTree(dir, {
+      ...handlers,
+      "handlers.test.ts": fixture('import { describe, it } from "bun:test";'),
+    });
+    const r = spawnSync(
+      "bun",
+      ["test", "--reporter=junit", "--reporter-outfile=r.xml"],
+      { cwd: dir, encoding: "utf8" },
+    );
     expect(r.status).toBe(1);
     const xml = readFileSync(path.join(dir, "r.xml"), "utf8");
-    for (const name of ["a.ts экспортирует default", "b.ts экспортирует default", "реестр «обработчики» не пуст", "нарушитель не проходит: обработчик без export default"]) {
+    for (const name of [
+      "a.ts экспортирует default",
+      "b.ts экспортирует default",
+      "реестр «обработчики» не пуст",
+      "нарушитель не проходит: обработчик без export default",
+    ]) {
       expect(xml).toContain(`name="${name}"`);
     }
     expect(xml).toMatch(/name="b\.ts экспортирует default"[^>]*>\s*<failure/);
-    expect(xml).not.toMatch(/name="a\.ts экспортирует default"[^>]*>\s*<failure/);
+    expect(xml).not.toMatch(
+      /name="a\.ts экспортирует default"[^>]*>\s*<failure/,
+    );
   });
 });
 
@@ -279,10 +484,15 @@ describe("Харнесс называет свои тесты на языке п
         name: (m) => `${m.name} writes an audit record`,
         key: (m) => m.name,
         check: mustAudit,
-        violator: { name: "a mutation without an audit record", item: { name: "fake", audits: false } },
+        violator: {
+          name: "a mutation without an audit record",
+          item: { name: "fake", audits: false },
+        },
         includes: ["createInvoice"],
         outside: [{ item: "login", reason: "no user yet" }],
-        exceptions: [{ item: "importLegacy", issue: 12, reason: "audit in #12" }],
+        exceptions: [
+          { item: "importLegacy", issue: 12, reason: "audit in #12" },
+        ],
       }),
     );
     expect(names).toEqual([
@@ -298,7 +508,8 @@ describe("Харнесс называет свои тесты на языке п
   it("примеры правила, отключения линта, код без потребителя и переменные окружения в проекте на en — по-английски", () => {
     setLanguage(dir, "en");
     writeTree(dir, {
-      "src/a.ts": "// eslint-disable-next-line -- #12 a legacy log\nconsole.log(process.env.API_KEY);\n",
+      "src/a.ts":
+        "// eslint-disable-next-line -- #12 a legacy log\nconsole.log(process.env.API_KEY);\n",
       "knip.json": JSON.stringify({ issues: [], configurationHints: [] }),
     });
     const linter = { lint: async () => [] };
@@ -307,12 +518,24 @@ describe("Харнесс называет свои тесты на языке п
         linter,
         rule: "no-console",
         bad: [],
-        good: [{ name: "a logger in the domain", path: "src/b.ts", code: "log(1);" }],
-        outside: [{ name: "console in a build script", path: "scripts/build.ts", code: "console.log(1);" }],
+        good: [
+          { name: "a logger in the domain", path: "src/b.ts", code: "log(1);" },
+        ],
+        outside: [
+          {
+            name: "console in a build script",
+            path: "scripts/build.ts",
+            code: "console.log(1);",
+          },
+        ],
       });
       lintExceptions(it, { root: dir });
       deadCode(it, { root: dir, report: "knip.json", production: true });
-      envVars(it, { root: dir, declared: ["API_KEY", "OLD_KEY"], ignore: ["DEBUG"] });
+      envVars(it, {
+        root: dir,
+        declared: ["API_KEY", "OLD_KEY"],
+        ignore: ["DEBUG"],
+      });
     });
     expect(names).toEqual([
       "rule no-console has a «not allowed» example",

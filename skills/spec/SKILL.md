@@ -17,20 +17,20 @@ A project's spec is its `tests/` tree and the test names. Where to read:
 
 ## Which script when
 
-| Moment | Action |
-|---|---|
-| Before a commit | `elves precommit` |
-| Before a PR | a test run with reports (section "Reports"), `spec-doc --strict` over them, then `spec-diff --scenarios <task body>` — its output goes into the PR body; new commits with tests — print it anew and replace the section |
-| Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports (in CI — the run's `docs-spec` artifact) |
-| Asked for documentation, "what does the system do" | `spec-doc <report> --stdout` |
-| Asked which requirements a PR removed | `spec-diff`, its first list |
-| A convention for all items (mutations, routes, files) | section "Checks" |
-| A lint rule fragment changed | `spec-lint --write` |
-| Prove that a check can fail (an inherited test, a "covered" review) | `spec-break` — a breakage aimed at that check |
-| A PR's added tests must be red on the base | `spec-red`; `github pr premerge` runs it |
-| Entry points no test calls | `spec-claims`, after all tests and shards |
-| CI shards | `spec-run` and `spec-shard` — only the workflow calls them |
-| A project moves to a test spec | `ci.md`, "Wiring a project" |
+| Moment                                                              | Action                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before a commit                                                     | `elves precommit`                                                                                                                                                                                                       |
+| Before a PR                                                         | a test run with reports (section "Reports"), `spec-doc --strict` over them, then `spec-diff --scenarios <task body>` — its output goes into the PR body; new commits with tests — print it anew and replace the section |
+| Read a project's spec                                               | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports (in CI — the run's `docs-spec` artifact)                                       |
+| Asked for documentation, "what does the system do"                  | `spec-doc <report> --stdout`                                                                                                                                                                                            |
+| Asked which requirements a PR removed                               | `spec-diff`, its first list                                                                                                                                                                                             |
+| A convention for all items (mutations, routes, files)               | section "Checks"                                                                                                                                                                                                        |
+| A lint rule fragment changed                                        | `spec-lint --write`                                                                                                                                                                                                     |
+| Prove that a check can fail (an inherited test, a "covered" review) | `spec-break` — a breakage aimed at that check                                                                                                                                                                           |
+| A PR's added tests must be red on the base                          | `spec-red`; `github pr premerge` runs it                                                                                                                                                                                |
+| Entry points no test calls                                          | `spec-claims`, after all tests and shards                                                                                                                                                                               |
+| CI shards                                                           | `spec-run` and `spec-shard` — only the workflow calls them                                                                                                                                                              |
+| A project moves to a test spec                                      | `ci.md`, "Wiring a project"                                                                                                                                                                                             |
 
 In a project call its own scripts — `bun run spec:doc`, `bun run spec:diff`,
 the rest as `bun --no-env-file node_modules/.bin/elves <script>`: the package
@@ -40,11 +40,11 @@ the package.
 
 ## Reports
 
-| Runner | Command |
-|---|---|
-| `bun test` | `bun test --reporter=junit --reporter-outfile=.spec-report.xml` |
-| Playwright | `PLAYWRIGHT_JSON_OUTPUT_NAME=.spec-playwright.json bun --bun playwright test --reporter=json` |
-| Playwright before a PR — names without a run | `bun --bun playwright test --list --reporter=json > .spec-playwright.json` |
+| Runner                                       | Command                                                                                       |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `bun test`                                   | `bun test --reporter=junit --reporter-outfile=.spec-report.xml`                               |
+| Playwright                                   | `PLAYWRIGHT_JSON_OUTPUT_NAME=.spec-playwright.json bun --bun playwright test --reporter=json` |
+| Playwright before a PR — names without a run | `bun --bun playwright test --list --reporter=json > .spec-playwright.json`                    |
 
 The last one shows every test as skipped: enough for `--strict`, not for pages
 to read. A Vitest or Jest report is an unknown format.

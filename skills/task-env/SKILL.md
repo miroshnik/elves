@@ -24,26 +24,26 @@ Outside the sandbox — section "Docker and the sandbox". The project's own scri
 
 ## What the agent does
 
-| Moment | Action |
-|---|---|
-| The task's app, database or queue is needed | `up`: it prints the addresses and starts the proxy if it isn't running |
-| An e2e run | `e2e -- <command>`: clean volumes every time; a failed run is examined on its stack (`docker compose -p <project>-<N>-e2e logs`) |
-| You edit a compose file | `check` before the commit |
-| The project's `elves check` printed `❌ <file>: …` | each line names the service, the rule and the fix; fixing it is its own task in the project, not the current one |
-| `○ <file>: not checked — …` | nothing is known about violations, it isn't an error |
-| `elves check -g`: the proxy isn't running | `proxy up`; after a skill update too — it brings the container to the new compose file |
-| `task close` couldn't reach Docker, or old stacks hang on the machine | `down <N>` for my task, `prune` for the project's closed ones |
+| Moment                                                                | Action                                                                                                                           |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| The task's app, database or queue is needed                           | `up`: it prints the addresses and starts the proxy if it isn't running                                                           |
+| An e2e run                                                            | `e2e -- <command>`: clean volumes every time; a failed run is examined on its stack (`docker compose -p <project>-<N>-e2e logs`) |
+| You edit a compose file                                               | `check` before the commit                                                                                                        |
+| The project's `elves check` printed `❌ <file>: …`                    | each line names the service, the rule and the fix; fixing it is its own task in the project, not the current one                 |
+| `○ <file>: not checked — …`                                           | nothing is known about violations, it isn't an error                                                                             |
+| `elves check -g`: the proxy isn't running                             | `proxy up`; after a skill update too — it brings the container to the new compose file                                           |
+| `task close` couldn't reach Docker, or old stacks hang on the machine | `down <N>` for my task, `prune` for the project's closed ones                                                                    |
 
 Another task's stack is never taken down, and a bare `docker compose down -v` without `-p` may wipe the main checkout's.
 
 ## The task's stack
 
-| what | value |
-|---|---|
-| stack | `<project>-<N>` by the number in the branch, e2e — `<project>-<N>-e2e`, the main checkout — `<project>` |
-| `<project>` | the repository of `origin`, not the directory |
-| address | `http://<service>.<N>.<project>.localhost`, e2e — `http://<service>.e2e.<N>.<project>.localhost`; only for the services of `env.http`, with the proxy's port when it isn't 80 |
-| a published port | `127.0.0.1:<host port>`, printed by `up` |
+| what             | value                                                                                                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| stack            | `<project>-<N>` by the number in the branch, e2e — `<project>-<N>-e2e`, the main checkout — `<project>`                                                                       |
+| `<project>`      | the repository of `origin`, not the directory                                                                                                                                 |
+| address          | `http://<service>.<N>.<project>.localhost`, e2e — `http://<service>.e2e.<N>.<project>.localhost`; only for the services of `env.http`, with the proxy's port when it isn't 80 |
+| a published port | `127.0.0.1:<host port>`, printed by `up`                                                                                                                                      |
 
 `env` in the project's `.agents/elves.json`: `http` — a service and its HTTP port inside the container, `memoryMb` —
 what the stack needs, measured:
@@ -54,9 +54,9 @@ what the stack needs, measured:
 
 `up` and `e2e` give Compose's interpolation `TASK_ENV_<SERVICE>_URL` of each HTTP service; the e2e command also gets:
 
-| variable | value |
-|---|---|
-| `TASK_ENV_PROJECT` | the Compose project: `docker compose -p "$TASK_ENV_PROJECT" exec db …` |
+| variable                    | value                                                                         |
+| --------------------------- | ----------------------------------------------------------------------------- |
+| `TASK_ENV_PROJECT`          | the Compose project: `docker compose -p "$TASK_ENV_PROJECT" exec db …`        |
 | `TASK_ENV_<SERVICE>_<PORT>` | a published port: `TASK_ENV_DB_5432=127.0.0.1:55012`; not tcp — `_<PORT>_UDP` |
 
 `<SERVICE>` — in capitals, other characters `_`.

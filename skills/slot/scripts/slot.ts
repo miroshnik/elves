@@ -34,7 +34,15 @@
  * imports `main` and `HELP`): the queue starts only when this file is the entry point.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,13 +101,19 @@ export interface Capacity {
  * is for the human, the app and the agents. Executors — one per 4 cores and per 8 GB, the smaller: each brings its task
  * stack and dev server, and memory runs out before the cores do. machine.json replaces either (#779).
  */
-export function capacity(cores: number, memory: number, config: Record<string, unknown> = {}): Capacity {
+export function capacity(
+  cores: number,
+  memory: number,
+  config: Record<string, unknown> = {},
+): Capacity {
   const warnings: string[] = [];
   const given = (key: "slots" | "executors") => {
     const v = config[key];
     if (v === undefined) return undefined;
     if (Number.isInteger(v) && (v as number) > 0) return v as number;
-    warnings.push(`machine.json: ${key} must be a positive integer, got ${JSON.stringify(v)} — the default goes`);
+    warnings.push(
+      `machine.json: ${key} must be a positive integer, got ${JSON.stringify(v)} — the default goes`,
+    );
     return undefined;
   };
   const gb = Math.floor(memory / 2 ** 30);
@@ -109,30 +123,54 @@ export function capacity(cores: number, memory: number, config: Record<string, u
   return {
     slots: s,
     cpus: Math.max(1, Math.floor(cores / 2 / s)),
-    executors: executors ?? Math.max(1, Math.min(Math.floor(cores / 4), Math.floor(gb / 8))),
-    from: { slots: slots ? "machine.json" : `${cores} cores`, executors: executors ? "machine.json" : `${cores} cores, ${gb} GB` },
+    executors:
+      executors ??
+      Math.max(1, Math.min(Math.floor(cores / 4), Math.floor(gb / 8))),
+    from: {
+      slots: slots ? "machine.json" : `${cores} cores`,
+      executors: executors ? "machine.json" : `${cores} cores, ${gb} GB`,
+    },
     warnings,
   };
 }
 
 /** machine.json of the personal configuration directory: no file — `{}`, a file that isn't a JSON object — `{}` and why. */
-function machineConfig(env: Record<string, string | undefined>): { config: Record<string, unknown>; broken: string } {
+function machineConfig(env: Record<string, string | undefined>): {
+  config: Record<string, unknown>;
+  broken: string;
+} {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path.join(configDir(env), "machine.json"), "utf8"));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return { config: parsed as Record<string, unknown>, broken: "" };
+    const parsed: unknown = JSON.parse(
+      readFileSync(path.join(configDir(env), "machine.json"), "utf8"),
+    );
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return { config: parsed as Record<string, unknown>, broken: "" };
     return { config: {}, broken: "not a JSON object" };
   } catch (e) {
-    return { config: {}, broken: (e as NodeJS.ErrnoException).code === "ENOENT" ? "" : (e as Error).message };
+    return {
+      config: {},
+      broken:
+        (e as NodeJS.ErrnoException).code === "ENOENT"
+          ? ""
+          : (e as Error).message,
+    };
   }
 }
 
 /**
  * This machine's capacity: machine.json of the personal configuration directory; no file — the defaults, a file that isn't a JSON object — a warning and the defaults.
  */
-export function machineCapacity(env: Record<string, string | undefined> = process.env): Capacity {
+export function machineCapacity(
+  env: Record<string, string | undefined> = process.env,
+): Capacity {
   const { config, broken } = machineConfig(env);
   const c = capacity(os.availableParallelism(), os.totalmem(), config);
-  return broken ? { ...c, warnings: [`machine.json: ${broken} — the defaults go`, ...c.warnings] } : c;
+  return broken
+    ? {
+        ...c,
+        warnings: [`machine.json: ${broken} — the defaults go`, ...c.warnings],
+      }
+    : c;
 }
 
 /** When the machine counts as overloaded for a heavy run and how long a run waits for its load to drop. */
@@ -151,32 +189,51 @@ export interface LoadLimit {
  * the limit the other half is taken from outside the queue. 300 s — longer than a project's full check usually goes,
  * shorter than an agent's tool timeout (10 min), which would cut off a run that never started (#778).
  */
-export function loadLimit(config: Record<string, unknown> = {}, env: Record<string, string | undefined> = {}): LoadLimit {
+export function loadLimit(
+  config: Record<string, unknown> = {},
+  env: Record<string, string | undefined> = {},
+): LoadLimit {
   const warnings: string[] = [];
   const given = (from: string, v: unknown, integer: boolean) => {
     if (v === undefined || v === "") return undefined;
     const n = typeof v === "string" ? Number(v) : v;
-    if (typeof n === "number" && Number.isFinite(n) && n >= 0 && (!integer || Number.isInteger(n))) return n;
-    warnings.push(`${from} must be a non-negative ${integer ? "integer" : "number"}, got ${JSON.stringify(v)} — the default goes`);
+    if (
+      typeof n === "number" &&
+      Number.isFinite(n) &&
+      n >= 0 &&
+      (!integer || Number.isInteger(n))
+    )
+      return n;
+    warnings.push(
+      `${from} must be a non-negative ${integer ? "integer" : "number"}, got ${JSON.stringify(v)} — the default goes`,
+    );
     return undefined;
   };
-  const perCore = given("ELVES_SLOT_LOAD", env.ELVES_SLOT_LOAD, false) ?? given("machine.json: load", config.load, false) ?? 1;
+  const perCore =
+    given("ELVES_SLOT_LOAD", env.ELVES_SLOT_LOAD, false) ??
+    given("machine.json: load", config.load, false) ??
+    1;
   const wait = given("machine.json: loadWait", config.loadWait, true) ?? 300;
   return { perCore, wait: wait * 1000, warnings };
 }
 
 /** This machine's load limit, machine.json read anew: the owner may raise the limit while a run waits. */
-const machineLoadLimit = () => loadLimit(machineConfig(process.env).config, process.env);
+const machineLoadLimit = () =>
+  loadLimit(machineConfig(process.env).config, process.env);
 
 /** The machine's load now against the limit: the load average for a minute (Windows has none — 0) and the cores. */
 function machineLoad(limit: LoadLimit) {
   const cores = os.availableParallelism();
   const load = os.loadavg()[0]!;
-  return { over: load >= limit.perCore * cores, text: `load ${load.toFixed(1)} on ${cores} cores, the limit ${+(limit.perCore * cores).toFixed(1)} (${limit.perCore} per core)` };
+  return {
+    over: load >= limit.perCore * cores,
+    text: `load ${load.toFixed(1)} on ${cores} cores, the limit ${+(limit.perCore * cores).toFixed(1)} (${limit.perCore} per core)`,
+  };
 }
 
 /** The line of the end of a run admitted on an overloaded machine: the machine's load then. */
-const endLine = () => `slot: the machine's load at the end of the run — ${machineLoad(machineLoadLimit()).text}\n`;
+const endLine = () =>
+  `slot: the machine's load at the end of the run — ${machineLoad(machineLoadLimit()).text}\n`;
 /** How often a waiting process looks at the queue, ms: a directory of a few files is read in microseconds. */
 const POLL = 250;
 /**
@@ -196,7 +253,8 @@ interface Ticket {
 }
 
 /** An argument for sh: a plain word as is, anything else in single quotes. */
-const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
+const quote = (s: string) =>
+  /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
 
 /** Whether the process is alive: signal 0 only checks; EPERM — alive, but someone else's. */
 function alive(pid: number) {
@@ -209,7 +267,8 @@ function alive(pid: number) {
 }
 
 /** The personal configuration directory — the same expression in all scripts (tests/standards/scripts/config-dir). */
-const configDir = (env: Record<string, string | undefined>) => env.ELVES_CONFIG_DIR || path.join(os.homedir(), ".config", "elves");
+const configDir = (env: Record<string, string | undefined>) =>
+  env.ELVES_CONFIG_DIR || path.join(os.homedir(), ".config", "elves");
 
 /**
  * Where tickets live, in the order a ticket is written: the personal configuration, then the temp directory — an agent's
@@ -218,8 +277,16 @@ const configDir = (env: Record<string, string | undefined>) => env.ELVES_CONFIG_
  */
 function places() {
   const config = configDir(process.env);
-  const temps = [os.tmpdir(), process.env.CLAUDE_TMPDIR].filter((d): d is string => !!d);
-  return [...new Set([config, ...temps.map((d) => path.join(d, "elves"))].map((d) => path.join(path.resolve(d), "slots")))];
+  const temps = [os.tmpdir(), process.env.CLAUDE_TMPDIR].filter(
+    (d): d is string => !!d,
+  );
+  return [
+    ...new Set(
+      [config, ...temps.map((d) => path.join(d, "elves"))].map((d) =>
+        path.join(path.resolve(d), "slots"),
+      ),
+    ),
+  ];
 }
 
 /** Live tickets of all places in arrival order; tickets of dead processes are removed where the directory can be written. */
@@ -255,7 +322,10 @@ function queue(dirs: string[]): Ticket[] {
   return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-const duration = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+const duration = (ms: number) =>
+  ms < 60_000
+    ? `${Math.round(ms / 1000)} s`
+    : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 
 /** A path under the home directory — from `~`. */
 function tilde(p: string) {
@@ -277,19 +347,27 @@ function holder(t: Ticket) {
  */
 function scriptCommand() {
   const text = process.env.npm_lifecycle_script;
-  return text ? text.replace(/^\.\s+\S*slot\.sh\s*&&\s*/, "") : process.env.npm_lifecycle_event;
+  return text
+    ? text.replace(/^\.\s+\S*slot\.sh\s*&&\s*/, "")
+    : process.env.npm_lifecycle_event;
 }
 
 /** The command through sh with the environment on top of our own; signals go to it. Exit code — its code, killed by a signal — 128 + number. */
 function run(command: string, env: Record<string, string>) {
   return new Promise<number>((resolve) => {
-    const child = spawn(command, { shell: true, stdio: "inherit", env: { ...process.env, ...env } });
+    const child = spawn(command, {
+      shell: true,
+      stdio: "inherit",
+      env: { ...process.env, ...env },
+    });
     for (const s of SIGNALS) process.on(s, () => child.kill(s));
     child.on("error", (e) => {
       process.stderr.write(`slot: ${e.message}\n`);
       resolve(127);
     });
-    child.on("exit", (code, signal) => resolve(code ?? 128 + (signal ? os.constants.signals[signal] : 0)));
+    child.on("exit", (code, signal) =>
+      resolve(code ?? 128 + (signal ? os.constants.signals[signal] : 0)),
+    );
   });
 }
 
@@ -332,7 +410,10 @@ export function record(file: string, run: RunRecord, limit = LOG_LIMIT) {
     appendFileSync(file, `${JSON.stringify(run)}\n`);
     if (statSync(file).size <= limit) return;
     const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
-    writeFileSync(file, `${lines.slice(Math.floor(lines.length / 2)).join("\n")}\n`);
+    writeFileSync(
+      file,
+      `${lines.slice(Math.floor(lines.length / 2)).join("\n")}\n`,
+    );
   } catch {
     /* no log is no reason not to run */
   }
@@ -343,9 +424,18 @@ export function record(file: string, run: RunRecord, limit = LOG_LIMIT) {
  * a detached process waits for the shell to exit and writes the run; a run admitted on an overloaded machine also gets
  * its end line, on the script's stderr.
  */
-export async function finish(shell: number, file: string, start: Omit<RunRecord, "ms" | "load"> & { load: number }, overloaded = false) {
+export async function finish(
+  shell: number,
+  file: string,
+  start: Omit<RunRecord, "ms" | "load"> & { load: number },
+  overloaded = false,
+) {
   while (alive(shell)) await new Promise((r) => setTimeout(r, POLL));
-  record(file, { ...start, ms: Date.now() - start.at, load: [start.load, load1()] });
+  record(file, {
+    ...start,
+    ms: Date.now() - start.at,
+    load: [start.load, load1()],
+  });
   if (overloaded) process.stderr.write(endLine());
 }
 
@@ -362,7 +452,8 @@ function readRuns(dirs: string[]): RunRecord[] {
     for (const line of text.split("\n")) {
       try {
         const r = JSON.parse(line);
-        if (typeof r?.wait === "number" && typeof r?.ms === "number") runs.push(r);
+        if (typeof r?.wait === "number" && typeof r?.ms === "number")
+          runs.push(r);
       } catch {
         /* an empty or cut line */
       }
@@ -372,37 +463,62 @@ function readRuns(dirs: string[]): RunRecord[] {
 }
 
 /** The p-th percentile by the nearest rank. */
-const percentile = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.max(0, Math.ceil(p * xs.length) - 1)] ?? 0;
+const percentile = (xs: number[], p: number) =>
+  [...xs].sort((a, b) => a - b)[Math.max(0, Math.ceil(p * xs.length) - 1)] ?? 0;
 /** A time for a table: tenths of a second under 10 s. */
-const seconds = (ms: number) => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : duration(ms));
+const seconds = (ms: number) =>
+  ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : duration(ms);
 /** Load per core at the start — bands of a quarter: where the duration breaks. */
 const BANDS = ["< 0.25", "0.25–0.5", "0.5–0.75", "0.75–1", "≥ 1"];
-const band = (r: RunRecord) => BANDS[Math.min(4, Math.floor((r.load[0] / r.cores) * 4))] ?? "≥ 1";
+const band = (r: RunRecord) =>
+  BANDS[Math.min(4, Math.floor((r.load[0] / r.cores) * 4))] ?? "≥ 1";
 
 /**
  * The log's summary: the median and the 90th percentile of the wait and the duration by the number of neighbors and by
  * the load per core at the start — where the wait or the duration breaks, there the machine's limit is.
  */
 export function summarize(runs: RunRecord[]): string {
-  if (!runs.length) return "slot: the run log is empty — no runs through the queue yet\n";
+  if (!runs.length)
+    return "slot: the run log is empty — no runs through the queue yet\n";
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const head = ["runs", "wait p50", "wait p90", "run p50", "run p90"];
   const table = (title: string, groups: [string, RunRecord[]][]) => {
-    const rows = [[title, ...head], ...groups.map(([k, g]) => {
-      const wait = g.map((r) => r.wait);
-      const ms = g.map((r) => r.ms);
-      return [k, String(g.length), seconds(percentile(wait, 0.5)), seconds(percentile(wait, 0.9)), seconds(percentile(ms, 0.5)), seconds(percentile(ms, 0.9))];
-    })];
-    const width = head.map((_, i) => Math.max(...rows.map((r) => (r[i + 1] ?? "").length)));
+    const rows = [
+      [title, ...head],
+      ...groups.map(([k, g]) => {
+        const wait = g.map((r) => r.wait);
+        const ms = g.map((r) => r.ms);
+        return [
+          k,
+          String(g.length),
+          seconds(percentile(wait, 0.5)),
+          seconds(percentile(wait, 0.9)),
+          seconds(percentile(ms, 0.5)),
+          seconds(percentile(ms, 0.9)),
+        ];
+      }),
+    ];
+    const width = head.map((_, i) =>
+      Math.max(...rows.map((r) => (r[i + 1] ?? "").length)),
+    );
     const first = Math.max(...rows.map((r) => (r[0] ?? "").length));
-    return rows.map((r) => [(r[0] ?? "").padEnd(first), ...r.slice(1).map((c, i) => c.padStart(width[i] ?? 0))].join("  ")).join("\n");
+    return rows
+      .map((r) =>
+        [
+          (r[0] ?? "").padEnd(first),
+          ...r.slice(1).map((c, i) => c.padStart(width[i] ?? 0)),
+        ].join("  "),
+      )
+      .join("\n");
   };
-  const by = <K,>(key: (r: RunRecord) => K) => {
+  const by = <K>(key: (r: RunRecord) => K) => {
     const m = new Map<K, RunRecord[]>();
     for (const r of runs) m.set(key(r), [...(m.get(key(r)) ?? []), r]);
     return m;
   };
-  const neighbors = [...by((r) => r.neighbors)].sort(([a], [b]) => a - b).map(([k, g]) => [String(k), g] as [string, RunRecord[]]);
+  const neighbors = [...by((r) => r.neighbors)]
+    .sort(([a], [b]) => a - b)
+    .map(([k, g]) => [String(k), g] as [string, RunRecord[]]);
   const loads = by(band);
   const last = runs.at(-1)!;
   return [
@@ -410,7 +526,10 @@ export function summarize(runs: RunRecord[]): string {
     "",
     table("neighbors", neighbors),
     "",
-    table("load/core", BANDS.filter((b) => loads.has(b)).map((b) => [b, loads.get(b)!])),
+    table(
+      "load/core",
+      BANDS.filter((b) => loads.has(b)).map((b) => [b, loads.get(b)!]),
+    ),
     "",
   ].join("\n");
 }
@@ -431,12 +550,20 @@ function timed(command: string, env: Record<string, string>) {
   return new Promise<{ code: number; ms: number; out: string }>((resolve) => {
     const t0 = Date.now();
     let out = "";
-    const child = spawn(command, { shell: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env } });
+    const child = spawn(command, {
+      shell: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...env },
+    });
     const keep = (d: Buffer) => (out = (out + d).slice(-2000));
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
-    child.on("error", (e) => resolve({ code: 127, ms: Date.now() - t0, out: e.message }));
-    child.on("close", (code) => resolve({ code: code ?? 1, ms: Date.now() - t0, out }));
+    child.on("error", (e) =>
+      resolve({ code: 127, ms: Date.now() - t0, out: e.message }),
+    );
+    child.on("close", (code) =>
+      resolve({ code: code ?? 1, ms: Date.now() - t0, out }),
+    );
   });
 }
 
@@ -444,43 +571,89 @@ function timed(command: string, env: Record<string, string>) {
 async function measure(command: string, copies: number): Promise<number> {
   const cores = os.availableParallelism();
   const busy = queue(places()).length;
-  if (busy) process.stderr.write(`slot: ${busy} runs in the queue now — the measurement counts them as the machine's load\n`);
+  if (busy)
+    process.stderr.write(
+      `slot: ${busy} runs in the queue now — the measurement counts them as the machine's load\n`,
+    );
   const times: number[] = [];
   for (let k = 1; k <= copies; k++) {
     const cpus = Math.max(1, Math.floor(cores / 2 / k));
     const before = load1();
-    const runs = await Promise.all(Array.from({ length: k }, () => timed(command, { ELVES_SLOT: "measure", ELVES_SLOT_CPUS: String(cpus) })));
+    const runs = await Promise.all(
+      Array.from({ length: k }, () =>
+        timed(command, {
+          ELVES_SLOT: "measure",
+          ELVES_SLOT_CPUS: String(cpus),
+        }),
+      ),
+    );
     const failed = runs.find((r) => r.code !== 0);
-    if (failed) return process.stderr.write(`slot: a copy failed with code ${failed.code} — nothing to measure:\n${failed.out}\n`), 1;
+    if (failed)
+      return (
+        process.stderr.write(
+          `slot: a copy failed with code ${failed.code} — nothing to measure:\n${failed.out}\n`,
+        ),
+        1
+      );
     const mean = runs.reduce((s, r) => s + r.ms, 0) / k;
     times.push(mean);
-    process.stdout.write(`${k} at once: ${seconds(mean)} per run, ${cpus} cores each, load ${before} → ${load1()}\n`);
+    process.stdout.write(
+      `${k} at once: ${seconds(mean)} per run, ${cpus} cores each, load ${before} → ${load1()}\n`,
+    );
   }
   const k = recommend(times);
-  process.stdout.write(`slots: ${k} — the most copies before one run's time grows by half; machine.json: {"slots": ${k}}\n`);
+  process.stdout.write(
+    `slots: ${k} — the most copies before one run's time grows by half; machine.json: {"slots": ${k}}\n`,
+  );
   return 0;
 }
 
 export async function main(argv: string[]): Promise<number> {
   const [first, ...rest] = argv;
-  if (first === "-h" || first === "--help") return process.stdout.write(HELP), 0;
-  if (!first) return process.stderr.write(HELP), 2;
-  if (first === "--capacity") return process.stdout.write(`${JSON.stringify(machineCapacity())}\n`), 0;
+  if (first === "-h" || first === "--help")
+    return (process.stdout.write(HELP), 0);
+  if (!first) return (process.stderr.write(HELP), 2);
+  if (first === "--capacity")
+    return (process.stdout.write(`${JSON.stringify(machineCapacity())}\n`), 0);
   if (first === "--log") {
-    if (rest.length) return process.stderr.write(`slot: --log takes no arguments, got ${rest.join(" ")}\n${HELP}`), 2;
-    return process.stdout.write(summarize(readRuns(places()))), 0;
+    if (rest.length)
+      return (
+        process.stderr.write(
+          `slot: --log takes no arguments, got ${rest.join(" ")}\n${HELP}`,
+        ),
+        2
+      );
+    return (process.stdout.write(summarize(readRuns(places()))), 0);
   }
   if (first === "--measure") {
     const copies = rest[1] === undefined ? 4 : Number(rest[1]);
-    if (!rest[0] || rest.length > 2 || !Number.isInteger(copies) || copies < 1) {
-      return process.stderr.write(`slot: --measure takes a command and the number of copies, got ${rest.join(" ") || "nothing"}\n${HELP}`), 2;
+    if (
+      !rest[0] ||
+      rest.length > 2 ||
+      !Number.isInteger(copies) ||
+      copies < 1
+    ) {
+      return (
+        process.stderr.write(
+          `slot: --measure takes a command and the number of copies, got ${rest.join(" ") || "nothing"}\n${HELP}`,
+        ),
+        2
+      );
     }
     return measure(rest[0], copies);
   }
   // --for: the slot is the shell's — it holds the ticket, gets the variables and runs the command itself
   const shell = first === "--for" ? Number(rest[0]) : 0;
-  if (first === "--for" && !(rest.length === 1 && Number.isInteger(shell) && shell > 0 && alive(shell))) {
-    return process.stderr.write(`slot: --for takes the PID of a running shell, got ${rest.join(" ") || "nothing"}\n${HELP}`), 2;
+  if (
+    first === "--for" &&
+    !(rest.length === 1 && Number.isInteger(shell) && shell > 0 && alive(shell))
+  ) {
+    return (
+      process.stderr.write(
+        `slot: --for takes the PID of a running shell, got ${rest.join(" ") || "nothing"}\n${HELP}`,
+      ),
+      2
+    );
   }
   const command = [first, ...rest.map(quote)].join(" ");
   // without the queue the command goes at once; a script's shell has nothing to export
@@ -496,7 +669,10 @@ export async function main(argv: string[]): Promise<number> {
   let file = "";
   const enqueue = () => {
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ cwd: process.cwd(), cmd, since: Date.now() }));
+    writeFileSync(
+      file,
+      JSON.stringify({ cwd: process.cwd(), cmd, since: Date.now() }),
+    );
   };
   const refused: string[] = [];
   for (const dir of dirs) {
@@ -505,12 +681,16 @@ export async function main(argv: string[]): Promise<number> {
       enqueue();
       break;
     } catch (e) {
-      refused.push(`${tilde(dir)} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`);
+      refused.push(
+        `${tilde(dir)} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`,
+      );
       file = "";
     }
   }
   if (!file) {
-    process.stderr.write(`slot: running without the queue — no place takes the ticket: ${refused.join(", ")}\n`);
+    process.stderr.write(
+      `slot: running without the queue — no place takes the ticket: ${refused.join(", ")}\n`,
+    );
     return free();
   }
   // the shell's ticket stays when we exit with its slot: the queue removes it when the shell is gone
@@ -520,7 +700,10 @@ export async function main(argv: string[]): Promise<number> {
   };
   process.on("exit", drop);
   // while waiting, a signal removes the ticket and exits; in a slot, signals go to the command (run)
-  const quit = (s: NodeJS.Signals) => (drop(), process.exit(128 + os.constants.signals[s]));
+  const quit = (s: NodeJS.Signals) => (
+    drop(),
+    process.exit(128 + os.constants.signals[s])
+  );
   for (const s of SIGNALS) process.on(s, quit);
 
   const t0 = Date.now();
@@ -544,7 +727,10 @@ export async function main(argv: string[]): Promise<number> {
       i = q.findIndex((t) => t.name === name);
     }
     if (i >= 0 && i < SLOTS) {
-      [neighbors, queued] = [Math.min(q.length, SLOTS) - 1, Math.max(0, q.length - SLOTS)];
+      [neighbors, queued] = [
+        Math.min(q.length, SLOTS) - 1,
+        Math.max(0, q.length - SLOTS),
+      ];
       if (!confirmed) {
         confirmed = true;
         await new Promise((r) => setTimeout(r, SETTLE));
@@ -552,7 +738,9 @@ export async function main(argv: string[]): Promise<number> {
       }
       // a free slot — and the machine's load from outside the queue
       const limit = machineLoadLimit();
-      for (const w of limit.warnings) if (!warned.has(w)) warned.add(w), process.stderr.write(`slot: ${w}\n`);
+      for (const w of limit.warnings)
+        if (!warned.has(w))
+          (warned.add(w), process.stderr.write(`slot: ${w}\n`));
       const load = machineLoad(limit);
       if (!load.over) break;
       loadSince ||= Date.now();
@@ -562,7 +750,9 @@ export async function main(argv: string[]): Promise<number> {
         break;
       }
       if (told !== "load" || Date.now() - toldAt >= REMIND) {
-        process.stderr.write(`slot: waiting for the machine load — ${load.text}; the run goes when it drops, at most in ${duration(limit.wait - waited)}\n`);
+        process.stderr.write(
+          `slot: waiting for the machine load — ${load.text}; the run goes when it drops, at most in ${duration(limit.wait - waited)}\n`,
+        );
         [told, toldAt] = ["load", Date.now()];
       }
       await new Promise((r) => setTimeout(r, POLL));
@@ -573,7 +763,9 @@ export async function main(argv: string[]): Promise<number> {
     const who = holders.map((t) => t.name).join(" ");
     if (who !== told || Date.now() - toldAt >= REMIND) {
       const ahead = i - SLOTS;
-      process.stderr.write(`slot: waiting for the machine queue — running ${holders.map(holder).join("; ")}${ahead ? `; ${ahead} more ahead` : ""}\n`);
+      process.stderr.write(
+        `slot: waiting for the machine queue — running ${holders.map(holder).join("; ")}${ahead ? `; ${ahead} more ahead` : ""}\n`,
+      );
       [told, toldAt] = [who, Date.now()];
     }
     await new Promise((r) => setTimeout(r, POLL));
@@ -583,20 +775,43 @@ export async function main(argv: string[]): Promise<number> {
   if (overloaded) process.stderr.write(overloaded);
   const env = { ELVES_SLOT: name, ELVES_SLOT_CPUS: String(CPUS) };
   const at = Date.now();
-  const start = { at, wait: at - t0, neighbors, queued, slots: SLOTS, cores: os.availableParallelism(), load: load1(), mem: Math.round((os.freemem() / os.totalmem()) * 100) / 100, cmd, cwd: process.cwd() };
+  const start = {
+    at,
+    wait: at - t0,
+    neighbors,
+    queued,
+    slots: SLOTS,
+    cores: os.availableParallelism(),
+    load: load1(),
+    mem: Math.round((os.freemem() / os.totalmem()) * 100) / 100,
+    cmd,
+    cwd: process.cwd(),
+  };
   const log = logOf(path.dirname(file));
   if (shell) {
     held = true;
     // an overloaded run's end line goes to the script's stderr; its stdout the shim reads to its end — never held
     const self = fileURLToPath(import.meta.url);
     const end = `import(${JSON.stringify(self)}).then((m) => m.finish(${shell}, ${JSON.stringify(log)}, ${JSON.stringify(start)}, ${!!overloaded}))`;
-    spawn(process.execPath, ["--no-env-file", "-e", end], { detached: true, stdio: ["ignore", "ignore", overloaded ? "inherit" : "ignore"] }).unref();
-    process.stdout.write(`export ${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ")}\n`);
+    spawn(process.execPath, ["--no-env-file", "-e", end], {
+      detached: true,
+      stdio: ["ignore", "ignore", overloaded ? "inherit" : "ignore"],
+    }).unref();
+    process.stdout.write(
+      `export ${Object.entries(env)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(" ")}\n`,
+    );
     return 0;
   }
   const code = await run(command, env);
   drop();
-  record(log, { ...start, ms: Date.now() - at, load: [start.load, load1()], code });
+  record(log, {
+    ...start,
+    ms: Date.now() - at,
+    load: [start.load, load1()],
+    code,
+  });
   if (overloaded) process.stderr.write(endLine());
   return code;
 }

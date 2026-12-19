@@ -32,15 +32,15 @@ no actual — "no data" is worth more than a number by eye.
 
 ## What to run when
 
-| Moment | Action |
-|---|---|
-| PR merged and deployed, or the issue closed without a PR | `github task close <N>` — it runs `est fact <N> --write` inside |
-| `est fact --sweep --since 90d` prints «closed without an actual in <window>: N» | the same with `--write` |
-| The actual's definition changed | `est fact --sweep --recompute --since <window> --write` |
+| Moment                                                                                                                                              | Action                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PR merged and deployed, or the issue closed without a PR                                                                                            | `github task close <N>` — it runs `est fact <N> --write` inside                                                                                                    |
+| `est fact --sweep --since 90d` prints «closed without an actual in <window>: N»                                                                     | the same with `--write`                                                                                                                                            |
+| The actual's definition changed                                                                                                                     | `est fact --sweep --recompute --since <window> --write`                                                                                                            |
 | The actual says «Not counted again: N h already in the actual of #M» or «Overlap with the actual of #M … — recompute #M», and #M's is the wrong one | `est fact M --write`, then this task again: a record goes to one task, and a weak link (the session's name, its first prompt) yields to an actual already recorded |
-| `--write` ended with «not written: …» | the command to retry it prints |
-| Compare the flow before and after a change, spend without tasks | `est period` with two periods, each longer than a typical task: `--since <before> --until <change> --since <change>` |
-| Once a month, before a task for a new flow capability | `est usage --all-repos` — section "The flow's use" |
+| `--write` ended with «not written: …»                                                                                                               | the command to retry it prints                                                                                                                                     |
+| Compare the flow before and after a change, spend without tasks                                                                                     | `est period` with two periods, each longer than a typical task: `--since <before> --until <change> --since <change>`                                               |
+| Once a month, before a task for a new flow capability                                                                                               | `est usage --all-repos` — section "The flow's use"                                                                                                                 |
 
 `<N>` is the issue's number, not the PR's. Tasks we "won't do" and duplicates
 get no actual.

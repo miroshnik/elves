@@ -1,17 +1,38 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
-import { bunLinter, exceptionsIn, invariant, lintExceptions, marksIn } from "../../../skills/spec/scripts/harness.ts";
+import {
+  bunLinter,
+  exceptionsIn,
+  invariant,
+  lintExceptions,
+  marksIn,
+} from "../../../skills/spec/scripts/harness.ts";
 import type { Exception, It } from "../../../skills/spec/scripts/harness.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { runScript, SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
+import {
+  runScript,
+  SCRIPTS,
+  setLanguage,
+  tmpDir,
+  writeTree,
+} from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
 // `it` раннера подменяется сборщиком: харнесс только регистрирует тесты, запускать их — дело раннера
-async function outcomes(register: (it: It) => void): Promise<Record<string, string>> {
+async function outcomes(
+  register: (it: It) => void,
+): Promise<Record<string, string>> {
   const tests: [string, () => void | Promise<unknown>][] = [];
   register((name, fn) => tests.push([name, fn]));
   const out: Record<string, string> = {};
@@ -44,7 +65,10 @@ const run = (exceptions: Exception[]) =>
       check: (m) => {
         if (!m.audits) throw new Error(`${m.name} не пишет аудит`);
       },
-      violator: { name: "мутация без аудита", item: { name: "fake", audits: false } },
+      violator: {
+        name: "мутация без аудита",
+        item: { name: "fake", audits: false },
+      },
       exceptions,
     }),
   );
@@ -55,7 +79,13 @@ const run = (exceptions: Exception[]) =>
  */
 describe("Исключение из соглашения — явное, с задачей, и уходит, когда больше не нужно", () => {
   it("исключённый элемент, который нарушает соглашение, — зелёный тест «исключение: …» вместо обычного", async () => {
-    const r = await run([{ item: "importLegacy", issue: 12, reason: "импорт старых данных — аудит в #12" }]);
+    const r = await run([
+      {
+        item: "importLegacy",
+        issue: 12,
+        reason: "импорт старых данных — аудит в #12",
+      },
+    ]);
     expect(r["исключение: importLegacy (#12)"]).toBe("✓");
     expect(r["importLegacy пишет запись аудита"]).toBeUndefined();
     expect(r["createInvoice пишет запись аудита"]).toBe("✓");
@@ -66,7 +96,9 @@ describe("Исключение из соглашения — явное, с за
       { item: "importLegacy", issue: 12, reason: "аудит в #12" },
       { item: "createInvoice", issue: 13, reason: "было давно" },
     ]);
-    expect(r["исключение: createInvoice (#13)"]).toBe("✗ createInvoice already complies with the convention — remove the exception (#13)");
+    expect(r["исключение: createInvoice (#13)"]).toBe(
+      "✗ createInvoice already complies with the convention — remove the exception (#13)",
+    );
   });
 
   it("исключение без задачи или без причины — упавший тест", async () => {
@@ -74,8 +106,12 @@ describe("Исключение из соглашения — явное, с за
       { item: "importLegacy", issue: 0, reason: "потом" },
       { item: "createInvoice", issue: 13, reason: "" },
     ]);
-    expect(r["исключение: importLegacy (#0)"]).toStartWith("✗ exception importLegacy has no task");
-    expect(r["исключение: createInvoice (#13)"]).toStartWith("✗ exception createInvoice has no reason");
+    expect(r["исключение: importLegacy (#0)"]).toStartWith(
+      "✗ exception importLegacy has no task",
+    );
+    expect(r["исключение: createInvoice (#13)"]).toStartWith(
+      "✗ exception createInvoice has no reason",
+    );
   });
 
   it("исключение на элемент, которого нет в реестре, — упавший тест", async () => {
@@ -83,7 +119,9 @@ describe("Исключение из соглашения — явное, с за
       { item: "importLegacy", issue: 12, reason: "аудит в #12" },
       { item: "deletedMutation", issue: 14, reason: "удалена" },
     ]);
-    expect(r["исключение: deletedMutation (#14)"]).toStartWith("✗ element deletedMutation is not in registry «мутации» — remove the exception");
+    expect(r["исключение: deletedMutation (#14)"]).toStartWith(
+      "✗ element deletedMutation is not in registry «мутации» — remove the exception",
+    );
   });
 });
 
@@ -96,11 +134,21 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const exception = (item: string, issue: number, reason: string, rule?: string) => JSON.stringify({ item, ...(rule ? { rule } : {}), issue, reason }, null, 2) + "\n";
+const exception = (
+  item: string,
+  issue: number,
+  reason: string,
+  rule?: string,
+) =>
+  JSON.stringify({ item, ...(rule ? { rule } : {}), issue, reason }, null, 2) +
+  "\n";
 const AUDIT = "tests/standards/audit";
 
 /** Проект с тестом стандарта: харнесс — из скилла, исключения — тем, что даёт `head` (импорт или exceptionsIn). */
-const auditTest = (head: string, exceptions: string) => `import { it } from "bun:test";
+const auditTest = (
+  head: string,
+  exceptions: string,
+) => `import { it } from "bun:test";
 import { exceptionsIn, invariant } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};
 ${head}
 invariant(it, {
@@ -121,13 +169,27 @@ function bunTest(...files: string[]): Record<string, string> {
 
 /** bun test из каталога `cwd` (раннер пакета монорепо): пути файлов — от него. */
 function bunTestIn(cwd: string, ...files: string[]): Record<string, string> {
-  spawnSync("bun", ["test", ...files, "--reporter=junit", "--reporter-outfile=r.xml"], { cwd, encoding: "utf8" });
+  spawnSync(
+    "bun",
+    ["test", ...files, "--reporter=junit", "--reporter-outfile=r.xml"],
+    { cwd, encoding: "utf8" },
+  );
   const xml = readFileSync(path.join(cwd, "r.xml"), "utf8");
   const out: Record<string, string> = {};
-  const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#10;/g, "\n").replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-  for (const m of xml.matchAll(/<testcase name="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g)) {
+  const unescape = (s: string) =>
+    s
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&#10;/g, "\n")
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, "&");
+  for (const m of xml.matchAll(
+    /<testcase name="([^"]*)"[^>]*?(\/>|>([\s\S]*?)<\/testcase>)/g,
+  )) {
     const failure = /<failure[^>]*message="([^"]*)"/.exec(m[3] ?? "")?.[1];
-    out[unescape(m[1]!)] = failure === undefined ? "✓" : "✗ " + unescape(failure);
+    out[unescape(m[1]!)] =
+      failure === undefined ? "✓" : "✗ " + unescape(failure);
   }
   return out;
 }
@@ -141,7 +203,11 @@ describe("Исключения папки решения — файл на эл�
   it("исключение — файл в каталоге exceptions/ папки решения: exceptionsIn собирает каталог", () => {
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: auditTest("", "exceptionsIn()"),
-      [`${AUDIT}/exceptions/importLegacy.json`]: exception("importLegacy", 12, "импорт старых данных — аудит в #12"),
+      [`${AUDIT}/exceptions/importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "импорт старых данных — аудит в #12",
+      ),
     });
     const r = bunTest();
     expect(r["исключение: importLegacy (#12)"]).toBe("✓");
@@ -151,17 +217,29 @@ describe("Исключения папки решения — файл на эл�
 
   it("исключение, которое больше не нарушает, — упавший тест «убери исключение» с путём файла", async () => {
     writeTree(dir, {
-      [`${AUDIT}/exceptions/importLegacy.json`]: exception("importLegacy", 12, "аудит в #12"),
-      [`${AUDIT}/exceptions/createInvoice.json`]: exception("createInvoice", 13, "было давно"),
+      [`${AUDIT}/exceptions/importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+      ),
+      [`${AUDIT}/exceptions/createInvoice.json`]: exception(
+        "createInvoice",
+        13,
+        "было давно",
+      ),
     });
     const list = exceptionsIn(path.join(dir, AUDIT));
-    expect(list.map((e) => [e.item, e.issue, path.relative(dir, e.file!)])).toEqual([
+    expect(
+      list.map((e) => [e.item, e.issue, path.relative(dir, e.file!)]),
+    ).toEqual([
       ["createInvoice", 13, `${AUDIT}/exceptions/createInvoice.json`],
       ["importLegacy", 12, `${AUDIT}/exceptions/importLegacy.json`],
     ]);
     const r = await run(list);
     expect(r["исключение: importLegacy (#12)"]).toBe("✓");
-    expect(r["исключение: createInvoice (#13)"]).toBe(`✗ createInvoice already complies with the convention — remove the exception: delete ${path.join(dir, AUDIT, "exceptions/createInvoice.json")} (#13)`);
+    expect(r["исключение: createInvoice (#13)"]).toBe(
+      `✗ createInvoice already complies with the convention — remove the exception: delete ${path.join(dir, AUDIT, "exceptions/createInvoice.json")} (#13)`,
+    );
   });
 
   // раннер пакета монорепо идёт из каталога пакета (turbo, bun --filter): cwd — не корень, а подсказку читают от корня
@@ -169,30 +247,53 @@ describe("Исключения папки решения — файл на эл�
     mkdirSync(path.join(dir, ".git"));
     const files = {
       [`${AUDIT}/audit.test.ts`]: auditTest("", "exceptionsIn()"),
-      [`${AUDIT}/exceptions/importLegacy.json`]: exception("importLegacy", 12, "аудит в #12"),
-      [`${AUDIT}/exceptions/createInvoice.json`]: exception("createInvoice", 13, "было давно"),
+      [`${AUDIT}/exceptions/importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+      ),
+      [`${AUDIT}/exceptions/createInvoice.json`]: exception(
+        "createInvoice",
+        13,
+        "было давно",
+      ),
     };
     const web = path.join(dir, "apps/web");
     // дерево tests/ в пакете, раннер — из каталога пакета
     writeTree(web, files);
     const inPackage = bunTestIn(web, `./${AUDIT}/audit.test.ts`);
     expect(inPackage["исключение: importLegacy (#12)"]).toBe("✓");
-    expect(inPackage["исключение: createInvoice (#13)"]).toBe(`✗ createInvoice already complies with the convention — remove the exception: delete apps/web/${AUDIT}/exceptions/createInvoice.json (#13)`);
+    expect(inPackage["исключение: createInvoice (#13)"]).toBe(
+      `✗ createInvoice already complies with the convention — remove the exception: delete apps/web/${AUDIT}/exceptions/createInvoice.json (#13)`,
+    );
     // дерево tests/ в корне, раннер пакета берёт его тесты
     rmSync(path.join(web, "tests"), { recursive: true });
     writeTree(dir, files);
     const fromPackage = bunTestIn(web, `../../${AUDIT}/audit.test.ts`);
     expect(fromPackage["исключение: importLegacy (#12)"]).toBe("✓");
-    expect(fromPackage["исключение: createInvoice (#13)"]).toBe(`✗ createInvoice already complies with the convention — remove the exception: delete ${AUDIT}/exceptions/createInvoice.json (#13)`);
+    expect(fromPackage["исключение: createInvoice (#13)"]).toBe(
+      `✗ createInvoice already complies with the convention — remove the exception: delete ${AUDIT}/exceptions/createInvoice.json (#13)`,
+    );
   });
 
   it("два файла на один элемент — ошибка с путями обоих", () => {
     writeTree(dir, {
-      [`${AUDIT}/exceptions/a.json`]: exception("importLegacy", 12, "аудит в #12"),
+      [`${AUDIT}/exceptions/a.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+      ),
       [`${AUDIT}/exceptions/b.json`]: exception("importLegacy", 14, "ещё раз"),
-      [`${AUDIT}/exceptions/c.json`]: exception("importLegacy", 15, "другое соглашение", "cancel"),
+      [`${AUDIT}/exceptions/c.json`]: exception(
+        "importLegacy",
+        15,
+        "другое соглашение",
+        "cancel",
+      ),
     });
-    expect(() => exceptionsIn(path.join(dir, AUDIT))).toThrow(`exception importLegacy is in two files: ${path.join(dir, AUDIT, "exceptions/a.json")}, ${path.join(dir, AUDIT, "exceptions/b.json")} — keep one`);
+    expect(() => exceptionsIn(path.join(dir, AUDIT))).toThrow(
+      `exception importLegacy is in two files: ${path.join(dir, AUDIT, "exceptions/a.json")}, ${path.join(dir, AUDIT, "exceptions/b.json")} — keep one`,
+    );
   });
 
   // тема с разделами (#685): исключения раздела — его каталог, соседний раздел их не видит
@@ -200,14 +301,26 @@ describe("Исключения папки решения — файл на эл�
     const ROUTES = "tests/standards/routes";
     writeTree(dir, {
       [`${ROUTES}/audit.test.ts`]: auditTest("", "exceptionsIn()"),
-      [`${ROUTES}/naming.test.ts`]: auditTest("", "exceptionsIn()").replace("пишет аудит", "назван по правилу"),
-      [`${ROUTES}/exceptions/audit/importLegacy.json`]: exception("importLegacy", 12, "аудит в #12"),
+      [`${ROUTES}/naming.test.ts`]: auditTest("", "exceptionsIn()").replace(
+        "пишет аудит",
+        "назван по правилу",
+      ),
+      [`${ROUTES}/exceptions/audit/importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+      ),
     });
     const r = bunTest();
     expect(r["исключение: importLegacy (#12)"]).toBe("✓");
     expect(r["importLegacy пишет аудит"]).toBeUndefined();
     expect(r["importLegacy назван по правилу"]).toBe("✗ нет аудита");
-    expect(exceptionsIn(path.join(dir, ROUTES), "audit").map((e) => [e.item, path.relative(dir, e.file!)])).toEqual([
+    expect(
+      exceptionsIn(path.join(dir, ROUTES), "audit").map((e) => [
+        e.item,
+        path.relative(dir, e.file!),
+      ]),
+    ).toEqual([
       ["importLegacy", `${ROUTES}/exceptions/audit/importLegacy.json`],
     ]);
     expect(exceptionsIn(path.join(dir, ROUTES))).toEqual([]);
@@ -215,8 +328,16 @@ describe("Исключения папки решения — файл на эл�
 
   it("исключение одного элемента и в каталоге папки, и в каталоге раздела — ошибка с путями обоих", () => {
     writeTree(dir, {
-      [`${AUDIT}/exceptions/a.json`]: exception("importLegacy", 12, "аудит в #12"),
-      [`${AUDIT}/exceptions/logs/b.json`]: exception("importLegacy", 14, "ещё раз"),
+      [`${AUDIT}/exceptions/a.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+      ),
+      [`${AUDIT}/exceptions/logs/b.json`]: exception(
+        "importLegacy",
+        14,
+        "ещё раз",
+      ),
     });
     expect(() => exceptionsIn(path.join(dir, AUDIT), "logs")).toThrow(
       `exception importLegacy is in two files: ${path.join(dir, AUDIT, "exceptions/a.json")}, ${path.join(dir, AUDIT, "exceptions/logs/b.json")} — keep one`,
@@ -224,20 +345,35 @@ describe("Исключения папки решения — файл на эл�
   });
 
   it("файл в exceptions/ — не JSON-исключение { item, issue, reason }: ошибка с путём файла", () => {
-    writeTree(dir, { [`${AUDIT}/exceptions/importLegacy.ts`]: 'export default { item: "importLegacy" };\n' });
-    expect(() => exceptionsIn(path.join(dir, AUDIT))).toThrow(`${AUDIT}/exceptions/importLegacy.ts: an exception is an <element>.json file`);
-    writeTree(dir, { "tests/standards/other/exceptions/x.json": '{ "issue": 1 }' });
-    expect(() => exceptionsIn(path.join(dir, "tests/standards/other"))).toThrow("tests/standards/other/exceptions/x.json: an exception is { item, issue, reason }");
+    writeTree(dir, {
+      [`${AUDIT}/exceptions/importLegacy.ts`]:
+        'export default { item: "importLegacy" };\n',
+    });
+    expect(() => exceptionsIn(path.join(dir, AUDIT))).toThrow(
+      `${AUDIT}/exceptions/importLegacy.ts: an exception is an <element>.json file`,
+    );
+    writeTree(dir, {
+      "tests/standards/other/exceptions/x.json": '{ "issue": 1 }',
+    });
+    expect(() => exceptionsIn(path.join(dir, "tests/standards/other"))).toThrow(
+      "tests/standards/other/exceptions/x.json: an exception is { item, issue, reason }",
+    );
   });
 
   // каталог один на папку решения: exceptionsIn() теста любой подпапки читает каталог папки, а не подпапки
   it("каталог exceptions/ в подпапке папки решения — упавший тест с местом каталога, исключение из него не читается", () => {
     writeTree(dir, {
       [`${AUDIT}/sub/sub.test.ts`]: auditTest("", "exceptionsIn()"),
-      [`${AUDIT}/sub/exceptions/importLegacy.json`]: exception("importLegacy", 12, "аудит в #12"),
+      [`${AUDIT}/sub/exceptions/importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+      ),
     });
     const r = bunTest();
-    expect(r["исключения — файлы <элемент>.json в exceptions/ папки решения"]).toBe(
+    expect(
+      r["исключения — файлы <элемент>.json в exceptions/ папки решения"],
+    ).toBe(
       `✗ ${AUDIT}/sub/exceptions/importLegacy.json: exceptions — only in ${AUDIT}/exceptions/ of the decision folder, not in a subfolder`,
     );
     expect(r["importLegacy пишет аудит"]).toBe("✗ нет аудита");
@@ -275,16 +411,35 @@ describe("Исключение с rule — к правилу инвариант�
   it("исключение с rule, которого нет ни у одного инварианта папки, — упавший тест с путём файла", () => {
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: rulesTest("audit"),
-      [`${AUDIT}/exceptions/audit--importLegacy.json`]: exception("importLegacy", 12, "аудит в #12", "audit"),
-      [`${AUDIT}/exceptions/audti--importLegacy.json`]: exception("importLegacy", 13, "опечатка в rule", "audti"),
+      [`${AUDIT}/exceptions/audit--importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+        "audit",
+      ),
+      [`${AUDIT}/exceptions/audti--importLegacy.json`]: exception(
+        "importLegacy",
+        13,
+        "опечатка в rule",
+        "audti",
+      ),
       "tests/standards/plain/plain.test.ts": auditTest("", "exceptionsIn()"),
-      "tests/standards/plain/exceptions/audit--importLegacy.json": exception("importLegacy", 12, "у инварианта нет rule", "audit"),
+      "tests/standards/plain/exceptions/audit--importLegacy.json": exception(
+        "importLegacy",
+        12,
+        "у инварианта нет rule",
+        "audit",
+      ),
     });
     const r = bunTest(`${AUDIT}/audit.test.ts`);
     expect(r["исключение (audit): importLegacy (#12)"]).toBe("✓");
-    expect(r[RULES]).toBe(`✗ ${AUDIT}/exceptions/audti--importLegacy.json: no invariant of the folder has rule «audti» (the file's invariants have: audit) — fix the rule or delete the file`);
+    expect(r[RULES]).toBe(
+      `✗ ${AUDIT}/exceptions/audti--importLegacy.json: no invariant of the folder has rule «audti» (the file's invariants have: audit) — fix the rule or delete the file`,
+    );
     const plain = bunTest("tests/standards/plain/plain.test.ts");
-    expect(plain[RULES]).toBe("✗ tests/standards/plain/exceptions/audit--importLegacy.json: no invariant of the folder has rule «audit» (the file's invariants have no rule) — fix the rule or delete the file");
+    expect(plain[RULES]).toBe(
+      "✗ tests/standards/plain/exceptions/audit--importLegacy.json: no invariant of the folder has rule «audit» (the file's invariants have no rule) — fix the rule or delete the file",
+    );
     expect(plain["importLegacy пишет аудит"]).toBe("✗ нет аудита");
   });
 
@@ -292,26 +447,59 @@ describe("Исключение с rule — к правилу инвариант�
     writeTree(dir, {
       [`${AUDIT}/client/client.test.ts`]: rulesTest("client"),
       [`${AUDIT}/server/server.test.ts`]: rulesTest("server"),
-      [`${AUDIT}/exceptions/client--importLegacy.json`]: exception("importLegacy", 12, "клиент — в #12", "client"),
-      [`${AUDIT}/exceptions/server--importLegacy.json`]: exception("importLegacy", 13, "сервер — в #13", "server"),
+      [`${AUDIT}/exceptions/client--importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "клиент — в #12",
+        "client",
+      ),
+      [`${AUDIT}/exceptions/server--importLegacy.json`]: exception(
+        "importLegacy",
+        13,
+        "сервер — в #13",
+        "server",
+      ),
     });
     // файл папки отдельно — как в раннере, что изолирует файлы: правило другого файла в этом процессе не регистрируется
     const client = bunTest(`${AUDIT}/client/client.test.ts`);
     expect(client["исключение (client): importLegacy (#12)"]).toBe("✓");
     expect(client[RULES]).toBe("✓");
     expect(bunTest(`${AUDIT}/server/server.test.ts`)[RULES]).toBe("✓");
-    writeTree(dir, { [`${AUDIT}/exceptions/srever--importLegacy.json`]: exception("importLegacy", 14, "опечатка", "srever") });
-    expect(bunTest(`${AUDIT}/client/client.test.ts`)[RULES]).toStartWith(`✗ ${AUDIT}/exceptions/srever--importLegacy.json: no invariant of the folder has rule «srever»`);
+    writeTree(dir, {
+      [`${AUDIT}/exceptions/srever--importLegacy.json`]: exception(
+        "importLegacy",
+        14,
+        "опечатка",
+        "srever",
+      ),
+    });
+    expect(bunTest(`${AUDIT}/client/client.test.ts`)[RULES]).toStartWith(
+      `✗ ${AUDIT}/exceptions/srever--importLegacy.json: no invariant of the folder has rule «srever»`,
+    );
   });
 
   // сторож от перекоррекции: сверка не трогает исключения, которые берёт инвариант папки
   it("исключения с rule своих инвариантов и без rule — зелёные, как раньше", () => {
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: rulesTest("audit", "cancel"),
-      [`${AUDIT}/exceptions/audit--importLegacy.json`]: exception("importLegacy", 12, "аудит в #12", "audit"),
-      [`${AUDIT}/exceptions/cancel--importLegacy.json`]: exception("importLegacy", 13, "отмена в #13", "cancel"),
+      [`${AUDIT}/exceptions/audit--importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+        "audit",
+      ),
+      [`${AUDIT}/exceptions/cancel--importLegacy.json`]: exception(
+        "importLegacy",
+        13,
+        "отмена в #13",
+        "cancel",
+      ),
       "tests/standards/single/single.test.ts": rulesTest("audit"),
-      "tests/standards/single/exceptions/importLegacy.json": exception("importLegacy", 14, "без rule — ко всем соглашениям папки"),
+      "tests/standards/single/exceptions/importLegacy.json": exception(
+        "importLegacy",
+        14,
+        "без rule — ко всем соглашениям папки",
+      ),
     });
     const r = bunTest(`${AUDIT}/audit.test.ts`);
     expect(r["исключение (audit): importLegacy (#12)"]).toBe("✓");
@@ -327,7 +515,15 @@ describe("Исключение с rule — к правилу инвариант�
  * Тест папки audit над элементами со своим файлом (`fileOf` — `src/<элемент>.ts` от корня проекта): инвариант на каждое
  * правило, соглашение — вызов `audit(` в файле элемента; файл читается от корня, не от cwd раннера.
  */
-const markedTest = ({ rules = [undefined], items = ["createInvoice", "importLegacy", "login"], fileOf = '(m) => "src/" + m + ".ts"' }: { rules?: (string | undefined)[]; items?: string[]; fileOf?: string } = {}) => `import { it } from "bun:test";
+const markedTest = ({
+  rules = [undefined],
+  items = ["createInvoice", "importLegacy", "login"],
+  fileOf = '(m) => "src/" + m + ".ts"',
+}: {
+  rules?: (string | undefined)[];
+  items?: string[];
+  fileOf?: string;
+} = {}) => `import { it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { exceptionsIn, invariant } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};
@@ -336,7 +532,9 @@ const ROOT = path.resolve(import.meta.dir, "../../..");
 const fileOf = ${fileOf};
 ${rules
   .map(
-    (rule) => `invariant(it, {${rule ? `\n  rule: ${JSON.stringify(rule)},` : ""}
+    (
+      rule,
+    ) => `invariant(it, {${rule ? `\n  rule: ${JSON.stringify(rule)},` : ""}
   registry: "мутации",
   items: ${JSON.stringify(items)},
   name: (m) => m + " пишет аудит${rule ? ` (${rule})` : ""}",
@@ -355,7 +553,12 @@ const MARK_NAMES = "отметка называет тему или её раз�
 /** Метаданные прогона в проекте: название теста → то, что харнесс записал для spec-doc. */
 function metaOf(test: string): Record<string, unknown> | undefined {
   const at = path.join(dir, ".spec-meta");
-  const rows = readdirSync(at).flatMap((f) => readFileSync(path.join(at, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>));
+  const rows = readdirSync(at).flatMap((f) =>
+    readFileSync(path.join(at, f), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as Record<string, unknown>),
+  );
   return rows.find((x) => x.test === test);
 }
 
@@ -369,8 +572,10 @@ describe("Отметка в файле элемента — «вне охват�
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: markedTest(),
       "src/createInvoice.ts": "export const createInvoice = () => audit();\n",
-      "src/importLegacy.ts": "// spec-exception(audit) #12: импорт старых данных — аудит в #12\nexport const importLegacy = () => load();\n",
-      "src/login.ts": "// spec-outside(audit): вход — пользователя ещё нет, аудиту некого записать\nexport const login = () => check();\n",
+      "src/importLegacy.ts":
+        "// spec-exception(audit) #12: импорт старых данных — аудит в #12\nexport const importLegacy = () => load();\n",
+      "src/login.ts":
+        "// spec-outside(audit): вход — пользователя ещё нет, аудиту некого записать\nexport const login = () => check();\n",
     });
     const r = bunTest();
     expect(r["вне охвата: login"]).toBe("✓");
@@ -378,8 +583,14 @@ describe("Отметка в файле элемента — «вне охват�
     expect(r["исключение: importLegacy (#12)"]).toBe("✓");
     expect(r["importLegacy пишет аудит"]).toBeUndefined();
     expect(r["createInvoice пишет аудит"]).toBe("✓");
-    expect(metaOf("вне охвата: login")).toMatchObject({ file: `${AUDIT}/audit.test.ts`, reason: "вход — пользователя ещё нет, аудиту некого записать" });
-    expect(metaOf("исключение: importLegacy (#12)")).toMatchObject({ issue: 12, reason: "импорт старых данных — аудит в #12" });
+    expect(metaOf("вне охвата: login")).toMatchObject({
+      file: `${AUDIT}/audit.test.ts`,
+      reason: "вход — пользователя ещё нет, аудиту некого записать",
+    });
+    expect(metaOf("исключение: importLegacy (#12)")).toMatchObject({
+      issue: 12,
+      reason: "импорт старых данных — аудит в #12",
+    });
   });
 
   // раннер пакета монорепо идёт из каталога пакета (turbo, bun --filter): fileOf — путь от корня проекта, без поправки на cwd
@@ -388,11 +599,16 @@ describe("Отметка в файле элемента — «вне охват�
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: markedTest(),
       "src/createInvoice.ts": "export const createInvoice = () => audit();\n",
-      "src/importLegacy.ts": "// spec-exception(audit) #12: импорт старых данных — аудит в #12\nexport const importLegacy = () => load();\n",
-      "src/login.ts": "// spec-outside(audit): вход — пользователя ещё нет, аудиту некого записать\nexport const login = () => check();\n",
+      "src/importLegacy.ts":
+        "// spec-exception(audit) #12: импорт старых данных — аудит в #12\nexport const importLegacy = () => load();\n",
+      "src/login.ts":
+        "// spec-outside(audit): вход — пользователя ещё нет, аудиту некого записать\nexport const login = () => check();\n",
       "apps/web/package.json": "{}\n",
     });
-    const r = bunTestIn(path.join(dir, "apps/web"), `../../${AUDIT}/audit.test.ts`);
+    const r = bunTestIn(
+      path.join(dir, "apps/web"),
+      `../../${AUDIT}/audit.test.ts`,
+    );
     expect(r["вне охвата: login"]).toBe("✓");
     expect(r["login пишет аудит"]).toBeUndefined();
     expect(r["исключение: importLegacy (#12)"]).toBe("✓");
@@ -403,9 +619,14 @@ describe("Отметка в файле элемента — «вне охват�
   // молчаливый пропуск прятал причину: отметка в файле есть, а харнесс её «не видит» — красным был тест элемента
   it("путь fileOf, которого нет на диске, — красный тест с путём, а не молчаливый пропуск", () => {
     writeTree(dir, {
-      [`${AUDIT}/audit.test.ts`]: markedTest({ items: ["createInvoice", "login"], fileOf: '(m) => (m === "login" ? "src/auth/login.ts" : "src/" + m + ".ts")' }),
+      [`${AUDIT}/audit.test.ts`]: markedTest({
+        items: ["createInvoice", "login"],
+        fileOf:
+          '(m) => (m === "login" ? "src/auth/login.ts" : "src/" + m + ".ts")',
+      }),
       "src/createInvoice.ts": "export const createInvoice = () => audit();\n",
-      "src/login.ts": "// spec-outside(audit): вход — пользователя ещё нет, аудиту некого записать\nexport const login = () => check();\n",
+      "src/login.ts":
+        "// spec-outside(audit): вход — пользователя ещё нет, аудиту некого записать\nexport const login = () => check();\n",
     });
     const r = bunTest();
     expect(r["файлы элементов из fileOf есть на диске"]).toBe(
@@ -418,76 +639,169 @@ describe("Отметка в файле элемента — «вне охват�
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: markedTest(),
       "src/createInvoice.ts": "export const createInvoice = () => audit();\n",
-      "src/importLegacy.ts": "// spec-exception(audit): потом\nexport const importLegacy = () => load();\n",
-      "src/login.ts": "export const x = 1;\n/* spec-exception(audit) #13 */\nexport const login = () => check();\n",
+      "src/importLegacy.ts":
+        "// spec-exception(audit): потом\nexport const importLegacy = () => load();\n",
+      "src/login.ts":
+        "export const x = 1;\n/* spec-exception(audit) #13 */\nexport const login = () => check();\n",
     });
     const r = bunTest();
-    expect(r["исключение: importLegacy (#0)"]).toBe("✗ exception importLegacy has no task — add #N to the mark in src/importLegacy.ts:1");
-    expect(r["исключение: login (#13)"]).toBe("✗ exception login has no reason — add the reason to the mark in src/login.ts:2");
+    expect(r["исключение: importLegacy (#0)"]).toBe(
+      "✗ exception importLegacy has no task — add #N to the mark in src/importLegacy.ts:1",
+    );
+    expect(r["исключение: login (#13)"]).toBe(
+      "✗ exception login has no reason — add the reason to the mark in src/login.ts:2",
+    );
   });
 
   it("элемент с отметкой-исключением начал соблюдать соглашение — красный «убери отметку» с путём файла", () => {
     writeTree(dir, {
-      [`${AUDIT}/audit.test.ts`]: markedTest({ items: ["createInvoice", "importLegacy"] }),
+      [`${AUDIT}/audit.test.ts`]: markedTest({
+        items: ["createInvoice", "importLegacy"],
+      }),
       "src/createInvoice.ts": "export const createInvoice = () => audit();\n",
-      "src/importLegacy.ts": "// spec-exception(audit) #12: аудит в #12\nexport const importLegacy = () => audit();\n",
+      "src/importLegacy.ts":
+        "// spec-exception(audit) #12: аудит в #12\nexport const importLegacy = () => audit();\n",
     });
     const r = bunTest();
-    expect(r["исключение: importLegacy (#12)"]).toBe("✗ importLegacy already complies with the convention — remove the mark in src/importLegacy.ts:1 (#12)");
+    expect(r["исключение: importLegacy (#12)"]).toBe(
+      "✗ importLegacy already complies with the convention — remove the mark in src/importLegacy.ts:1 (#12)",
+    );
   });
 
   it("отметка с правилом, которого нет ни у одного инварианта папки, — красный тест", () => {
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: markedTest({ rules: ["audit", "cancel"] }),
       "src/createInvoice.ts": "export const createInvoice = () => audit();\n",
-      "src/importLegacy.ts": "// spec-exception(audit/audit) #12: аудит в #12\nexport const importLegacy = () => load();\n",
-      "src/login.ts": "// spec-outside(audit/cancle): опечатка в правиле\nexport const login = () => check();\n",
-      "tests/standards/plain/plain.test.ts": markedTest().replace("/audit.test", "/plain.test"),
+      "src/importLegacy.ts":
+        "// spec-exception(audit/audit) #12: аудит в #12\nexport const importLegacy = () => load();\n",
+      "src/login.ts":
+        "// spec-outside(audit/cancle): опечатка в правиле\nexport const login = () => check();\n",
+      "tests/standards/plain/plain.test.ts": markedTest().replace(
+        "/audit.test",
+        "/plain.test",
+      ),
     });
     const r = bunTest(`${AUDIT}/audit.test.ts`);
     expect(r["исключение (audit): importLegacy (#12)"]).toBe("✓");
-    expect(r["importLegacy пишет аудит (cancel)"]).toBe("✗ importLegacy не пишет аудит");
+    expect(r["importLegacy пишет аудит (cancel)"]).toBe(
+      "✗ importLegacy не пишет аудит",
+    );
     expect(r["login пишет аудит (audit)"]).toBe("✗ login не пишет аудит");
-    expect(r[MARK_RULES]).toBe("✗ src/login.ts:1: no invariant of the folder has rule «cancle» (the file's invariants have: audit, cancel) — fix the mark or remove it");
+    expect(r[MARK_RULES]).toBe(
+      "✗ src/login.ts:1: no invariant of the folder has rule «cancle» (the file's invariants have: audit, cancel) — fix the mark or remove it",
+    );
     // у отметок папки plain — своё решение: отметки audit ей чужие
-    writeTree(dir, { "src/login.ts": "// spec-outside(plain/audit): у инварианта нет rule\nexport const login = () => check();\n" });
-    expect(bunTest("tests/standards/plain/plain.test.ts")[MARK_RULES]).toBe("✗ src/login.ts:1: no invariant of the folder has rule «audit» (the file's invariants have no rule) — fix the mark or remove it");
+    writeTree(dir, {
+      "src/login.ts":
+        "// spec-outside(plain/audit): у инварианта нет rule\nexport const login = () => check();\n",
+    });
+    expect(bunTest("tests/standards/plain/plain.test.ts")[MARK_RULES]).toBe(
+      "✗ src/login.ts:1: no invariant of the folder has rule «audit» (the file's invariants have no rule) — fix the mark or remove it",
+    );
   });
 
   // сторож от перекоррекции: чужая отметка и отметка в строке кода охват этой папки не меняют
   it("отметка другого решения и текст отметки в строке кода — не отметки папки", () => {
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: markedTest({ items: ["login"] }),
-      "tests/standards/auth/auth.test.ts": 'import { it } from "bun:test";\nit("вход проверяет право", () => {});\n',
-      "src/login.ts": '// spec-outside(auth): вход — до проверки права\nexport const hint = "// spec-outside(audit): в строке — не отметка";\nexport const login = () => audit();\n',
+      "tests/standards/auth/auth.test.ts":
+        'import { it } from "bun:test";\nit("вход проверяет право", () => {});\n',
+      "src/login.ts":
+        '// spec-outside(auth): вход — до проверки права\nexport const hint = "// spec-outside(audit): в строке — не отметка";\nexport const login = () => audit();\n',
     });
     const r = bunTest(`${AUDIT}/audit.test.ts`);
     expect(r["login пишет аудит"]).toBe("✓");
-    expect(Object.keys(r).filter((n) => n.startsWith("вне охвата") || n === MARK_RULES || n === MARK_NAMES)).toEqual([]);
+    expect(
+      Object.keys(r).filter(
+        (n) =>
+          n.startsWith("вне охвата") || n === MARK_RULES || n === MARK_NAMES,
+      ),
+    ).toEqual([]);
   });
 
   it("отметка — в начале комментария любого файла: SQL, shell, HTML, JSDoc; в строке JS и посреди текста — не отметка", () => {
-    expect(marksIn("db/invoice.sql", "create table rate (id int); -- spec-outside(audit): справочник без аудита\n")).toEqual([{ kind: "outside", decision: "audit", reason: "справочник без аудита", file: "db/invoice.sql", line: 1 }]);
-    expect(marksIn("scripts/load.sh", "#!/bin/sh\n# spec-exception(audit/cancel) #7: разовая загрузка\n")).toEqual([
-      { kind: "exception", decision: "audit", rule: "cancel", issue: 7, reason: "разовая загрузка", file: "scripts/load.sh", line: 2 },
+    expect(
+      marksIn(
+        "db/invoice.sql",
+        "create table rate (id int); -- spec-outside(audit): справочник без аудита\n",
+      ),
+    ).toEqual([
+      {
+        kind: "outside",
+        decision: "audit",
+        reason: "справочник без аудита",
+        file: "db/invoice.sql",
+        line: 1,
+      },
     ]);
-    expect(marksIn("app/page.html", "<main>\n<!-- spec-outside(a11y): заглушка до редизайна -->\n").map((m) => [m.reason, m.line])).toEqual([["заглушка до редизайна", 2]]);
-    expect(marksIn("src/x.ts", "/**\n * spec-outside(audit): в JSDoc\n */\nconst s = '// spec-outside(audit): строка';\n").map((m) => [m.reason, m.line])).toEqual([["в JSDoc", 2]]);
-    expect(marksIn("src/y.ts", "// формат: `// spec-outside(audit): причина` — в начале комментария\n")).toEqual([]);
+    expect(
+      marksIn(
+        "scripts/load.sh",
+        "#!/bin/sh\n# spec-exception(audit/cancel) #7: разовая загрузка\n",
+      ),
+    ).toEqual([
+      {
+        kind: "exception",
+        decision: "audit",
+        rule: "cancel",
+        issue: 7,
+        reason: "разовая загрузка",
+        file: "scripts/load.sh",
+        line: 2,
+      },
+    ]);
+    expect(
+      marksIn(
+        "app/page.html",
+        "<main>\n<!-- spec-outside(a11y): заглушка до редизайна -->\n",
+      ).map((m) => [m.reason, m.line]),
+    ).toEqual([["заглушка до редизайна", 2]]);
+    expect(
+      marksIn(
+        "src/x.ts",
+        "/**\n * spec-outside(audit): в JSDoc\n */\nconst s = '// spec-outside(audit): строка';\n",
+      ).map((m) => [m.reason, m.line]),
+    ).toEqual([["в JSDoc", 2]]);
+    expect(
+      marksIn(
+        "src/y.ts",
+        "// формат: `// spec-outside(audit): причина` — в начале комментария\n",
+      ),
+    ).toEqual([]);
   });
 
   // в JSON комментариев нет: соглашение package.json — ключ "//"; формат в описании пакета — не отметка
   it('в JSON отметка — значение ключа "//" верхнего уровня, строка или список, и комментарий JSONC; формат в другом ключе — не отметка', () => {
-    const pkg = '{\n  "name": "@acme/eslint-config",\n  "//": "spec-outside(modules): общий конфиг ESLint — инструмент разработки",\n  "description": "see // spec-outside(modules): не отметка"\n}\n';
+    const pkg =
+      '{\n  "name": "@acme/eslint-config",\n  "//": "spec-outside(modules): общий конфиг ESLint — инструмент разработки",\n  "description": "see // spec-outside(modules): не отметка"\n}\n';
     expect(marksIn("packages/eslint-config/package.json", pkg)).toEqual([
-      { kind: "outside", decision: "modules", reason: "общий конфиг ESLint — инструмент разработки", file: "packages/eslint-config/package.json", line: 3 },
+      {
+        kind: "outside",
+        decision: "modules",
+        reason: "общий конфиг ESLint — инструмент разработки",
+        file: "packages/eslint-config/package.json",
+        line: 3,
+      },
     ]);
-    const list = '{\n  "scripts": { "//": "spec-outside(modules): вложенный ключ — не отметка" },\n  "//": [\n    "spec-exception(modules) #9: переедут в #9",\n    "заметка без отметки",\n    "spec-outside(deps): без зависимостей"\n  ]\n}\n';
-    expect(marksIn("packages/test-helpers/package.json", list).map((m) => [m.kind, m.decision, m.issue, m.line])).toEqual([
+    const list =
+      '{\n  "scripts": { "//": "spec-outside(modules): вложенный ключ — не отметка" },\n  "//": [\n    "spec-exception(modules) #9: переедут в #9",\n    "заметка без отметки",\n    "spec-outside(deps): без зависимостей"\n  ]\n}\n';
+    expect(
+      marksIn("packages/test-helpers/package.json", list).map((m) => [
+        m.kind,
+        m.decision,
+        m.issue,
+        m.line,
+      ]),
+    ).toEqual([
       ["exception", "modules", 9, 4],
       ["outside", "deps", undefined, 6],
     ]);
-    expect(marksIn("tsconfig.json", '{\n  // spec-outside(modules): конфиг сборки\n  "compilerOptions": {}\n}\n').map((m) => [m.reason, m.line])).toEqual([["конфиг сборки", 2]]);
+    expect(
+      marksIn(
+        "tsconfig.json",
+        '{\n  // spec-outside(modules): конфиг сборки\n  "compilerOptions": {}\n}\n',
+      ).map((m) => [m.reason, m.line]),
+    ).toEqual([["конфиг сборки", 2]]);
   });
 
   it("отметка spec-outside в package.json пакета workspace выводит его из охвата с причиной на странице", () => {
@@ -500,37 +814,70 @@ import { architecture } from ${JSON.stringify(path.join(SCRIPTS, "architecture.t
 const root = path.relative(process.cwd(), path.resolve(import.meta.dir, "../../..")) || ".";
 architecture(it, { root, model: { roots: ["apps/web/src"], modules: { web: { path: "apps/web/src", purpose: "сайт" } } } });
 `,
-      "package.json": JSON.stringify({ name: "mono", workspaces: ["apps/*", "packages/*"] }),
+      "package.json": JSON.stringify({
+        name: "mono",
+        workspaces: ["apps/*", "packages/*"],
+      }),
       "apps/web/package.json": "{}",
       "apps/web/src/page.ts": "export const p = 1;\n",
-      "packages/eslint-config/package.json": JSON.stringify({ name: "@acme/eslint-config", "//": "spec-outside(modules): общий конфиг ESLint — инструмент разработки" }, null, 2),
+      "packages/eslint-config/package.json": JSON.stringify(
+        {
+          name: "@acme/eslint-config",
+          "//": "spec-outside(modules): общий конфиг ESLint — инструмент разработки",
+        },
+        null,
+        2,
+      ),
       "packages/eslint-config/index.js": "export default [];\n",
-      "packages/test-helpers/package.json": JSON.stringify({ "//": ["spec-exception(modules) #9: хелперы тестов переедут в #9"] }, null, 2),
+      "packages/test-helpers/package.json": JSON.stringify(
+        { "//": ["spec-exception(modules) #9: хелперы тестов переедут в #9"] },
+        null,
+        2,
+      ),
       "packages/test-helpers/index.ts": "export const h = 1;\n",
-      "packages/http-bridge/package.json": JSON.stringify({ "//": "spec-outside(other): отметка другого решения" }),
+      "packages/http-bridge/package.json": JSON.stringify({
+        "//": "spec-outside(other): отметка другого решения",
+      }),
       "packages/http-bridge/index.ts": "export const b = 1;\n",
     });
     const r = bunTest();
     expect(r["вне охвата: packages/eslint-config"]).toBe("✓");
-    expect(r["пакет workspace packages/eslint-config — в корнях кода"]).toBeUndefined();
-    expect(metaOf("вне охвата: packages/eslint-config")).toMatchObject({ reason: "общий конфиг ESLint — инструмент разработки" });
+    expect(
+      r["пакет workspace packages/eslint-config — в корнях кода"],
+    ).toBeUndefined();
+    expect(metaOf("вне охвата: packages/eslint-config")).toMatchObject({
+      reason: "общий конфиг ESLint — инструмент разработки",
+    });
     expect(r["исключение: packages/test-helpers (#9)"]).toBe("✓");
-    expect(r["пакет workspace packages/http-bridge — в корнях кода"]).toStartWith("✗ packages/http-bridge: a workspace package with code outside the model's roots");
+    expect(
+      r["пакет workspace packages/http-bridge — в корнях кода"],
+    ).toStartWith(
+      "✗ packages/http-bridge: a workspace package with code outside the model's roots",
+    );
     expect(r["пакет workspace apps/web — в корнях кода"]).toBe("✓");
     // раннер пакета: root от cwd — ../.., а отметки в package.json читаются всё так же
-    const inPackage = bunTestIn(path.join(dir, "apps/web"), "../../tests/architecture/modules/modules.test.ts");
+    const inPackage = bunTestIn(
+      path.join(dir, "apps/web"),
+      "../../tests/architecture/modules/modules.test.ts",
+    );
     expect(inPackage["вне охвата: packages/eslint-config"]).toBe("✓");
     expect(inPackage["исключение: packages/test-helpers (#9)"]).toBe("✓");
   });
 
   // #745: после перегруппировки решение — раздел темы; отметка прежнего решения называет раздел и не трогает соседние
   it("отметка раздела темы выводит файл только из инвариантов этого раздела, отметка темы — из всех её разделов", () => {
-    const section = (name: string) => markedTest({ items: ["login", "logout"] }).replace("/audit.test", `/${name}.test`);
+    const section = (name: string) =>
+      markedTest({ items: ["login", "logout"] }).replace(
+        "/audit.test",
+        `/${name}.test`,
+      );
     writeTree(dir, {
       "tests/standards/pages/routes.test.ts": section("routes"),
       "tests/standards/pages/forms.test.ts": section("forms"),
-      "src/login.ts": "// spec-outside(routes): вход — до маршрутизации\nexport const login = () => check();\n",
-      "src/logout.ts": "// spec-outside(pages): выход — не страница\nexport const logout = () => check();\n",
+      "src/login.ts":
+        "// spec-outside(routes): вход — до маршрутизации\nexport const login = () => check();\n",
+      "src/logout.ts":
+        "// spec-outside(pages): выход — не страница\nexport const logout = () => check();\n",
     });
     const routes = bunTest("tests/standards/pages/routes.test.ts");
     expect(routes["вне охвата: login"]).toBe("✓");
@@ -544,49 +891,81 @@ architecture(it, { root, model: { roots: ["apps/web/src"], modules: { web: { pat
 
   it("отметка с именем, которого нет ни у темы, ни у раздела, — красный тест с местом отметки", () => {
     writeTree(dir, {
-      "tests/standards/pages/routes.test.ts": markedTest({ items: ["login"] }).replace("/audit.test", "/routes.test"),
-      "src/login.ts": "export const x = 1;\n// spec-outside(routs): опечатка в имени раздела\nexport const login = () => check();\n",
+      "tests/standards/pages/routes.test.ts": markedTest({
+        items: ["login"],
+      }).replace("/audit.test", "/routes.test"),
+      "src/login.ts":
+        "export const x = 1;\n// spec-outside(routs): опечатка в имени раздела\nexport const login = () => check();\n",
     });
     const r = bunTest("tests/standards/pages/routes.test.ts");
-    expect(r[MARK_NAMES]).toBe("✗ src/login.ts:2: spec-outside(routs) — no topic or section of tests/ is named «routs»: a topic's name takes the file out of all its sections, a section's — out of that section's invariants");
+    expect(r[MARK_NAMES]).toBe(
+      "✗ src/login.ts:2: spec-outside(routs) — no topic or section of tests/ is named «routs»: a topic's name takes the file out of all its sections, a section's — out of that section's invariants",
+    );
     expect(r["login пишет аудит"]).toBe("✗ login не пишет аудит");
   });
 
   // #754: раннер монорепо идёт из tests/ — имена тем и разделов читаются от корня проекта, а не из tests/tests
   it("харнесс: раннер, запущенный из tests/, узнаёт отметки разделов и тем — неизвестным остаётся только имя, которого нет", () => {
-    const section = (name: string) => markedTest({ items: ["login", "logout", "signup"] }).replace("/audit.test", `/${name}.test`);
+    const section = (name: string) =>
+      markedTest({ items: ["login", "logout", "signup"] }).replace(
+        "/audit.test",
+        `/${name}.test`,
+      );
     writeTree(dir, {
       "tests/standards/pages/routes.test.ts": section("routes"),
       "tests/standards/forms/forms.test.ts": section("forms"),
-      "src/login.ts": "// spec-outside(forms): вход — раздел другой темы\nexport const login = () => check();\n",
-      "src/logout.ts": "// spec-outside(routes): выход — до маршрутизации\nexport const logout = () => check();\n",
-      "src/signup.ts": "export const x = 1;\n// spec-outside(routs): опечатка в имени раздела\nexport const signup = () => audit();\n",
+      "src/login.ts":
+        "// spec-outside(forms): вход — раздел другой темы\nexport const login = () => check();\n",
+      "src/logout.ts":
+        "// spec-outside(routes): выход — до маршрутизации\nexport const logout = () => check();\n",
+      "src/signup.ts":
+        "export const x = 1;\n// spec-outside(routs): опечатка в имени раздела\nexport const signup = () => audit();\n",
     });
-    const r = bunTestIn(path.join(dir, "tests"), "./standards/pages/routes.test.ts");
+    const r = bunTestIn(
+      path.join(dir, "tests"),
+      "./standards/pages/routes.test.ts",
+    );
     // без манифеста в tests/ имена тестов харнесса — на en
     expect(r["outside scope: logout"]).toBe("✓");
     expect(r["login пишет аудит"]).toBe("✗ login не пишет аудит");
-    expect(r["a mark names a topic or its section"]).toBe("✗ src/signup.ts:2: spec-outside(routs) — no topic or section of tests/ is named «routs»: a topic's name takes the file out of all its sections, a section's — out of that section's invariants");
+    expect(r["a mark names a topic or its section"]).toBe(
+      "✗ src/signup.ts:2: spec-outside(routs) — no topic or section of tests/ is named «routs»: a topic's name takes the file out of all its sections, a section's — out of that section's invariants",
+    );
   });
 
   it("отметка в файле двух элементов — красный тест: к какому элементу, неизвестно", () => {
     writeTree(dir, {
-      [`${AUDIT}/audit.test.ts`]: markedTest({ items: ["login", "logout"], fileOf: '(m) => "src/session.ts"' }),
-      "src/session.ts": "// spec-outside(audit): сессия — не мутация данных\nexport const login = () => 1, logout = () => 2;\n",
+      [`${AUDIT}/audit.test.ts`]: markedTest({
+        items: ["login", "logout"],
+        fileOf: '(m) => "src/session.ts"',
+      }),
+      "src/session.ts":
+        "// spec-outside(audit): сессия — не мутация данных\nexport const login = () => 1, logout = () => 2;\n",
     });
     const r = bunTest();
-    expect(r["отметка — в файле одного элемента"]).toBe("✗ src/session.ts:1: the mark is read by elements login, logout — which one it belongs to is unknown: an element without its own file goes to outside and exceptions/");
+    expect(r["отметка — в файле одного элемента"]).toBe(
+      "✗ src/session.ts:1: the mark is read by elements login, logout — which one it belongs to is unknown: an element without its own file goes to outside and exceptions/",
+    );
     expect(r["login пишет аудит"]).toBe("✗ login не пишет аудит");
   });
 
   it("элемент с отметкой и записью в exceptions/ — красный тест «оставь одно»", () => {
     writeTree(dir, {
       [`${AUDIT}/audit.test.ts`]: markedTest({ items: ["importLegacy"] }),
-      "src/importLegacy.ts": "// spec-exception(audit) #12: аудит в #12\nexport const importLegacy = () => load();\n",
-      [`${AUDIT}/exceptions/importLegacy.json`]: exception("importLegacy", 12, "аудит в #12"),
+      "src/importLegacy.ts":
+        "// spec-exception(audit) #12: аудит в #12\nexport const importLegacy = () => load();\n",
+      [`${AUDIT}/exceptions/importLegacy.json`]: exception(
+        "importLegacy",
+        12,
+        "аудит в #12",
+      ),
     });
     const r = bunTest();
-    expect(r["у элемента одна запись — отметка или exceptions/ и outside"]).toBe(`✗ importLegacy: mark src/importLegacy.ts:1 and ${AUDIT}/exceptions/importLegacy.json — keep one`);
+    expect(
+      r["у элемента одна запись — отметка или exceptions/ и outside"],
+    ).toBe(
+      `✗ importLegacy: mark src/importLegacy.ts:1 and ${AUDIT}/exceptions/importLegacy.json — keep one`,
+    );
     expect(r["исключение: importLegacy (#12)"]).toBe("✓");
   });
 });
@@ -598,45 +977,69 @@ architecture(it, { root, model: { roots: ["apps/web/src"], modules: { web: { pat
 describe("Отключение линт-правила в коде — исключение с задачей, и уходит, когда больше не нужно", () => {
   it("отключение с правилом и «-- #N причина» — зелёный тест файла; без задачи, без причины или без правила — упавший", async () => {
     writeTree(dir, {
-      "src/ok.ts": "// eslint-disable-next-line no-console -- #12 логгер в #12\nconsole.log(1);\n",
-      "src/no-issue.ts": "// eslint-disable-next-line no-console -- временно\nconsole.log(1);\n",
+      "src/ok.ts":
+        "// eslint-disable-next-line no-console -- #12 логгер в #12\nconsole.log(1);\n",
+      "src/no-issue.ts":
+        "// eslint-disable-next-line no-console -- временно\nconsole.log(1);\n",
       "src/no-reason.ts": "console.log(1); // eslint-disable-line no-console\n",
-      "src/blanket.ts": "/* eslint-disable -- #12 всё сразу */\nconsole.log(1);\n",
+      "src/blanket.ts":
+        "/* eslint-disable -- #12 всё сразу */\nconsole.log(1);\n",
       "src/clean.ts": "export const x = 1;\n",
     });
-    const r = await outcomes((it) => lintExceptions(it, { root: dir, dirs: ["src"] }));
+    const r = await outcomes((it) =>
+      lintExceptions(it, { root: dir, dirs: ["src"] }),
+    );
     expect(r["исключения в src/ok.ts: no-console (#12)"]).toBe("✓");
-    expect(r["исключения в src/no-issue.ts: no-console"]).toStartWith("✗ src/no-issue.ts:1 — a disable without «-- #N reason»");
-    expect(r["исключения в src/no-reason.ts: no-console"]).toStartWith("✗ src/no-reason.ts:1 — a disable without «-- #N reason»");
-    expect(r["исключения в src/blanket.ts: все правила (#12)"]).toStartWith("✗ src/blanket.ts:1 — a disable without a rule name");
+    expect(r["исключения в src/no-issue.ts: no-console"]).toStartWith(
+      "✗ src/no-issue.ts:1 — a disable without «-- #N reason»",
+    );
+    expect(r["исключения в src/no-reason.ts: no-console"]).toStartWith(
+      "✗ src/no-reason.ts:1 — a disable without «-- #N reason»",
+    );
+    expect(r["исключения в src/blanket.ts: все правила (#12)"]).toStartWith(
+      "✗ src/blanket.ts:1 — a disable without a rule name",
+    );
     expect(Object.keys(r).some((n) => n.includes("clean.ts"))).toBe(false);
   });
 
   // линтер читает директивы только в комментариях: текст в строке — фикстура теста или сообщение, а не отключение
   it("отключение линта в строковом литерале — не исключение", async () => {
     writeTree(dir, {
-      "src/fixture.ts": [
-        'export const a = "// eslint-disable-next-line no-console -- временно";',
-        "export const b = `/* eslint-disable */ ${a}`;",
-        'export const c = /"/.test(a) ? "// eslint-disable-next-line no-alert" : "";',
-        "f(); // регулярка после комментария — не деление (#269)",
-        '/"/.test(a) ? "// eslint-disable-next-line no-alert" : "";',
-      ].join("\n") + "\n",
-      "src/mixed.ts": 'const url = "http://x"; // eslint-disable-line no-console -- #3 адрес\nconst s = "// eslint-disable no-alert";\n',
+      "src/fixture.ts":
+        [
+          'export const a = "// eslint-disable-next-line no-console -- временно";',
+          "export const b = `/* eslint-disable */ ${a}`;",
+          'export const c = /"/.test(a) ? "// eslint-disable-next-line no-alert" : "";',
+          "f(); // регулярка после комментария — не деление (#269)",
+          '/"/.test(a) ? "// eslint-disable-next-line no-alert" : "";',
+        ].join("\n") + "\n",
+      "src/mixed.ts":
+        'const url = "http://x"; // eslint-disable-line no-console -- #3 адрес\nconst s = "// eslint-disable no-alert";\n',
     });
-    const r = await outcomes((it) => lintExceptions(it, { root: dir, dirs: ["src"] }));
+    const r = await outcomes((it) =>
+      lintExceptions(it, { root: dir, dirs: ["src"] }),
+    );
     expect(Object.keys(r).some((n) => n.includes("fixture.ts"))).toBe(false);
     expect(r["исключения в src/mixed.ts: no-console (#3)"]).toBe("✓");
   });
 
   it("тест отключений линта в файле называет задачи отключений", async () => {
-    writeTree(dir, { "src/a.ts": "// eslint-disable-next-line no-console -- #12 логгер\nconsole.log(1);\n// eslint-disable-next-line no-alert -- #7 диалог\nalert(1);\n" });
-    const r = await outcomes((it) => lintExceptions(it, { root: dir, dirs: ["src"] }));
-    expect(r["исключения в src/a.ts: no-alert, no-console (#7, #12)"]).toBe("✓");
+    writeTree(dir, {
+      "src/a.ts":
+        "// eslint-disable-next-line no-console -- #12 логгер\nconsole.log(1);\n// eslint-disable-next-line no-alert -- #7 диалог\nalert(1);\n",
+    });
+    const r = await outcomes((it) =>
+      lintExceptions(it, { root: dir, dirs: ["src"] }),
+    );
+    expect(r["исключения в src/a.ts: no-alert, no-console (#7, #12)"]).toBe(
+      "✓",
+    );
   });
 
   it("файлов кода не нашлось — упавший тест: путь ошибочен", async () => {
-    const r = await outcomes((it) => lintExceptions(it, { root: dir, dirs: ["srcc"] }));
+    const r = await outcomes((it) =>
+      lintExceptions(it, { root: dir, dirs: ["srcc"] }),
+    );
     expect(r["в srcc есть файлы кода"]).toStartWith("✗");
   });
 
@@ -644,12 +1047,23 @@ describe("Отключение линт-правила в коде — искл�
     writeTree(dir, {
       "package.json": JSON.stringify({ name: "app", type: "module" }),
       "bunfig.toml": `[lint]\nplugins = [${JSON.stringify(path.join(SCRIPTS, "lint-plugin.ts"))}]\n`,
-      "tests/standards/no-console/eslint.ts": 'export default { files: ["src/**/*.js"], rules: { "no-console": "error" } };\n',
+      "tests/standards/no-console/eslint.ts":
+        'export default { files: ["src/**/*.js"], rules: { "no-console": "error" } };\n',
     });
     expect(runScript("spec-lint", ["--write"], dir).code).toBe(0);
     const linter = bunLinter({ cwd: dir });
-    const stale = await linter.lint("// eslint-disable-next-line no-console -- #12 x\nexport const a = 1;\n", "src/a.js");
-    expect(stale.map((m) => m.message).join("\n")).toContain("Unused eslint-disable directive");
-    expect(await linter.lint("// eslint-disable-next-line no-console -- #12 x\nconsole.log(1);\n", "src/b.js")).toEqual([]);
+    const stale = await linter.lint(
+      "// eslint-disable-next-line no-console -- #12 x\nexport const a = 1;\n",
+      "src/a.js",
+    );
+    expect(stale.map((m) => m.message).join("\n")).toContain(
+      "Unused eslint-disable directive",
+    );
+    expect(
+      await linter.lint(
+        "// eslint-disable-next-line no-console -- #12 x\nconsole.log(1);\n",
+        "src/b.js",
+      ),
+    ).toEqual([]);
   });
 });

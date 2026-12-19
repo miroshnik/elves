@@ -1,7 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
@@ -49,13 +56,31 @@ invariant(it, {
     const r = spawnSync("bun", ["test"], { cwd: dir, encoding: "utf8" });
     expect(r.status).toBe(0);
     const records = readdirSync(path.join(dir, ".spec-meta")).flatMap((f) =>
-      readFileSync(path.join(dir, ".spec-meta", f), "utf8").trim().split("\n").map((l) => JSON.parse(l)),
+      readFileSync(path.join(dir, ".spec-meta", f), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l)),
     );
     expect(records).toEqual(
       expect.arrayContaining([
-        { file: FILE, test: "нельзя: console.log в домене", path: "src/domain/a.ts", code: "console.log(1);" },
-        { file: FILE, test: "можно: логгер в домене", path: "src/domain/b.ts", code: "log(1);" },
-        { file: FILE, test: "исключение: importLegacy (#12)", issue: 12, reason: "импорт старых данных — аудит в #12" },
+        {
+          file: FILE,
+          test: "нельзя: console.log в домене",
+          path: "src/domain/a.ts",
+          code: "console.log(1);",
+        },
+        {
+          file: FILE,
+          test: "можно: логгер в домене",
+          path: "src/domain/b.ts",
+          code: "log(1);",
+        },
+        {
+          file: FILE,
+          test: "исключение: importLegacy (#12)",
+          issue: 12,
+          reason: "импорт старых данных — аудит в #12",
+        },
       ]),
     );
   });

@@ -12,7 +12,11 @@ export function shellArg(a: string): string {
 }
 
 /** The command ready for the shell: the script under `bun --no-env-file` with the arguments — a hint is run as is. */
-export const readyCommand = (script: string, args: readonly (string | number)[]) => ["bun", "--no-env-file", script, ...args.map(String)].map(shellArg).join(" ");
+export const readyCommand = (
+  script: string,
+  args: readonly (string | number)[],
+) =>
+  ["bun", "--no-env-file", script, ...args.map(String)].map(shellArg).join(" ");
 
 /**
  * gh's TLS failure in the sandbox: the sandbox closes the system's certificate check, and every gh call fails —

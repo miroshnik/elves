@@ -25,9 +25,19 @@ function report(options) {
     ? []
     : options.configurationHints.map((h) => ({
         type: h.type,
-        identifier: h.identifier instanceof RegExp ? h.identifier.source.replaceAll("\\/", "/") : String(h.identifier),
+        identifier:
+          h.identifier instanceof RegExp
+            ? h.identifier.source.replaceAll("\\/", "/")
+            : String(h.identifier),
         workspace: h.workspaceName ?? ".",
-        ...(h.filePath ? { file: path.relative(options.cwd, path.resolve(options.cwd, h.filePath)).split(path.sep).join("/") } : {}),
+        ...(h.filePath
+          ? {
+              file: path
+                .relative(options.cwd, path.resolve(options.cwd, h.filePath))
+                .split(path.sep)
+                .join("/"),
+            }
+          : {}),
       }));
   process.stdout.write(JSON.stringify({ configurationHints: hints }) + "\n");
 }
