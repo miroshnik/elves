@@ -1,10 +1,12 @@
-import { chmodSync, existsSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import { sleepsOf } from "../../../skills/github/scripts/sleep.ts";
 import { detailsOf, summaryOf, verdict } from "../../../skills/spec/scripts/precommit.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { gitRepo, runScript, tmpDir, writeTree } from "../../lib/spec.ts";
+import { gitRepo, runScript, SCRIPTS, tmpDir, writeTree } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -120,7 +122,9 @@ describe("Проверки перед коммитом — одним вызов
     expect(r.code).toBe(0);
     expect(readFileSync(`${dir}/args.txt`, "utf8").trim().split("\n")).toEqual(["--changed=main"]);
     // правка .tf — тесты, что называют файл, идут по пути вдобавок к --changed
+    // — против базы; повтор против зелёного снимка — в своём тесте
     repo.git("checkout", "--", "src/a.ts");
+    rmSync(`${dir}/.git/elves-precommit.json`);
     writeTree(dir, { "infra/x.tf": 'resource "a" "c" {}\n', "args.txt": "" });
     r = runScript("precommit", ["--base", "main"], dir);
     expect(r.code).toBe(0);
@@ -195,6 +199,262 @@ describe("Проверки перед коммитом — одним вызов
     const r = runScript("precommit", [], dir);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("no package.json");
+  });
+});
+
+/** Проверка, которая пишет свои аргументы строкой в `<имя>.calls` (в .gitignore) и печатает зелёную сводку. */
+const recorded = (name: string) => `${BUN_SUMMARY(1, 0)}; echo "run" >>${name}.calls`;
+/** Вызовы проверки с прошлого чтения: аргументы каждого. */
+const callsOf = (name: string): string[] => {
+  const file = `${dir}/${name}.calls`;
+  if (!existsSync(file)) return [];
+  const calls = readFileSync(file, "utf8").trim().split("\n").map((l) => l.replace(/^run ?/, ""));
+  rmSync(file);
+  return calls;
+};
+/** Что запускалось с прошлого чтения. */
+const ran = () => Object.fromEntries(["lint", "typecheck", "spec", "test"].map((n) => [n, callsOf(n)]));
+const stripTime = (stdout: string) => stdout.trim().split("\n").map((l) => l.replace(/ \[[\d.]+ s\]$/, ""));
+
+/** Ветка с базой main и одной правкой — для повторов precommit. */
+function branch() {
+  const repo = gitRepo(dir, { init: false });
+  repo.commit({
+    "package.json": JSON.stringify({
+      name: "app",
+      packageManager: "bun@1.5.0",
+      scripts: { lint: recorded("lint"), typecheck: recorded("typecheck"), "test:spec": recorded("spec"), test: recorded("test") },
+    }),
+    ".gitignore": "*.calls\n",
+    "README.md": "app\n",
+    "src/a.ts": "export const a = 1;\n",
+    "src/b.ts": "export const b = 1;\n",
+    "infra/x.tf": "a\n",
+    "tests/infra.test.ts": 'readFileSync("infra/x.tf");\n',
+  });
+  repo.git("checkout", "-q", "-b", "feat");
+  writeTree(dir, { "src/a.ts": "export const a = 2;\n" });
+  return repo;
+}
+const precommit = () => runScript("precommit", ["--base", "main"], dir);
+
+describe("Повтор после зелёного прогона стоит столько, сколько правка", () => {
+  it("precommit после зелёного прогона той же ветки повторяет только проверки, чьи входы изменились с тех пор, и называет пропущенные строкой «уже зелёные на <sha>»", () => {
+    const repo = branch();
+    expect(precommit().code).toBe(0);
+    expect(ran()).toEqual({ lint: [""], typecheck: [""], spec: [""], test: ["--changed=main"] });
+
+    // коммит того же дерева — входы те же: не запускается ничего
+    const sha = repo.commit({}, "the same tree");
+    let r = precommit();
+    expect(r.code).toBe(0);
+    expect(ran()).toEqual({ lint: [], typecheck: [], spec: [], test: [] });
+    const on = /^✅ lint — already green on ([0-9a-f]{7})$/m.exec(r.stdout)?.[1];
+    expect(on).toBeDefined();
+    expect(repo.git("diff", "--name-only", on!, sha)).toBe("");
+    expect(stripTime(r.stdout)).toEqual([
+      ...["lint", "typecheck", "test:spec", "test --changed=main"].map((n) => `✅ ${n} — already green on ${on}`),
+      "precommit: all 4 green",
+    ]);
+
+    // правка документа — не вход проверки типов; test — от зелёного снимка, а не от базы
+    writeTree(dir, { "README.md": "the app\n" });
+    r = precommit();
+    expect(r.stdout).toContain(`✅ typecheck — already green on ${on}`);
+    expect(ran()).toEqual({ lint: [""], typecheck: [], spec: [""], test: [`--changed=${repo.git("rev-parse", on!)}`] });
+  });
+
+  it("правка не-модуля после зелёного прогона ведёт тесты, что его читают, и только их", () => {
+    const repo = branch();
+    precommit();
+    ran();
+    writeTree(dir, { "src/b.ts": "export const b = 2;\n" });
+    precommit();
+    expect(ran()["test"]).toHaveLength(1);
+    writeTree(dir, { "infra/x.tf": "b\n" });
+    expect(precommit().code).toBe(0);
+    const calls = ran()["test"]!;
+    expect(calls).toHaveLength(2);
+    // снимок второго прогона: правка b.ts в нём уже есть
+    expect(repo.git("diff", "--name-only", calls[0]!.replace("--changed=", ""))).toBe("infra/x.tf");
+    expect(calls[1]).toBe("./tests/infra.test.ts");
+  });
+
+  it("упавшая проверка пометки не получает: повтор запускает её снова, зелёные соседи — нет", () => {
+    const repo = branch();
+    writeTree(dir, { "package.json": JSON.stringify({ name: "app", scripts: { lint: recorded("lint"), typecheck: `${recorded("typecheck")}; exit 1` } }) });
+    repo.commit({}, "red typecheck");
+    expect(precommit().code).toBe(1);
+    ran();
+    const r = precommit();
+    expect(r.code).toBe(1);
+    expect(ran()).toEqual({ lint: [], typecheck: [""], spec: [], test: [] });
+    expect(stripTime(r.stdout).at(-1)).toBe("precommit: 1 of 2 failed — typecheck");
+  });
+
+  it("сменилась база ветки или lock-файл — затронутые тесты снова по всей ветке", () => {
+    const repo = branch();
+    repo.commit({}, "a");
+    precommit();
+    ran();
+    writeTree(dir, { "bun.lock": "{}\n" });
+    precommit();
+    expect(ran()["test"]![0]).toBe("--changed=main");
+    repo.commit({}, "lock");
+    repo.git("branch", "-f", "main", "HEAD~1");
+    precommit();
+    expect(ran()["test"]![0]).toBe("--changed=main");
+  });
+
+  it("в канон (`docs/testing.md`) добавлено правило: после мелкой правки — инкрементальный precommit, полный прогон — дело CI", () => {
+    const canon = readFileSync(path.join(SCRIPTS, "../../../docs/testing.md"), "utf8").replace(/\s+/g, " ");
+    expect(canon).toContain("**After a small edit — `precommit` again, it is incremental; the full run is CI's.**");
+    // строка, которую обещает канон, — та, что печатает команда
+    branch();
+    precommit();
+    expect(canon).toContain("«already green on <sha>»");
+    expect(precommit().stdout).toContain("already green on ");
+  });
+
+  it("снимок дерева не трогает индекс и рабочую копию", () => {
+    const repo = branch();
+    writeTree(dir, { "src/new.ts": "export {};\n" });
+    repo.git("add", "src/a.ts");
+    const before = repo.git("status", "--porcelain");
+    precommit();
+    expect(repo.git("status", "--porcelain")).toBe(before);
+  });
+});
+
+describe("Оборванный прогон виден сразу", () => {
+  /** precommit процессом: сигнал ему — после готовности проверок, `ready` — их метки. */
+  async function interrupt(signal: NodeJS.Signals, ready: string[]) {
+    const p = spawn(process.execPath, [path.join(SCRIPTS, "precommit.ts"), "--base", "main"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    const up = Promise.withResolvers<void>();
+    p.stdout.on("data", (d) => {
+      stdout += d;
+      if (ready.every((l) => stdout.includes(l))) up.resolve();
+    });
+    const closed = new Promise<number | null>((resolve) => p.on("close", resolve));
+    await Promise.race([up.promise, closed]);
+    while (!existsSync(`${dir}/started`)) await Bun.sleep(20);
+    p.kill(signal);
+    return { code: await closed, stdout };
+  }
+
+  it("precommit, прерванный сигналом или таймаутом, печатает, какие проверки не дошли до итога, и выходит с ненулевым кодом", async () => {
+    const hang = "sh hang.sh";
+    const repo = gitRepo(dir, { init: false });
+    repo.commit({
+      "package.json": JSON.stringify({ name: "app", scripts: { lint: recorded("lint"), typecheck: "sleep 30", test: hang } }),
+      ".gitignore": "*.calls\nstarted\nstopped\n",
+      "hang.sh": "trap 'touch stopped; exit 1' TERM INT HUP\ntouch started\nwhile :; do sleep 0.05; done\n",
+    });
+    for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130], ["SIGHUP", 129]] as const) {
+      rmSync(`${dir}/.git/elves-precommit.json`, { force: true });
+      const r = await interrupt(signal, ["✅ lint"]);
+      expect({ signal, code: r.code, last: r.stdout.trim().split("\n").at(-1) }).toEqual({
+        signal,
+        code,
+        last: `precommit: interrupted by ${signal} — no result: typecheck, test --changed=main`,
+      });
+      // дочерний прогон остановлен, а не осиротел
+      for (let i = 0; i < 250 && !existsSync(`${dir}/stopped`); i++) await Bun.sleep(20);
+      expect(existsSync(`${dir}/stopped`)).toBe(true);
+      for (const f of ["started", "stopped"]) rmSync(`${dir}/${f}`);
+    }
+    // зелёное до обрыва — помечено: повтор его не гоняет
+    expect(readFileSync(`${dir}/.git/elves-precommit.json`, "utf8")).toContain('"lint"');
+  });
+
+  it("первая строка называет проверки прогона и то, чем он кончается: kill -9 последней строки не оставит", () => {
+    project({ lint: "true", test: BUN_SUMMARY(1, 0) });
+    expect(runScript("precommit", [], dir).stdout).toMatch(/^precommit: running lint, test — the last line is «precommit: …» with the result; none — the run didn't finish$/m);
+  });
+});
+
+describe("Новая точка входа без теста capability — до пуша", () => {
+  /** Проект с настоящими bun test, журналом и реестром: действие `src/actions/<имя>.ts` пишет вызов в журнал. */
+  const HARNESS = JSON.stringify(path.join(SCRIPTS, "harness.ts"));
+  const action = (name: string) => `import { journal } from ${HARNESS};\nexport const ${name} = () => { journal("${name}"); return 1; };\n`;
+  const testSource = (name: string, mock = false) =>
+    [
+      `import { expect, it${mock ? ", mock" : ""} } from "bun:test";`,
+      ...(mock ? [`mock.module("../../../src/actions/${name}.ts", () => ({ ${name}: () => 1 }));`] : []),
+      `const { ${name} } = await import("../../../src/actions/${name}.ts");`,
+      `it("${name}", () => { expect(${name}()).toBe(1); });`,
+      "",
+    ].join("\n");
+  const ENTRIES = 'import { readdirSync } from "node:fs";\nexport default () => readdirSync("src/actions").map((f) => f.replace(".ts", ""));\n';
+  function app(files: Record<string, string> = {}) {
+    const repo = gitRepo(dir, { init: false });
+    repo.commit({
+      "package.json": JSON.stringify({
+        name: "app",
+        type: "module",
+        scripts: { test: "bun test", "spec:claims": `bun --no-env-file ${path.join(SCRIPTS, "spec-claims.ts")} --entries tests/standards/entry-points/entries.ts` },
+      }),
+      "bunfig.toml": '[test]\npreload = ["./tests/setup.ts"]\n',
+      "tests/setup.ts": `import { resetJournal } from ${HARNESS};\nprocess.env.SPEC_JOURNAL ??= ".spec-journal/unit";\nresetJournal();\n`,
+      ".gitignore": ".spec-journal\n.spec-claims.xml\n",
+      "tests/standards/entry-points/entries.ts": ENTRIES,
+      "src/actions/pay.ts": action("pay"),
+      // точка базы без теста — долг всего реестра, его сверяет CI
+      "src/actions/old.ts": action("old"),
+      "tests/capabilities/billing/pay.test.ts": testSource("pay"),
+      ...files,
+    });
+    repo.git("checkout", "-q", "-b", "feat");
+    return repo;
+  }
+
+  it("новая точка входа в диффе ветки без теста capability, который зовёт её не через мок, даёт ❌ в precommit с именем точки входа", () => {
+    const repo = app();
+    writeTree(dir, { "src/actions/refund.ts": action("refund"), "tests/capabilities/billing/refund.test.ts": testSource("refund", true) });
+    let r = precommit();
+    expect(r.code).toBe(1);
+    expect(stripTime(r.stdout).find((l) => l.includes("spec:claims — new"))).toMatch(/^❌ spec:claims — new entry points since [0-9a-f]{7}: 1, not called by capability tests: 1 — refund$/);
+    expect(r.stdout).not.toContain("old is not called");
+    expect(stripTime(r.stdout).at(-1)).toBe("precommit: 1 of 2 failed — spec:claims");
+    // временного worktree базы не осталось, отчёта о части реестра — тоже
+    expect(repo.git("worktree", "list").split("\n")).toHaveLength(1);
+    expect(existsSync(`${dir}/.spec-claims.xml`)).toBe(false);
+
+    // тест, который зовёт её по-настоящему, — зелёная
+    writeTree(dir, { "tests/capabilities/billing/refund.test.ts": testSource("refund") });
+    r = precommit();
+    expect({ code: r.code, out: r.stdout }).toEqual({ code: 0, out: expect.stringContaining("1, not called by capability tests: 0") });
+
+    // следующая правка тест не запускает — вызов прошлого зелёного прогона в счёте
+    repo.commit({}, "refund");
+    writeTree(dir, { "README.md": "app\n" });
+    r = precommit();
+    expect({ code: r.code, out: r.stdout }).toEqual({ code: 0, out: expect.stringContaining("1, not called by capability tests: 0") });
+
+    // тест снова через мок — вызов прошлого прогона не спасает
+    writeTree(dir, { "tests/capabilities/billing/refund.test.ts": testSource("refund", true) });
+    expect(precommit().stdout).toContain("✗ refund is not called by any capability test");
+  });
+
+  it("точку входа зовёт только e2e — считается локальный журнал, если он новее теста", () => {
+    app();
+    writeTree(dir, { "src/actions/page.ts": action("page"), "tests/capabilities/billing/page.e2e.ts": "// e2e\n" });
+    expect(precommit().stdout).toContain("✗ page is not called by any capability test");
+    writeTree(dir, { ".spec-journal/e2e/1.jsonl": JSON.stringify({ id: "page", test: "tests/capabilities/billing/page.e2e.ts" }) + "\n" });
+    expect(precommit().code).toBe(0);
+  });
+
+  it("реестра на базе нет — строка ○, а не провал: весь реестр сверит CI", () => {
+    const repo = app();
+    repo.git("checkout", "-q", "main");
+    repo.commit({ "tests/standards/entry-points/entries.ts": null }, "no registry");
+    repo.git("checkout", "-q", "-B", "feat");
+    writeTree(dir, { "tests/standards/entry-points/entries.ts": ENTRIES });
+    const r = precommit();
+    expect(r.stdout).toMatch(/^○ spec:claims — no registry tests\/standards\/entry-points\/entries\.ts on [0-9a-f]{7}/m);
+    expect(stripTime(r.stdout).at(-1)).toBe("precommit: all 1 green");
+    expect(r.code).toBe(0);
   });
 });
 

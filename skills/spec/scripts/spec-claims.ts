@@ -10,6 +10,15 @@
  *   bun spec-claims.ts --entries <entries.json | entries.ts> [--journal .spec-journal] [--exceptions <directory>]
  *                      [--standard tests/standards/entry-points] [--section <name>] [--report .spec-claims.xml]
  *
+ *   bun spec-claims.ts --entries <…> --since <ref> [--journal …] [--exceptions …]
+ *
+ * `--since <ref>` — before the push (#947, `precommit` calls it): only the entry points the branch adds — in the registry
+ * now, not in the registry of the merge-base with the ref, read in a temporary worktree there (dependencies — the
+ * checkout's `node_modules`) — against the calls of a part of the tests. The rest of the registry, repeats, ids not
+ * from it and the exceptions need the whole run: they are CI's. No report. No registry to compare with (the branch
+ * brings it, a build writes it, it doesn't load there) — code 3: nothing is checked. `--ids` prints the registry's ids
+ * as a JSON line.
+ *
  * The registry is a JSON array of strings or a project module (default — an array or a function that returns it): entry
  * points from the code, not a hand-written list. Exceptions — the standard folder's `exceptions/` directory (a topic's
  * section — `exceptions/<section>/`), a file per exception (`{ item, issue, reason }`): an entry point without a test,
@@ -17,30 +26,36 @@
  * folder (`spec-doc` puts it into the spec with the description from the standard's `<folder>.md`; with `--section` — a
  * section of the topic `--standard` (#685), the description from `<section>.md`; without both flags a registry
  * `tests/standards/<topic>/<section>.entries.ts` names that topic and section, #751). Codes: 0 — everything is claimed,
- * 1 — there are unclaimed ones or exception errors, 2 — a call error.
+ * 1 — there are unclaimed ones or exception errors, 2 — a call error, 3 — with `--since`, no registry to compare with.
  */
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { GhError, inTempWorktree } from "../../github/scripts/github.ts";
 import locale from "../../github/scripts/locale.ts";
+import { git } from "./green.ts";
 import { exceptionFiles } from "./harness.ts";
 import type { Exception } from "./harness.ts";
 
 const USAGE =
-  "spec-claims --entries <entries.json | entries.ts> [--journal .spec-journal] [--exceptions tests/standards/entry-points/exceptions] [--standard tests/standards/entry-points] [--section <name>] [--report .spec-claims.xml]";
+  "spec-claims --entries <entries.json | entries.ts> [--journal .spec-journal] [--exceptions tests/standards/entry-points/exceptions] [--standard tests/standards/entry-points] [--section <name>] [--report .spec-claims.xml] [--since <ref> | --ids]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
 Every entry point of the registry is called by at least one capability test (the harness's journal). Code 0 — everything
-is claimed, 1 — there are unclaimed ones or exception errors, 2 — a call error.
+is claimed, 1 — there are unclaimed ones or exception errors, 2 — a call error. --since <ref> — only the entry points
+the branch adds to the registry of its merge-base with the ref, by the log of a part of the tests, no report; code 3 —
+no registry there to compare with. --ids — the registry's ids as a JSON line.
 
 Examples:
   spec-claims --entries tests/standards/entry-points/entries.ts
   spec-claims --entries tests/standards/routes/entry-points.entries.ts   # report: tests/standards/routes/entry-points.test.ts
-  spec-claims --entries entries.json --journal .spec-journal --report .spec-claims.xml`;
+  spec-claims --entries entries.json --journal .spec-journal --report .spec-claims.xml
+  spec-claims --entries tests/standards/entry-points/entries.ts --since origin/main`;
 const CAPABILITIES = "tests/capabilities/";
 
 interface Case {
@@ -69,6 +84,76 @@ function readJournal(dir: string): Map<string, Set<string>> {
   }
   return calls;
 }
+
+/** The registry's ids: an entry is a string or an object with `id`. */
+async function idsOf(entries: string): Promise<string[]> {
+  const raw = await load(path.resolve(entries));
+  if (!Array.isArray(raw)) throw new Error(`${entries}: the registry is an array of entry points`);
+  return raw.map((e) => (typeof e === "string" ? e : String((e as { id?: unknown }).id)));
+}
+
+/** The registry's ids at a commit, read in a temporary worktree by this script's `--ids`; a string — why there are none. */
+function idsAt(commit: string, entries: string): string[] | string {
+  const cwd = process.cwd();
+  const top = git(cwd, ["rev-parse", "--show-toplevel"])!.trim();
+  const prefix = git(cwd, ["rev-parse", "--show-prefix"])!.trim();
+  const rel = path.relative(cwd, path.resolve(entries));
+  const io = {
+    gh: () => {
+      throw new Error("spec-claims: gh isn't needed");
+    },
+    out: (l: string) => console.log(l),
+    err: (l: string) => console.error(l),
+    env: process.env,
+    cwd: top,
+  };
+  // a signal meanwhile doesn't kill the script before the worktree is removed
+  const hold = () => {};
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  for (const s of signals) process.on(s, hold);
+  try {
+    return inTempWorktree(io, "claims", commit, (dir) => {
+      const root = path.join(dir, prefix);
+      if (!existsSync(path.join(root, rel))) return "it isn't there";
+      for (const at of new Set(["", prefix])) {
+        const modules = path.join(top, at, "node_modules");
+        if (existsSync(modules) && !existsSync(path.join(dir, at, "node_modules"))) symlinkSync(modules, path.join(dir, at, "node_modules"));
+      }
+      const r = spawnSync(process.execPath, ["--no-env-file", fileURLToPath(import.meta.url), "--entries", rel, "--ids"], { cwd: root, encoding: "utf8" });
+      if (r.status !== 0) return (r.stderr ?? "").trim().split("\n").at(-1) || `code ${r.status}`;
+      return JSON.parse(r.stdout.trim().split("\n").at(-1)!) as string[];
+    });
+  } catch (e) {
+    if (e instanceof GhError) return e.message;
+    throw e;
+  } finally {
+    for (const s of signals) process.off(s, hold);
+  }
+}
+
+/** `--since`: the entry points the branch adds, each called by a capability test or an exception. */
+async function checkNew(ref: string, entries: string, journal: string, exceptions: Exception[]): Promise<number> {
+  const none = (why: string) => (console.error(`spec-claims: ${why} — the new entry points aren't known, the whole registry is checked in CI`), 3);
+  const base = git(process.cwd(), ["merge-base", ref, "HEAD"])?.trim();
+  if (!base) throw new Error(`--since ${ref}: no merge-base with HEAD`);
+  if (entries.endsWith(".json") && !existsSync(entries)) return none(`no registry ${entries}: a build writes it`);
+  const now = [...new Set(await idsOf(entries))].sort();
+  const before = idsAt(base, entries);
+  if (typeof before === "string") return none(`no registry ${entries} on ${base.slice(0, 7)} (${before})`);
+  const known = new Set([...before, ...exceptions.map((e) => e.item)]);
+  const added = now.filter((id) => !known.has(id));
+  const calls = existsSync(journal) ? readJournal(journal) : new Map<string, Set<string>>();
+  const unclaimed = added.filter((id) => !claimedIn(calls, id));
+  for (const id of unclaimed) {
+    const from = [...(calls.get(id) ?? [])].sort();
+    console.error(`spec-claims: ✗ ${id} is not called by any capability test${from.length ? ` (calls: ${from.join(", ")})` : ""} — add a test that calls it, not a mock; a test of another runner (e2e) calls it — run that test: its log counts`);
+  }
+  console.error(`spec-claims: new entry points since ${base.slice(0, 7)}: ${added.length}, not called by capability tests: ${unclaimed.length}${unclaimed.length ? ` — ${unclaimed.join(", ")}` : ""}`);
+  return unclaimed.length ? 1 : 0;
+}
+
+/** The entry point is called by a capability test: a call from a standard or a helper isn't claimed behavior. */
+const claimedIn = (calls: Map<string, Set<string>>, id: string): boolean => [...(calls.get(id) ?? [])].some((t) => t.startsWith(CAPABILITIES));
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -122,6 +207,8 @@ export async function main(argv: string[]): Promise<number> {
         standard: { type: "string" },
         section: { type: "string" },
         report: { type: "string", default: ".spec-claims.xml" },
+        since: { type: "string" },
+        ids: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -137,9 +224,9 @@ export async function main(argv: string[]): Promise<number> {
   let exceptions: Exception[] = [];
   let calls: Map<string, Set<string>>;
   try {
-    const raw = await load(path.resolve(v.entries));
-    if (!Array.isArray(raw)) throw new Error(`${v.entries}: the registry is an array of entry points`);
-    const ids = raw.map((e) => (typeof e === "string" ? e : String((e as { id?: unknown }).id)));
+    if (v.since !== undefined) return await checkNew(v.since, v.entries, v.journal, v.exceptions ? exceptionFiles(v.exceptions) : []);
+    const ids = await idsOf(v.entries);
+    if (v.ids) return console.log(JSON.stringify(ids)), 0;
     const count = new Map<string, number>();
     for (const id of ids) count.set(id, (count.get(id) ?? 0) + 1);
     entries = [...count.keys()].sort();
@@ -158,7 +245,7 @@ export async function main(argv: string[]): Promise<number> {
 
   // check test names are in the project language, like the harness's names: they go into the spec
   const N = locale.names(locale.projectLanguage());
-  const claimed = (id: string) => [...(calls.get(id) ?? [])].some((t) => t.startsWith(CAPABILITIES));
+  const claimed = (id: string) => claimedIn(calls, id);
   const excepted = new Map(exceptions.map((e) => [e.item, e]));
   const cases: Case[] = [];
   cases.push({
