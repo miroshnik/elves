@@ -42,7 +42,6 @@ import { parseArgs } from "node:util";
 
 import { GhError, inTempWorktree, packageManager, projectCommands } from "../../github/scripts/github.ts";
 import type { Io } from "../../github/scripts/github.ts";
-import { summaryOf } from "./precommit.ts";
 import { addedTests } from "./spec-diff.ts";
 import * as L from "./speclib.ts";
 import type { Existing, Test } from "./speclib.ts";
@@ -160,13 +159,18 @@ const sameTest = (a: Test, b: Test) => a.path === b.path && a.name === b.name &&
 /** An added test's outcome on the base: red, green, or not checked (with why). */
 export type Outcome = { kind: "red"; loaded: boolean } | { kind: "green" } | { kind: "unchecked"; why: string };
 
+/** bun test's record of a file's error outside its tests (Bun 1.5): a failed testcase of this name at the file's top. */
+const UNHANDLED = "(unhandled error)";
+
 /**
  * The outcome of each added test of a run: its record in the report — failed is red, passed is green, skipped is not
- * checked; no record — its file isn't in the report at all and the run failed: the file didn't load, red; otherwise
- * the test didn't run under its static name — not checked.
+ * checked; no record — its file didn't load, red: bun test writes an import that doesn't resolve or a throw at load as
+ * the file's failed record `(unhandled error)`, a file that doesn't parse — without records at all, and the run
+ * failed; otherwise the test didn't run under its static name — not checked.
  */
 export function outcomesOf(tests: Test[], reported: Test[], status: number | null, where = "base"): Outcome[] {
   const files = new Set(reported.map((t) => t.path));
+  const broken = new Set(reported.filter((r) => r.name === UNHANDLED && !r.describes.length && r.status === "failed").map((r) => r.path));
   return tests.map((t): Outcome => {
     const found = reported.filter((r) => sameTest(r, t));
     if (found.length) {
@@ -175,7 +179,7 @@ export function outcomesOf(tests: Test[], reported: Test[], status: number | nul
       if (s === "passed") return { kind: "green" };
       return { kind: "unchecked", why: `${s} on ${where}` };
     }
-    if (!files.has(t.path) && status !== 0) return { kind: "red", loaded: false };
+    if (broken.has(t.path) || (!files.has(t.path) && status !== 0)) return { kind: "red", loaded: false };
     return { kind: "unchecked", why: "not in the run under this name (computed at run time?)" };
   });
 }
@@ -232,11 +236,9 @@ function runOn(c: Checkout, base: string, tests: Test[], where: string): { resul
       const ofGroup = tests.filter((t) => group.includes(t.path));
       const report = path.join(reports, "bun.xml");
       const r = run(commandOf(group, namePattern(ofGroup), report), root);
-      let reported: Test[] = [];
-      if (existsSync(report)) reported = L.loadReport(report, root);
-      // no test ran — no file loaded: bun test writes no report then, and its summary is there, red
-      else if (r.status === 0 || summaryOf(r.out)?.passed !== 0) throw new Failure(`bun test wrote no report — the run on ${the} didn't finish (code ${r.status}):\n${tail(r.out)}`);
-      outcomesOf(ofGroup, reported, r.status, where).forEach((o, i) => results.set(ofGroup[i]!, o));
+      // bun test writes the report whatever loaded — a file that didn't load is in it: no report — the run didn't finish
+      if (!existsSync(report)) throw new Failure(`bun test wrote no report — the run on ${the} didn't finish (code ${r.status}):\n${tail(r.out)}`);
+      outcomesOf(ofGroup, L.loadReport(report, root), r.status, where).forEach((o, i) => results.set(ofGroup[i]!, o));
     } finally {
       rmSync(reports, { recursive: true, force: true });
     }

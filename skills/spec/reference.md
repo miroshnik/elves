@@ -474,8 +474,9 @@ with files in `tests/`, on every path to the merge (`skills/ci-wait/reference.md
   the base code) and a file of another runner (the project's tests are bun
   test and Playwright, epic #906) — ○ lines, not checked.
 - **The verdict** — an added test must be red: failed, or its file didn't
-  load (it imports what the PR adds; bun test writes no report when no file
-  loaded — its summary decides). Green — ❌ with its name: it doesn't check
+  load (it imports what the PR adds: bun test reports such a file with the
+  failed record `(unhandled error)`, a file that doesn't parse — without
+  records, in a failed run). Green — ❌ with its name: it doesn't check
   the PR's change. Skipped, or not in the run under its static name — ○, not
   checked.
 - **Existing behavior** — a migrated spec, a test "from code" by a
