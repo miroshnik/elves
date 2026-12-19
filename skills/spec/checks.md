@@ -594,7 +594,8 @@ envVars(it, { root: process.cwd(), declared, readers: [configGet, /\bsecret\(\s*
 environment of the app whose build it ends up in: its reads belong to every app
 that has it in `dependencies`, transitively (`devDependencies` don't get into
 the build). Packages — `workspaces` of the root `package.json` (`!` —
-exclude); `dirs` — from each package's directory,
+exclude), matched by `Bun.Glob` as in `bun install`: `{a,b}`, `[ab]`, `{1..3}`,
+`*(a)` and `!(a)` are patterns, not literal names; `dirs` — from each package's directory,
 an app has its own `dirs`. An element is `<app>/<VAR>`: tests
 «api/DATABASE_URL is declared», exception keys and `outside` are
 the same:
