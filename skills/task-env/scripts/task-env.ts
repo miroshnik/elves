@@ -132,7 +132,8 @@ export const OVERVIEW = [
 ].join("\n");
 
 /** The command the arguments start with: `proxy up`, `down`; none — undefined. */
-const commandOf = (argv: string[]) => Object.keys(HELP).find((c) => `${argv.join(" ")} `.startsWith(`${c} `));
+const commandOf = (argv: string[]) =>
+  Object.keys(HELP).find((c) => `${argv.join(" ")} `.startsWith(`${c} `));
 
 /** The help the arguments before `--` ask for (`--help`, `-h`): of their command, otherwise the overview; none — undefined. */
 function helpOf(argv: string[]): string | undefined {
@@ -143,7 +144,9 @@ function helpOf(argv: string[]): string | undefined {
 }
 
 /** The proxy's compose file: the skill directory's `proxy/compose.yaml`. */
-export const PROXY_FILE = fileURLToPath(new URL("../proxy/compose.yaml", import.meta.url));
+export const PROXY_FILE = fileURLToPath(
+  new URL("../proxy/compose.yaml", import.meta.url),
+);
 /** The proxy's Compose service — the Traefik container. */
 const SERVICE = "traefik";
 /** The entry point routers of task stacks attach to: HTTP on the proxy's port. */
@@ -153,30 +156,39 @@ export const ENTRY_POINT = "web";
 export const PROXY = "elves-proxy";
 
 /** The proxy's name — its Compose project and network; `check -g` of the installer looks for it by this function. */
-export const proxyName = (env: NodeJS.ProcessEnv = process.env) => env.ELVES_PROXY || PROXY;
+export const proxyName = (env: NodeJS.ProcessEnv = process.env) =>
+  env.ELVES_PROXY || PROXY;
 
 /** The proxy's port on 127.0.0.1. */
-export const proxyPort = (env: NodeJS.ProcessEnv = process.env) => env.ELVES_PROXY_PORT || "80";
+export const proxyPort = (env: NodeJS.ProcessEnv = process.env) =>
+  env.ELVES_PROXY_PORT || "80";
 
 /**
  * The environment of the proxy's compose file: the name and the port are passed explicitly — the file has no defaults
  * of its own (`${…:?}`), they live only here (#396, question 1).
  */
-export const composeEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({
+export const composeEnv = (
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv => ({
   ...env,
   ELVES_PROXY: proxyName(env),
   ELVES_PROXY_PORT: proxyPort(env),
 });
 
 /** A service's address through the machine's proxy: its port is in the address when it isn't 80. */
-export const addressUrl = (host: string, port = proxyPort()) => `http://${host}${port === "80" ? "" : `:${port}`}`;
+export const addressUrl = (host: string, port = proxyPort()) =>
+  `http://${host}${port === "80" ? "" : `:${port}`}`;
 
 // ----------------------------------------------------------------------------
 // Addresses
 // ----------------------------------------------------------------------------
 
 /** A DNS label and a Compose project name at once: lowercase letters, digits and `-`. */
-const dnsLabel = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const dnsLabel = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 
 /** `<project>` of stacks and addresses by the repository name (#393, question 6): `projectName` takes it from `origin`. */
 export const hostProject = (repo: string) => dnsLabel(repo) || "project";
@@ -221,36 +233,71 @@ interface Result {
 
 /** The first line of a failed docker's output, or the launch error. */
 function why(r: ReturnType<typeof spawnSync>) {
-  if (r.error) return (r.error as NodeJS.ErrnoException).code === "ENOENT" ? "docker not found — task-env needs Docker (Docker Desktop on macOS)" : r.error.message;
+  if (r.error)
+    return (r.error as NodeJS.ErrnoException).code === "ENOENT"
+      ? "docker not found — task-env needs Docker (Docker Desktop on macOS)"
+      : r.error.message;
   const text = `${r.stderr ?? ""}`.trim() || `${r.stdout ?? ""}`.trim();
-  const lines = text.split("\n").filter((l) => /error|cannot|denied|failed|not permitted/i.test(l));
-  return (lines.at(-1) ?? text.split("\n").at(-1) ?? `docker: code ${r.status}`).trim();
+  const lines = text
+    .split("\n")
+    .filter((l) => /error|cannot|denied|failed|not permitted/i.test(l));
+  return (
+    lines.at(-1) ??
+    text.split("\n").at(-1) ??
+    `docker: code ${r.status}`
+  ).trim();
 }
 
 /** A hint for a docker failure: what to do about it. */
 function hint(reason: string, env: NodeJS.ProcessEnv) {
-  if (/already allocated|address already in use|bind/i.test(reason)) return ` — port 127.0.0.1:${proxyPort(env)} is busy: free it or set ELVES_PROXY_PORT (the addresses then carry the port)`;
-  if (/cannot connect to the docker daemon|is the docker daemon running/i.test(reason)) return " — Docker isn't running: start it (Docker Desktop on macOS)";
-  if (/docker\.sock|not permitted|permission denied/i.test(reason)) return " — an agent's sandbox? Docker doesn't work in it: run this command outside the sandbox (SKILL.md, «Docker and the sandbox»)";
-  if (/address pools/i.test(reason)) return " — Docker is out of network subnets: take down stacks nobody needs or widen default-address-pools (SKILL.md, «Network subnets»)";
+  if (/already allocated|address already in use|bind/i.test(reason))
+    return ` — port 127.0.0.1:${proxyPort(env)} is busy: free it or set ELVES_PROXY_PORT (the addresses then carry the port)`;
+  if (
+    /cannot connect to the docker daemon|is the docker daemon running/i.test(
+      reason,
+    )
+  )
+    return " — Docker isn't running: start it (Docker Desktop on macOS)";
+  if (/docker\.sock|not permitted|permission denied/i.test(reason))
+    return " — an agent's sandbox? Docker doesn't work in it: run this command outside the sandbox (SKILL.md, «Docker and the sandbox»)";
+  if (/address pools/i.test(reason))
+    return " — Docker is out of network subnets: take down stacks nobody needs or widen default-address-pools (SKILL.md, «Network subnets»)";
   return "";
 }
 
 /** `docker compose` of the proxy. */
 function compose(args: string[], env: NodeJS.ProcessEnv) {
-  return spawnSync("docker", ["compose", "-f", PROXY_FILE, ...args], { encoding: "utf8", env: composeEnv(env) });
+  return spawnSync("docker", ["compose", "-f", PROXY_FILE, ...args], {
+    encoding: "utf8",
+    env: composeEnv(env),
+  });
 }
 
 /** The proxy containers of a Compose project in any state — a `format` line each; Docker unavailable — the reason. */
-function proxyContainers(project: string, format: string, env: NodeJS.ProcessEnv): string[] | string {
-  const filters = ["--filter", `label=com.docker.compose.project=${project}`, "--filter", `label=com.docker.compose.service=${SERVICE}`];
-  const r = spawnSync("docker", ["ps", "--all", ...filters, "--format", format], { encoding: "utf8", env, timeout: 10_000 });
+function proxyContainers(
+  project: string,
+  format: string,
+  env: NodeJS.ProcessEnv,
+): string[] | string {
+  const filters = [
+    "--filter",
+    `label=com.docker.compose.project=${project}`,
+    "--filter",
+    `label=com.docker.compose.service=${SERVICE}`,
+  ];
+  const r = spawnSync(
+    "docker",
+    ["ps", "--all", ...filters, "--format", format],
+    { encoding: "utf8", env, timeout: 10_000 },
+  );
   if (r.error || r.status !== 0) return why(r);
   return r.stdout.split("\n").filter(Boolean);
 }
 
 /** Whether the proxy container runs: true / false; Docker unavailable — the reason. */
-export function proxyRunning(env: NodeJS.ProcessEnv = process.env): boolean | string {
+export function proxyRunning(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean | string {
   const states = proxyContainers(proxyName(env), "{{.State}}", env);
   return typeof states === "string" ? states : states.includes("running");
 }
@@ -264,17 +311,28 @@ function up(env: NodeJS.ProcessEnv): Result {
   const r = compose(["up", "--detach", "--wait", "--quiet-pull"], env);
   if (r.error || r.status !== 0) {
     const reason = why(r);
-    return { code: 2, out: `proxy ${name}: not started — ${reason}${hint(reason, env)}` };
+    return {
+      code: 2,
+      out: `proxy ${name}: not started — ${reason}${hint(reason, env)}`,
+    };
   }
-  return { code: 0, out: `proxy ${name}: running — ${addressUrl("<service>.<N>.<project>.localhost", proxyPort(env))} on 127.0.0.1, routes by container labels (network ${name})` };
+  return {
+    code: 0,
+    out: `proxy ${name}: running — ${addressUrl("<service>.<N>.<project>.localhost", proxyPort(env))} on 127.0.0.1, routes by container labels (network ${name})`,
+  };
 }
 
 function down(env: NodeJS.ProcessEnv): Result {
   const r = compose(["down"], env);
   if (r.error || r.status !== 0) {
     const reason = why(r);
-    const attached = /active endpoints/i.test(reason) ? " — task stacks are still in its network: take them down first" : hint(reason, env);
-    return { code: 2, out: `proxy ${proxyName(env)}: not removed — ${reason}${attached}` };
+    const attached = /active endpoints/i.test(reason)
+      ? " — task stacks are still in its network: take them down first"
+      : hint(reason, env);
+    return {
+      code: 2,
+      out: `proxy ${proxyName(env)}: not removed — ${reason}${attached}`,
+    };
   }
   return { code: 0, out: `proxy ${proxyName(env)}: removed` };
 }
@@ -287,7 +345,12 @@ function down(env: NodeJS.ProcessEnv): Result {
  * Compose files Docker Compose looks for, in its order. The installer imports the list — its `check` doesn't start this
  * script in a project without a compose file.
  */
-export const COMPOSE_FILES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
+export const COMPOSE_FILES = [
+  "compose.yaml",
+  "compose.yml",
+  "docker-compose.yaml",
+  "docker-compose.yml",
+];
 
 /**
  * Sources of a bind mount that are the machine's resources, not code — the Docker socket, `/etc/localtime`, devices:
@@ -333,45 +396,98 @@ interface Config {
   configs?: Record<string, { file?: string; content?: string }>;
 }
 
-const absolute = (p: string) => p.startsWith("/") || p === "~" || p.startsWith("~/");
-const list = (names: string[]) => `${names.length === 1 ? "service" : "services"} ${names.join(", ")}`;
+const absolute = (p: string) =>
+  p.startsWith("/") || p === "~" || p.startsWith("~/");
+const list = (names: string[]) =>
+  `${names.length === 1 ? "service" : "services"} ${names.join(", ")}`;
 
 /** Violations of the isolation rules, one line each: services, then volumes, then networks; Compose sorts the keys. */
 function violations(config: Config, file: string): string[] {
   const out: string[] = [];
-  const line = (subject: string, what: string) => out.push(`❌ ${file}: ${subject} — ${what}`);
+  const line = (subject: string, what: string) =>
+    out.push(`❌ ${file}: ${subject} — ${what}`);
   const services = Object.entries(config.services ?? {});
   for (const [name, s] of services) {
     const subject = `service ${name}`;
-    if (s.container_name) line(subject, `container_name ${s.container_name}: a second task stack can't start; remove it, Compose names containers by the project`);
+    if (s.container_name)
+      line(
+        subject,
+        `container_name ${s.container_name}: a second task stack can't start; remove it, Compose names containers by the project`,
+      );
     for (const p of s.ports ?? []) {
       if (!p.published) continue;
       const proto = p.protocol && p.protocol !== "tcp" ? `/${p.protocol}` : "";
       const host = p.host_ip ? `${p.host_ip}:` : "";
-      line(subject, `fixed host port ${host}${p.published}:${p.target}${proto}: two task stacks contend for it; publish 127.0.0.1::${p.target}${proto} or drop ports`);
+      line(
+        subject,
+        `fixed host port ${host}${p.published}:${p.target}${proto}: two task stacks contend for it; publish 127.0.0.1::${p.target}${proto} or drop ports`,
+      );
     }
     // a URL context (a git repository) isn't absolute either: it starts neither with / nor with ~
-    for (const [field, p] of [["context", s.build?.context], ["dockerfile", s.build?.dockerfile]] as const) {
-      if (p && absolute(p)) line(subject, `build ${field}: absolute path ${p}: builds code outside the task's worktree; use a path relative to the compose file`);
+    for (const [field, p] of [
+      ["context", s.build?.context],
+      ["dockerfile", s.build?.dockerfile],
+    ] as const) {
+      if (p && absolute(p))
+        line(
+          subject,
+          `build ${field}: absolute path ${p}: builds code outside the task's worktree; use a path relative to the compose file`,
+        );
     }
     for (const v of s.volumes ?? []) {
-      if (v.type === "bind" && v.source && absolute(v.source) && !MACHINE.test(v.source)) {
-        line(subject, `volumes: absolute path ${v.source}: mounts code outside the task's worktree; use a path relative to the compose file`);
+      if (
+        v.type === "bind" &&
+        v.source &&
+        absolute(v.source) &&
+        !MACHINE.test(v.source)
+      ) {
+        line(
+          subject,
+          `volumes: absolute path ${v.source}: mounts code outside the task's worktree; use a path relative to the compose file`,
+        );
       }
     }
   }
-  const shared = (kind: "volume" | "network", key: string, r: Resource, users: string[], why: string) => {
+  const shared = (
+    kind: "volume" | "network",
+    key: string,
+    r: Resource,
+    users: string[],
+    why: string,
+  ) => {
     const subject = `${kind} ${key} (${list(users)})`;
     if (r.external) line(subject, `external: ${why}; drop external`);
-    else if (r.name && r.name !== `${config.name}_${key}`) line(subject, `name ${r.name}: ${why}; remove name, Compose prefixes it by the project`);
+    else if (r.name && r.name !== `${config.name}_${key}`)
+      line(
+        subject,
+        `name ${r.name}: ${why}; remove name, Compose prefixes it by the project`,
+      );
   };
   for (const [key, r] of Object.entries(config.volumes ?? {})) {
-    const users = services.filter(([, s]) => (s.volumes ?? []).some((v) => v.type === "volume" && v.source === key)).map(([n]) => n);
-    shared("volume", key, r, users, "task stacks share it, down -v of one wipes another's data");
+    const users = services
+      .filter(([, s]) =>
+        (s.volumes ?? []).some((v) => v.type === "volume" && v.source === key),
+      )
+      .map(([n]) => n);
+    shared(
+      "volume",
+      key,
+      r,
+      users,
+      "task stacks share it, down -v of one wipes another's data",
+    );
   }
   for (const [key, r] of Object.entries(config.networks ?? {})) {
-    const users = services.filter(([, s]) => Object.hasOwn(s.networks ?? {}, key)).map(([n]) => n);
-    shared("network", key, r, users, "task stacks share it and reach each other's services");
+    const users = services
+      .filter(([, s]) => Object.hasOwn(s.networks ?? {}, key))
+      .map(([n]) => n);
+    shared(
+      "network",
+      key,
+      r,
+      users,
+      "task stacks share it and reach each other's services",
+    );
   }
   return out;
 }
@@ -384,7 +500,10 @@ function violations(config: Config, file: string): string[] {
  */
 function shortAddress(service: string): RegExp {
   const name = service.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`[a-z][a-z0-9+.-]*://(?:[^/\\s@]*@)?${name}(?![\\w.-]|(?::[^/\\s@]*)?@)|(?<![\\w./-])${name}:\\d{1,5}(?!\\d)`, "i");
+  return new RegExp(
+    `[a-z][a-z0-9+.-]*://(?:[^/\\s@]*@)?${name}(?![\\w.-]|(?::[^/\\s@]*)?@)|(?<![\\w./-])${name}:\\d{1,5}(?!\\d)`,
+    "i",
+  );
 }
 
 /** The text of a mounted file relative to the compose file; a directory (code), a missing or an oversized file — nothing. */
@@ -392,7 +511,9 @@ function mountedText(dir: string, source: string): string {
   try {
     const file = path.resolve(dir, source);
     const stat = statSync(file);
-    return stat.isFile() && stat.size <= MOUNTED_LIMIT ? readFileSync(file, "utf8") : "";
+    return stat.isFile() && stat.size <= MOUNTED_LIMIT
+      ? readFileSync(file, "utf8")
+      : "";
   } catch {
     return "";
   }
@@ -406,27 +527,39 @@ function mountedText(dir: string, source: string): string {
  * normally the name stays the stack's. Environment (with `env_file`, Compose merged it), `command`, `entrypoint`, bind
  * mounted files and `configs`.
  */
-function shortNames(config: Config, http: Record<string, number>, dir: string, file: string): string[] {
+function shortNames(
+  config: Config,
+  http: Record<string, number>,
+  dir: string,
+  file: string,
+): string[] {
   const targets = Object.keys(http).filter((s) => config.services?.[s]);
   const out: string[] = [];
   for (const [name, s] of Object.entries(config.services ?? {})) {
     const places: [string, string][] = [
-      ...Object.entries(s.environment ?? {}).map(([k, v]): [string, string] => [`environment ${k}`, v ?? ""]),
+      ...Object.entries(s.environment ?? {}).map(([k, v]): [string, string] => [
+        `environment ${k}`,
+        v ?? "",
+      ]),
       ["command", (s.command ?? []).join(" ")],
       ["entrypoint", (s.entrypoint ?? []).join(" ")],
     ];
     for (const v of s.volumes ?? []) {
-      if (v.type === "bind" && v.source && !absolute(v.source)) places.push([`mounted file ${v.source}`, mountedText(dir, v.source)]);
+      if (v.type === "bind" && v.source && !absolute(v.source))
+        places.push([`mounted file ${v.source}`, mountedText(dir, v.source)]);
     }
     for (const c of s.configs ?? []) {
       const { file: source, content } = config.configs?.[c.source] ?? {};
-      if (source) places.push([`mounted file ${source}`, mountedText(dir, source)]);
+      if (source)
+        places.push([`mounted file ${source}`, mountedText(dir, source)]);
       if (content) places.push([`config ${c.source}`, content]);
     }
     for (const [where, text] of places) {
       for (const target of targets) {
         if (shortAddress(target).test(text)) {
-          out.push(`! ${file}: service ${name} — ${where}: the short name ${target} of an env.http service may reach another task's stack; use the container name \${COMPOSE_PROJECT_NAME}-${target}-1`);
+          out.push(
+            `! ${file}: service ${name} — ${where}: the short name ${target} of an env.http service may reach another task's stack; use the container name \${COMPOSE_PROJECT_NAME}-${target}-1`,
+          );
         }
       }
     }
@@ -437,13 +570,32 @@ function shortNames(config: Config, http: Record<string, number>, dir: string, f
 /** `check`: the exit code; all lines go to stdout — `check` of the installer reads them from there. */
 function check(dir: string): number {
   const file = COMPOSE_FILES.find((f) => existsSync(path.join(dir, f)));
-  if (!file) return console.log(`no compose file in ${dir} — nothing to check`), 0;
-  const notChecked = (why: string) => (console.log(`○ ${file}: not checked — ${why}`), 2);
-  const r = spawnSync("docker", ["compose", "--profile", "*", "config", "--no-path-resolution", "--format", "json"], { cwd: dir, encoding: "utf8", timeout: CONFIG_TIMEOUT });
+  if (!file)
+    return (console.log(`no compose file in ${dir} — nothing to check`), 0);
+  const notChecked = (why: string) => (
+    console.log(`○ ${file}: not checked — ${why}`),
+    2
+  );
+  const r = spawnSync(
+    "docker",
+    [
+      "compose",
+      "--profile",
+      "*",
+      "config",
+      "--no-path-resolution",
+      "--format",
+      "json",
+    ],
+    { cwd: dir, encoding: "utf8", timeout: CONFIG_TIMEOUT },
+  );
   const error = r.error as NodeJS.ErrnoException | undefined;
   if (error?.code === "ENOENT") return notChecked("docker not found");
   if (error) return notChecked(`docker compose config: ${error.message}`);
-  if (r.status !== 0) return notChecked(`docker compose config: ${r.stderr.trim().split("\n")[0] || `exit code ${r.status}`}`);
+  if (r.status !== 0)
+    return notChecked(
+      `docker compose config: ${r.stderr.trim().split("\n")[0] || `exit code ${r.status}`}`,
+    );
   let config: Config;
   try {
     config = JSON.parse(r.stdout) as Config;
@@ -453,8 +605,17 @@ function check(dir: string): number {
   const lines = violations(config, file);
   // the settings are the repository's, the compose file may be in a subdirectory of it
   const http = httpServices(git(dir, "rev-parse", "--show-toplevel") || dir);
-  const notes = typeof http === "string" ? [`○ ${http} — short names of env.http services not checked`] : shortNames(config, http, dir, file);
-  console.log([...lines, ...notes, ...(lines.length ? [] : [`${file}: the task isolation rules hold`])].join("\n"));
+  const notes =
+    typeof http === "string"
+      ? [`○ ${http} — short names of env.http services not checked`]
+      : shortNames(config, http, dir, file);
+  console.log(
+    [
+      ...lines,
+      ...notes,
+      ...(lines.length ? [] : [`${file}: the task isolation rules hold`]),
+    ].join("\n"),
+  );
   return lines.length ? 1 : 0;
 }
 
@@ -465,11 +626,27 @@ function check(dir: string): number {
 // canon task types — a copy of EST_TYPES and BRANCH_CONV_RE from skills/est/scripts/est.ts (and in skills/github/scripts/github.ts):
 // no shared module: task-env imports no other skill (tests/standards/scripts/skill-imports); the tests/standards/scripts/task-branch
 // standard keeps the parsing identical
-const TASK_TYPES = ["feat", "fix", "docs", "refactor", "perf", "test", "chore", "ci", "build", "research"];
-const TASK_BRANCH_RE = new RegExp("^(?:[\\p{L}\\p{N}_.-]+/)?(" + TASK_TYPES.join("|") + ")/(\\d{1,6})-", "iu");
+const TASK_TYPES = [
+  "feat",
+  "fix",
+  "docs",
+  "refactor",
+  "perf",
+  "test",
+  "chore",
+  "ci",
+  "build",
+  "research",
+];
+const TASK_BRANCH_RE = new RegExp(
+  "^(?:[\\p{L}\\p{N}_.-]+/)?(" + TASK_TYPES.join("|") + ")/(\\d{1,6})-",
+  "iu",
+);
 
 /** A task branch by the canon — `[<area>/]<type>/<N>-<slug>`: the type (lowercased) and the number, otherwise null. */
-export function taskBranch(branch: string): { type: string; issue: number } | null {
+export function taskBranch(
+  branch: string,
+): { type: string; issue: number } | null {
   const m = TASK_BRANCH_RE.exec(branch);
   return m ? { type: m[1]!.toLowerCase(), issue: parseInt(m[2]!, 10) } : null;
 }
@@ -478,7 +655,12 @@ export function taskBranch(branch: string): { type: string; issue: number } | nu
  * Override files Compose takes next to the compose file by itself, in its order (checked on Compose 5.6). With
  * explicit `-f` it takes none — the script passes the project's one along with the task's override.
  */
-const OVERRIDE_FILES = ["compose.override.yml", "compose.override.yaml", "docker-compose.override.yml", "docker-compose.override.yaml"];
+const OVERRIDE_FILES = [
+  "compose.override.yml",
+  "compose.override.yaml",
+  "docker-compose.override.yml",
+  "docker-compose.override.yaml",
+];
 /** `docker compose up` output with an image build can be long; the default buffer would cut the run. */
 const MAX_BUFFER = 64 * 1024 * 1024;
 /** How long `up --wait` waits for healthchecks: a service that isn't healthy by then failed. */
@@ -489,7 +671,9 @@ const LOG_TAIL = "20";
  * The slot skill's script: installed skills sit side by side — on the machine and in the package. A neighbor's script
  * run as a process, not imported (tests/standards/scripts/skill-imports): without it the stack comes up outside the queue.
  */
-const SLOT_SCRIPT = fileURLToPath(new URL("../../slot/scripts/slot.ts", import.meta.url));
+const SLOT_SCRIPT = fileURLToPath(
+  new URL("../../slot/scripts/slot.ts", import.meta.url),
+);
 
 /**
  * Bringing a stack up is heavy work of the machine — containers with databases and a broker start at once, on macOS in
@@ -503,18 +687,39 @@ const SLOT_SCRIPT = fileURLToPath(new URL("../../slot/scripts/slot.ts", import.m
  * counts as alive for the queue. No queue in CI and inside a slot — slot decides that itself.
  */
 function inSlot<T>(what: string, fn: () => T): T {
-  const outside = (why: string) => (console.log(`○ slot: ${why} — ${what} comes up outside the machine queue`), fn());
-  if (!existsSync(SLOT_SCRIPT)) return outside("the slot skill isn't next to task-env");
-  const holder = spawnSync("sh", ["-c", `(while kill -0 ${process.pid} 2>/dev/null; do sleep 1; done) </dev/null >/dev/null 2>&1 & echo $!`], { encoding: "utf8" });
+  const outside = (why: string) => (
+    console.log(`○ slot: ${why} — ${what} comes up outside the machine queue`),
+    fn()
+  );
+  if (!existsSync(SLOT_SCRIPT))
+    return outside("the slot skill isn't next to task-env");
+  const holder = spawnSync(
+    "sh",
+    [
+      "-c",
+      `(while kill -0 ${process.pid} 2>/dev/null; do sleep 1; done) </dev/null >/dev/null 2>&1 & echo $!`,
+    ],
+    { encoding: "utf8" },
+  );
   const pid = Number(holder.stdout?.trim());
-  if (!pid) return outside(`no holder process — ${holder.error?.message ?? `sh: code ${holder.status}`}`);
+  if (!pid)
+    return outside(
+      `no holder process — ${holder.error?.message ?? `sh: code ${holder.status}`}`,
+    );
   try {
     // the ticket names the work by the script's text — slot's scriptCommand; the queue lines go to our stderr
-    const r = spawnSync(process.execPath, ["--no-env-file", SLOT_SCRIPT, "--for", String(pid)], {
-      stdio: ["ignore", "ignore", "inherit"],
-      env: { ...process.env, npm_lifecycle_script: `task-env ${what}` },
-    });
-    if (r.error || r.status !== 0) return outside(`no place in the queue — ${r.error?.message ?? `slot: code ${r.status}`}`);
+    const r = spawnSync(
+      process.execPath,
+      ["--no-env-file", SLOT_SCRIPT, "--for", String(pid)],
+      {
+        stdio: ["ignore", "ignore", "inherit"],
+        env: { ...process.env, npm_lifecycle_script: `task-env ${what}` },
+      },
+    );
+    if (r.error || r.status !== 0)
+      return outside(
+        `no place in the queue — ${r.error?.message ?? `slot: code ${r.status}`}`,
+      );
     return fn();
   } finally {
     try {
@@ -538,7 +743,13 @@ export function currentBranch(root: string): string {
   const now = git(root, "branch", "--show-current");
   if (now) return now;
   for (const dir of ["rebase-merge", "rebase-apply"]) {
-    const file = git(root, "rev-parse", "--path-format=absolute", "--git-path", `${dir}/head-name`);
+    const file = git(
+      root,
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-path",
+      `${dir}/head-name`,
+    );
     if (!file || !existsSync(file)) continue;
     const ref = readFileSync(file, "utf8").trim();
     if (ref.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
@@ -549,7 +760,12 @@ export function currentBranch(root: string): string {
 /** A linked worktree, not the main checkout: its git directory differs from the repository's common one. */
 export function isLinkedWorktree(root: string): boolean {
   const dir = git(root, "rev-parse", "--path-format=absolute", "--git-dir");
-  const common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  const common = git(
+    root,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  );
   return !!dir && !!common && dir !== common;
 }
 
@@ -566,8 +782,20 @@ function noTaskRefusal(root: string, command: string): string | null {
  */
 export function projectName(root: string): string {
   const url = git(root, "remote", "get-url", "origin").replace(/\/+$/, "");
-  const common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir");
-  const name = url ? url.split(/[/:]/).at(-1)!.replace(/\.git$/, "") : common ? path.basename(path.dirname(common)) : path.basename(root);
+  const common = git(
+    root,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  );
+  const name = url
+    ? url
+        .split(/[/:]/)
+        .at(-1)!
+        .replace(/\.git$/, "")
+    : common
+      ? path.basename(path.dirname(common))
+      : path.basename(root);
   return hostProject(name);
 }
 
@@ -579,26 +807,42 @@ export interface Stack {
 }
 
 /** The stack of task `task` of `project`; without a task — the main checkout's. */
-export function stackOf(project: string, task: number | undefined, e2e = false): Stack {
+export function stackOf(
+  project: string,
+  task: number | undefined,
+  e2e = false,
+): Stack {
   const n = task === undefined ? [] : [String(task)];
   const kind = e2e ? ["e2e"] : [];
-  return { name: [project, ...n, ...kind].join("-"), host: (service) => [dnsLabel(service), ...kind, ...n, project, "localhost"].join(".") };
+  return {
+    name: [project, ...n, ...kind].join("-"),
+    host: (service) =>
+      [dnsLabel(service), ...kind, ...n, project, "localhost"].join("."),
+  };
 }
 
-
 /** The variable of a service for the e2e command: `TASK_ENV_<SERVICE>_<suffix>` (#393, question 7). */
-const varOf = (service: string, suffix: string | number) => `TASK_ENV_${service.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_${suffix}`;
+const varOf = (service: string, suffix: string | number) =>
+  `TASK_ENV_${service.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_${suffix}`;
 
 /**
  * The project's settings file at `root`: `.agents/elves.json`. Not JSON or not an object — no fields, `error` says why. A copy of `manifestOf` of the github skill: task-env imports no other skill (tests/standards/scripts/skill-imports), the
  * copy answers by the same table (tests/standards/scripts/project-manifest).
  */
-export function manifestOf(root: string): { file: string | null; fields: Record<string, unknown>; error?: string } {
+export function manifestOf(root: string): {
+  file: string | null;
+  fields: Record<string, unknown>;
+  error?: string;
+} {
   const file = ".agents/elves.json";
   if (!existsSync(path.join(root, file))) return { file: null, fields: {} };
   try {
-    const value: unknown = JSON.parse(readFileSync(path.join(root, file), "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value) ? { file, fields: value as Record<string, unknown> } : { file, fields: {}, error: "not a JSON object" };
+    const value: unknown = JSON.parse(
+      readFileSync(path.join(root, file), "utf8"),
+    );
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? { file, fields: value as Record<string, unknown> }
+      : { file, fields: {}, error: "not a JSON object" };
   } catch (e) {
     return { file, fields: {}, error: (e as Error).message };
   }
@@ -613,11 +857,16 @@ export function httpServices(root: string): Record<string, number> | string {
   const { file, fields, error } = manifestOf(root);
   if (!file) return {};
   if (error) return `${file}: ${error}`;
-  const http = (fields.env as { http?: unknown } | null | undefined)?.http ?? {};
+  const http =
+    (fields.env as { http?: unknown } | null | undefined)?.http ?? {};
   const bad = `env.http of ${file}: a service → its HTTP port in the container expected, like {"web": 3000}`;
   if (typeof http !== "object" || !http || Array.isArray(http)) return bad;
   const ports = http as Record<string, unknown>;
-  return Object.values(ports).every((p) => Number.isInteger(p) && (p as number) > 0 && (p as number) < 65536) ? (ports as Record<string, number>) : bad;
+  return Object.values(ports).every(
+    (p) => Number.isInteger(p) && (p as number) > 0 && (p as number) < 65536,
+  )
+    ? (ports as Record<string, number>)
+    : bad;
 }
 
 /**
@@ -626,9 +875,12 @@ export function httpServices(root: string): Record<string, number> | string {
  */
 export function stackMemory(root: string): number | undefined | string {
   const { file, fields } = manifestOf(root);
-  const memory = (fields.env as { memoryMb?: unknown } | null | undefined)?.memoryMb;
+  const memory = (fields.env as { memoryMb?: unknown } | null | undefined)
+    ?.memoryMb;
   if (memory === undefined) return undefined;
-  return Number.isInteger(memory) && (memory as number) > 0 ? (memory as number) : `env.memoryMb of ${file}: what the stack needs of the Docker VM in MiB expected, a positive integer like 6144`;
+  return Number.isInteger(memory) && (memory as number) > 0
+    ? (memory as number)
+    : `env.memoryMb of ${file}: what the stack needs of the Docker VM in MiB expected, a positive integer like 6144`;
 }
 
 /** Where the task's stack lives: the worktree's root, its compose files, the project's name, the task and HTTP services. */
@@ -646,19 +898,38 @@ interface Project {
 function projectOf(cwd: string, task?: number): Project | string {
   const root = git(cwd, "rev-parse", "--show-toplevel") || cwd;
   const file = COMPOSE_FILES.find((f) => existsSync(path.join(root, f)));
-  if (!file) return `no compose file in ${root} (${COMPOSE_FILES.join(", ")}) — the task's stack is the project's Compose`;
+  if (!file)
+    return `no compose file in ${root} (${COMPOSE_FILES.join(", ")}) — the task's stack is the project's Compose`;
   const extra = OVERRIDE_FILES.find((f) => existsSync(path.join(root, f)));
   const http = httpServices(root);
   if (typeof http === "string") return http;
   const memoryMb = stackMemory(root);
   if (typeof memoryMb === "string") return memoryMb;
   const files = [file, ...(extra ? [extra] : [])].flatMap((f) => ["-f", f]);
-  return { root, files, name: projectName(root), task: task ?? taskBranch(currentBranch(root))?.issue, http, memoryMb };
+  return {
+    root,
+    files,
+    name: projectName(root),
+    task: task ?? taskBranch(currentBranch(root))?.issue,
+    http,
+    memoryMb,
+  };
 }
 
 /** `docker compose` in cwd; vars — over the script's environment: Compose takes them into interpolation. */
-const dc = (args: string[], cwd: string, input?: string, vars: Record<string, string> = {}) =>
-  spawnSync("docker", ["compose", ...args], { cwd, input, encoding: "utf8", maxBuffer: MAX_BUFFER, env: { ...process.env, ...vars } });
+const dc = (
+  args: string[],
+  cwd: string,
+  input?: string,
+  vars: Record<string, string> = {},
+) =>
+  spawnSync("docker", ["compose", ...args], {
+    cwd,
+    input,
+    encoding: "utf8",
+    maxBuffer: MAX_BUFFER,
+    env: { ...process.env, ...vars },
+  });
 
 /**
  * The stack's addresses for Compose's interpolation (#413): `TASK_ENV_<SERVICE>_URL` of each `env.http` service — the
@@ -668,7 +939,12 @@ const dc = (args: string[], cwd: string, input?: string, vars: Record<string, st
  * default.
  */
 const urlVars = (project: Project, stack: Stack, env: NodeJS.ProcessEnv) =>
-  Object.fromEntries(Object.keys(project.http).map((service) => [varOf(service, "URL"), addressUrl(stack.host(service), proxyPort(env))]));
+  Object.fromEntries(
+    Object.keys(project.http).map((service) => [
+      varOf(service, "URL"),
+      addressUrl(stack.host(service), proxyPort(env)),
+    ]),
+  );
 
 /**
  * The task stack's override — the only thing the script adds to the project's Compose: the proxy's labels for HTTP
@@ -680,11 +956,24 @@ const urlVars = (project: Project, stack: Stack, env: NodeJS.ProcessEnv) =>
  * stdin (`-f -`), not into a file: a `compose.override.yaml` would be the project's. No HTTP service in the compose
  * file — no override.
  */
-function overrideOf(config: Config, http: Record<string, number>, stack: Stack, proxy: string): object | undefined {
+function overrideOf(
+  config: Config,
+  http: Record<string, number>,
+  stack: Stack,
+  proxy: string,
+): object | undefined {
   const services: Record<string, object> = {};
   for (const [service, port] of Object.entries(http)) {
     if (!config.services?.[service]) continue;
-    services[service] = { labels: proxyLabels({ stack: stack.name, service: dnsLabel(service), host: stack.host(service), port, network: proxy }) };
+    services[service] = {
+      labels: proxyLabels({
+        stack: stack.name,
+        service: dnsLabel(service),
+        host: stack.host(service),
+        port,
+        network: proxy,
+      }),
+    };
   }
   return Object.keys(services).length ? { services } : undefined;
 }
@@ -696,13 +985,27 @@ function overrideOf(config: Config, http: Record<string, number>, stack: Stack, 
  * network on the container's start event, and the next `up` doesn't recreate a container for a network beyond its
  * config. A container already in the network is skipped. Returns the reason of the first failure.
  */
-function joinProxy(stack: string, http: Record<string, number>, proxy: string): string | undefined {
-  for (const c of containers(stack, true).filter((c) => Object.hasOwn(http, c.Service))) {
-    const nets = spawnSync("docker", ["inspect", "--format", "{{json .NetworkSettings.Networks}}", c.Name], { encoding: "utf8" });
-    if (nets.error || nets.status !== 0) return `docker inspect ${c.Name}: ${why(nets)}`;
+function joinProxy(
+  stack: string,
+  http: Record<string, number>,
+  proxy: string,
+): string | undefined {
+  for (const c of containers(stack, true).filter((c) =>
+    Object.hasOwn(http, c.Service),
+  )) {
+    const nets = spawnSync(
+      "docker",
+      ["inspect", "--format", "{{json .NetworkSettings.Networks}}", c.Name],
+      { encoding: "utf8" },
+    );
+    if (nets.error || nets.status !== 0)
+      return `docker inspect ${c.Name}: ${why(nets)}`;
     if (Object.hasOwn(JSON.parse(nets.stdout) as object, proxy)) continue;
-    const r = spawnSync("docker", ["network", "connect", proxy, c.Name], { encoding: "utf8" });
-    if (r.error || r.status !== 0) return `docker network connect ${proxy} ${c.Name}: ${why(r)}`;
+    const r = spawnSync("docker", ["network", "connect", proxy, c.Name], {
+      encoding: "utf8",
+    });
+    if (r.error || r.status !== 0)
+      return `docker network connect ${proxy} ${c.Name}: ${why(r)}`;
   }
   return undefined;
 }
@@ -714,27 +1017,50 @@ interface Container {
   State: string;
   Health?: string;
   ExitCode?: number;
-  Publishers?: { URL?: string; TargetPort: number; PublishedPort: number; Protocol?: string }[] | null;
+  Publishers?:
+    | {
+        URL?: string;
+        TargetPort: number;
+        PublishedPort: number;
+        Protocol?: string;
+      }[]
+    | null;
 }
 
 /** Containers of a stack by its Compose project, from any directory — Compose finds them by labels; all — stopped too. */
 function containers(stack: string, all = false): Container[] {
-  const r = dc(["-p", stack, "ps", ...(all ? ["--all"] : []), "--format", "json"], "/");
+  const r = dc(
+    ["-p", stack, "ps", ...(all ? ["--all"] : []), "--format", "json"],
+    "/",
+  );
   const out = r.status === 0 ? r.stdout.trim() : "";
   if (!out) return [];
   // Compose prints a container per line; before 2.21 — one JSON array
-  return out.startsWith("[") ? (JSON.parse(out) as Container[]) : out.split("\n").map((l) => JSON.parse(l) as Container);
+  return out.startsWith("[")
+    ? (JSON.parse(out) as Container[])
+    : out.split("\n").map((l) => JSON.parse(l) as Container);
 }
 
 /** Did a container fail: not running, not healthy; a one-shot that exited with 0 did its job. */
-const failed = (c: Container) => (c.State !== "running" && !(c.State === "exited" && c.ExitCode === 0)) || c.Health === "unhealthy" || c.Health === "starting";
+const failed = (c: Container) =>
+  (c.State !== "running" && !(c.State === "exited" && c.ExitCode === 0)) ||
+  c.Health === "unhealthy" ||
+  c.Health === "starting";
 
 /** The last healthcheck's output of a container: why it isn't healthy. */
 function healthOf(container: string): string {
-  const r = spawnSync("docker", ["inspect", "--format", "{{json .State.Health}}", container], { encoding: "utf8" });
+  const r = spawnSync(
+    "docker",
+    ["inspect", "--format", "{{json .State.Health}}", container],
+    { encoding: "utf8" },
+  );
   try {
-    const last = (JSON.parse(r.stdout) as { Log?: { ExitCode: number; Output: string }[] }).Log?.at(-1);
-    return last ? `exit ${last.ExitCode}${last.Output.trim() ? ` — ${last.Output.trim().split("\n").slice(-3).join(" ")}` : ""}` : "no result yet";
+    const last = (
+      JSON.parse(r.stdout) as { Log?: { ExitCode: number; Output: string }[] }
+    ).Log?.at(-1);
+    return last
+      ? `exit ${last.ExitCode}${last.Output.trim() ? ` — ${last.Output.trim().split("\n").slice(-3).join(" ")}` : ""}`
+      : "no result yet";
   } catch {
     return why(r);
   }
@@ -744,18 +1070,51 @@ function healthOf(container: string): string {
  * A stack that didn't come up: each failed service — its state and the last lines of its log (#393, question 5); no
  * container failed (an image isn't pulled, a build broke) — Compose's own answer.
  */
-function report(stack: string, r: ReturnType<typeof spawnSync>, env: NodeJS.ProcessEnv): string[] {
+function report(
+  stack: string,
+  r: ReturnType<typeof spawnSync>,
+  env: NodeJS.ProcessEnv,
+): string[] {
   const out = [`stack ${stack}: not up — ${why(r)}${hint(why(r), env)}`];
   for (const c of containers(stack, true).filter(failed)) {
-    const state = [c.State === "exited" ? `exited (exit ${c.ExitCode})` : c.State, c.Health].filter(Boolean).join(", ");
+    const state = [
+      c.State === "exited" ? `exited (exit ${c.ExitCode})` : c.State,
+      c.Health,
+    ]
+      .filter(Boolean)
+      .join(", ");
     out.push(`✗ ${c.Service}: ${state}`);
-    if (c.Health === "unhealthy") out.push(`    healthcheck: ${healthOf(c.Name)}`);
-    const logs = dc(["-p", stack, "logs", "--no-color", "--no-log-prefix", "--tail", LOG_TAIL, c.Service], "/");
-    for (const l of `${logs.stdout}${logs.stderr}`.trimEnd().split("\n").filter(Boolean)) out.push(`    | ${l}`);
+    if (c.Health === "unhealthy")
+      out.push(`    healthcheck: ${healthOf(c.Name)}`);
+    const logs = dc(
+      [
+        "-p",
+        stack,
+        "logs",
+        "--no-color",
+        "--no-log-prefix",
+        "--tail",
+        LOG_TAIL,
+        c.Service,
+      ],
+      "/",
+    );
+    for (const l of `${logs.stdout}${logs.stderr}`
+      .trimEnd()
+      .split("\n")
+      .filter(Boolean))
+      out.push(`    | ${l}`);
   }
   // Compose's progress lines (a resource and its step) say nothing about the failure
-  const progress = /^\s*(?:Network|Volume|Container|Image)\s+\S+\s+(?:Creat|Start|Wait|Pull|Build|Healthy|Running|Recreat)\w*\s*$/;
-  if (out.length === 1) for (const l of `${r.stderr ?? ""}`.trimEnd().split("\n").filter((l) => l.trim() && !progress.test(l)).slice(-15)) out.push(`    | ${l}`);
+  const progress =
+    /^\s*(?:Network|Volume|Container|Image)\s+\S+\s+(?:Creat|Start|Wait|Pull|Build|Healthy|Running|Recreat)\w*\s*$/;
+  if (out.length === 1)
+    for (const l of `${r.stderr ?? ""}`
+      .trimEnd()
+      .split("\n")
+      .filter((l) => l.trim() && !progress.test(l))
+      .slice(-15))
+      out.push(`    | ${l}`);
   return out;
 }
 
@@ -768,18 +1127,37 @@ interface Address {
 }
 
 /** Addresses of the running services: HTTP ones of the settings through the proxy, every published port on 127.0.0.1. */
-function addressesOf(project: Project, stack: Stack, env: NodeJS.ProcessEnv): Address[] {
+function addressesOf(
+  project: Project,
+  stack: Stack,
+  env: NodeJS.ProcessEnv,
+): Address[] {
   const out: Address[] = [];
   const running = containers(stack.name).filter((c) => c.State === "running");
   for (const service of [...new Set(running.map((c) => c.Service))].sort()) {
-    if (project.http[service]) out.push({ service, value: addressUrl(stack.host(service), proxyPort(env)), name: varOf(service, "URL") });
+    if (project.http[service])
+      out.push({
+        service,
+        value: addressUrl(stack.host(service), proxyPort(env)),
+        name: varOf(service, "URL"),
+      });
     const seen = new Set<string>();
-    for (const p of running.find((c) => c.Service === service)!.Publishers ?? []) {
+    for (const p of running.find((c) => c.Service === service)!.Publishers ??
+      []) {
       const proto = p.Protocol && p.Protocol !== "tcp" ? `/${p.Protocol}` : "";
       if (!p.PublishedPort || seen.has(`${p.TargetPort}${proto}`)) continue;
       seen.add(`${p.TargetPort}${proto}`);
-      const ip = !p.URL || p.URL === "0.0.0.0" || p.URL === "::" ? "127.0.0.1" : p.URL;
-      out.push({ service, value: `${ip}:${p.PublishedPort}`, name: varOf(service, `${p.TargetPort}${proto ? `_${p.Protocol!.toUpperCase()}` : ""}`), note: `→ ${p.TargetPort}${proto}` });
+      const ip =
+        !p.URL || p.URL === "0.0.0.0" || p.URL === "::" ? "127.0.0.1" : p.URL;
+      out.push({
+        service,
+        value: `${ip}:${p.PublishedPort}`,
+        name: varOf(
+          service,
+          `${p.TargetPort}${proto ? `_${p.Protocol!.toUpperCase()}` : ""}`,
+        ),
+        note: `→ ${p.TargetPort}${proto}`,
+      });
     }
   }
   return out;
@@ -795,21 +1173,62 @@ const VM_TIMEOUT = 30_000;
  * on Linux); `docker info` knows only the total. In the proxy's image — it is on the machine already, the version lives
  * in its compose file. Not read — the reason.
  */
-function vmMemory(env: NodeJS.ProcessEnv): { availableMb: number; swapFreeMb: number } | string {
-  const image = /^\s*image:\s*(\S+)/m.exec(readFileSync(PROXY_FILE, "utf8"))?.[1];
+function vmMemory(
+  env: NodeJS.ProcessEnv,
+): { availableMb: number; swapFreeMb: number } | string {
+  const image = /^\s*image:\s*(\S+)/m.exec(
+    readFileSync(PROXY_FILE, "utf8"),
+  )?.[1];
   if (!image) return `no image in ${PROXY_FILE}`;
-  const r = spawnSync("docker", ["run", "--rm", "--network", "none", "--entrypoint", "cat", image, "/proc/meminfo"], { encoding: "utf8", env, timeout: VM_TIMEOUT });
+  const r = spawnSync(
+    "docker",
+    [
+      "run",
+      "--rm",
+      "--network",
+      "none",
+      "--entrypoint",
+      "cat",
+      image,
+      "/proc/meminfo",
+    ],
+    { encoding: "utf8", env, timeout: VM_TIMEOUT },
+  );
   if (r.error || r.status !== 0) return why(r);
-  const mib = (field: string) => Math.floor(Number(new RegExp(`^${field}:\\s+(\\d+) kB`, "m").exec(r.stdout)?.[1] ?? NaN) / 1024);
-  const [availableMb, swapFreeMb] = [mib("MemAvailable"), mib("SwapFree")] as [number, number];
-  return Number.isNaN(availableMb + swapFreeMb) ? "no MemAvailable or SwapFree in /proc/meminfo" : { availableMb, swapFreeMb };
+  const mib = (field: string) =>
+    Math.floor(
+      Number(
+        new RegExp(`^${field}:\\s+(\\d+) kB`, "m").exec(r.stdout)?.[1] ?? NaN,
+      ) / 1024,
+    );
+  const [availableMb, swapFreeMb] = [mib("MemAvailable"), mib("SwapFree")] as [
+    number,
+    number,
+  ];
+  return Number.isNaN(availableMb + swapFreeMb)
+    ? "no MemAvailable or SwapFree in /proc/meminfo"
+    : { availableMb, swapFreeMb };
 }
 
 /** The Compose stacks running on the VM, without the proxy: names sorted; not listed — the reason. */
 function vmStacks(env: NodeJS.ProcessEnv): string {
-  const r = spawnSync("docker", ["ps", "--filter", `label=${PROJECT_LABEL}`, "--format", `{{.Label "${PROJECT_LABEL}"}}`], { encoding: "utf8", env, timeout: CONFIG_TIMEOUT });
+  const r = spawnSync(
+    "docker",
+    [
+      "ps",
+      "--filter",
+      `label=${PROJECT_LABEL}`,
+      "--format",
+      `{{.Label "${PROJECT_LABEL}"}}`,
+    ],
+    { encoding: "utf8", env, timeout: CONFIG_TIMEOUT },
+  );
   if (r.error || r.status !== 0) return `not listed — ${why(r)}`;
-  return [...new Set(r.stdout.split("\n").filter((s) => s && s !== proxyName(env)))].sort().join(", ") || "none";
+  return (
+    [...new Set(r.stdout.split("\n").filter((s) => s && s !== proxyName(env)))]
+      .sort()
+      .join(", ") || "none"
+  );
 }
 
 /**
@@ -819,15 +1238,25 @@ function vmStacks(env: NodeJS.ProcessEnv): string {
  * is in the VM's numbers itself, so it isn't checked. The refusal, the `○` line of a VM that didn't answer (the bring-up
  * goes on: the gate protects neighbours, it isn't a precondition) or nothing.
  */
-function vmGate(project: Project, stack: Stack, env: NodeJS.ProcessEnv): { refusal?: string; note?: string } {
+function vmGate(
+  project: Project,
+  stack: Stack,
+  env: NodeJS.ProcessEnv,
+): { refusal?: string; note?: string } {
   if (containers(stack.name).some((c) => c.State === "running")) return {};
   const vm = vmMemory(env);
-  if (typeof vm === "string") return { note: `○ Docker VM memory not checked — ${vm}${hint(vm, env)}` };
+  if (typeof vm === "string")
+    return { note: `○ Docker VM memory not checked — ${vm}${hint(vm, env)}` };
   const need = project.memoryMb ?? VM_RESERVE_MB;
   const has = vm.availableMb + vm.swapFreeMb;
   if (has >= need) return {};
-  const source = project.memoryMb === undefined ? " (the reserve; env.memoryMb of .agents/elves.json sets what the stack needs)" : "";
-  return { refusal: `stack ${stack.name}: not started — the Docker VM lacks memory: needs ${need} MiB${source}, has ${has} MiB (available ${vm.availableMb} + free swap ${vm.swapFreeMb}); stacks on it: ${vmStacks(env)} — take down one nobody needs: task-env down <N>` };
+  const source =
+    project.memoryMb === undefined
+      ? " (the reserve; env.memoryMb of .agents/elves.json sets what the stack needs)"
+      : "";
+  return {
+    refusal: `stack ${stack.name}: not started — the Docker VM lacks memory: needs ${need} MiB${source}, has ${has} MiB (available ${vm.availableMb} + free swap ${vm.swapFreeMb}); stacks on it: ${vmStacks(env)} — take down one nobody needs: task-env down <N>`,
+  };
 }
 
 /**
@@ -837,38 +1266,105 @@ function vmGate(project: Project, stack: Stack, env: NodeJS.ProcessEnv): { refus
  * network and it isn't running (#393, question 8); a running one isn't touched. Both Compose calls get the stack's
  * addresses for interpolation — `config` too: a required `${TASK_ENV_WEB_URL:?…}` would fail it.
  */
-function upStack(project: Project, stack: Stack, profiles: string[], env: NodeJS.ProcessEnv): { code: number; lines: string[] } {
+function upStack(
+  project: Project,
+  stack: Stack,
+  profiles: string[],
+  env: NodeJS.ProcessEnv,
+): { code: number; lines: string[] } {
   const vars = urlVars(project, stack, env);
-  const config = dc([...project.files, "--profile", "*", "config", "--format", "json"], project.root, undefined, vars);
-  if (config.error || config.status !== 0) return { code: 2, lines: [`stack ${stack.name}: not started — docker compose config: ${why(config)}${hint(why(config), env)}`] };
+  const config = dc(
+    [...project.files, "--profile", "*", "config", "--format", "json"],
+    project.root,
+    undefined,
+    vars,
+  );
+  if (config.error || config.status !== 0)
+    return {
+      code: 2,
+      lines: [
+        `stack ${stack.name}: not started — docker compose config: ${why(config)}${hint(why(config), env)}`,
+      ],
+    };
   const parsed = JSON.parse(config.stdout) as Config;
   const lines = Object.keys(project.http)
     .filter((s) => !parsed.services?.[s])
-    .map((s) => `! env.http: service ${s} isn't in the compose file — no address for it`);
+    .map(
+      (s) =>
+        `! env.http: service ${s} isn't in the compose file — no address for it`,
+    );
   const gate = vmGate(project, stack, env);
   if (gate.refusal) return { code: 2, lines: [...lines, gate.refusal] };
   if (gate.note) lines.push(gate.note);
   const override = overrideOf(parsed, project.http, stack, proxyName(env));
   if (override) {
     const running = proxyRunning(env);
-    if (typeof running === "string") return { code: 2, lines: [...lines, `stack ${stack.name}: not started — Docker unavailable: ${running}${hint(running, env)}`] };
+    if (typeof running === "string")
+      return {
+        code: 2,
+        lines: [
+          ...lines,
+          `stack ${stack.name}: not started — Docker unavailable: ${running}${hint(running, env)}`,
+        ],
+      };
     if (!running) {
       const p = up(env);
       if (p.code) return { code: 2, lines: [...lines, p.out] };
     }
   }
-  const args = ["-p", stack.name, ...project.files, ...(override ? ["-f", "-"] : []), ...profiles.flatMap((p) => ["--profile", p])];
+  const args = [
+    "-p",
+    stack.name,
+    ...project.files,
+    ...(override ? ["-f", "-"] : []),
+    ...profiles.flatMap((p) => ["--profile", p]),
+  ];
   const input = override ? JSON.stringify(override) : undefined;
   const flags = ["--build", "--remove-orphans", "--quiet-pull"];
   if (override) {
     // created, not started: HTTP containers join the proxy's network before their start event — joinProxy
-    const created = dc([...args, "--progress", "plain", "up", "--no-start", ...flags], project.root, input, vars);
-    if (created.error || created.status !== 0) return { code: created.error ? 2 : 1, lines: [...lines, ...report(stack.name, created, env)] };
+    const created = dc(
+      [...args, "--progress", "plain", "up", "--no-start", ...flags],
+      project.root,
+      input,
+      vars,
+    );
+    if (created.error || created.status !== 0)
+      return {
+        code: created.error ? 2 : 1,
+        lines: [...lines, ...report(stack.name, created, env)],
+      };
     const joined = joinProxy(stack.name, project.http, proxyName(env));
-    if (joined) return { code: 1, lines: [...lines, `stack ${stack.name}: not up — ${joined}${hint(joined, env)}`] };
+    if (joined)
+      return {
+        code: 1,
+        lines: [
+          ...lines,
+          `stack ${stack.name}: not up — ${joined}${hint(joined, env)}`,
+        ],
+      };
   }
-  const r = dc([...args, "--progress", "plain", "up", "--detach", "--wait", "--wait-timeout", WAIT_TIMEOUT, ...flags], project.root, input, vars);
-  if (r.error || r.status !== 0) return { code: r.error ? 2 : 1, lines: [...lines, ...report(stack.name, r, env)] };
+  const r = dc(
+    [
+      ...args,
+      "--progress",
+      "plain",
+      "up",
+      "--detach",
+      "--wait",
+      "--wait-timeout",
+      WAIT_TIMEOUT,
+      ...flags,
+    ],
+    project.root,
+    input,
+    vars,
+  );
+  if (r.error || r.status !== 0)
+    return {
+      code: r.error ? 2 : 1,
+      lines: [...lines, ...report(stack.name, r, env)],
+    };
   return { code: 0, lines };
 }
 
@@ -879,13 +1375,30 @@ function upStack(project: Project, stack: Stack, profiles: string[], env: NodeJS
  * withImages — the images the stack built go too (`removeImages`): `down` and `prune`; `e2e` brings its stack up anew on
  * the same images, `up --build` rebuilds them.
  */
-function downStack(stack: string, env: NodeJS.ProcessEnv, withImages = false): { ok: boolean; lines: string[] } {
+function downStack(
+  stack: string,
+  env: NodeJS.ProcessEnv,
+  withImages = false,
+): { ok: boolean; lines: string[] } {
   const r = dc(["-p", stack, "down", "--volumes", "--remove-orphans"], "/");
-  if (r.error || r.status !== 0) return { ok: false, lines: [`! stack ${stack}: not removed — ${why(r)}${hint(why(r), env)}`] };
-  if (!withImages) return { ok: true, lines: [`+ stack ${stack}: down, with its volumes`] };
+  if (r.error || r.status !== 0)
+    return {
+      ok: false,
+      lines: [`! stack ${stack}: not removed — ${why(r)}${hint(why(r), env)}`],
+    };
+  if (!withImages)
+    return { ok: true, lines: [`+ stack ${stack}: down, with its volumes`] };
   const images = removeImages(stack, env);
-  const removed = images.removed.length ? ` and ${images.removed.length === 1 ? "image" : "images"} ${images.removed.join(", ")}` : "";
-  return { ok: images.ok, lines: [`+ stack ${stack}: down, with its volumes${removed}`, ...images.lines] };
+  const removed = images.removed.length
+    ? ` and ${images.removed.length === 1 ? "image" : "images"} ${images.removed.join(", ")}`
+    : "";
+  return {
+    ok: images.ok,
+    lines: [
+      `+ stack ${stack}: down, with its volumes${removed}`,
+      ...images.lines,
+    ],
+  };
 }
 
 /** The label Compose marks a stack's containers, volumes and networks with — and the images it built: the Compose project. */
@@ -900,10 +1413,29 @@ const PROJECT_LABEL = "com.docker.compose.project";
  * runs on — another stack's, a test's own — stays, named by a `○` line with the containers; another failure — a `!`
  * line. The references are sorted: the lines don't depend on Docker's order.
  */
-function removeImages(stack: string, env: NodeJS.ProcessEnv): { removed: string[]; lines: string[]; ok: boolean } {
+function removeImages(
+  stack: string,
+  env: NodeJS.ProcessEnv,
+): { removed: string[]; lines: string[]; ok: boolean } {
   const label = `label=${PROJECT_LABEL}=${stack}`;
-  const list = spawnSync("docker", ["image", "ls", "--filter", label, "--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}"], { encoding: "utf8", env, timeout: CONFIG_TIMEOUT });
-  if (list.error || list.status !== 0) return { removed: [], lines: [`! images of stack ${stack}: not listed — ${why(list)}`], ok: false };
+  const list = spawnSync(
+    "docker",
+    [
+      "image",
+      "ls",
+      "--filter",
+      label,
+      "--format",
+      "{{.ID}}\t{{.Repository}}:{{.Tag}}",
+    ],
+    { encoding: "utf8", env, timeout: CONFIG_TIMEOUT },
+  );
+  if (list.error || list.status !== 0)
+    return {
+      removed: [],
+      lines: [`! images of stack ${stack}: not listed — ${why(list)}`],
+      ok: false,
+    };
   const refs = new Set<string>();
   for (const row of list.stdout.split("\n").filter(Boolean)) {
     const [id, ref] = row.split("\t");
@@ -911,16 +1443,30 @@ function removeImages(stack: string, env: NodeJS.ProcessEnv): { removed: string[
   }
   const out = { removed: [] as string[], lines: [] as string[], ok: true };
   for (const ref of [...refs].sort()) {
-    const r = spawnSync("docker", ["image", "rm", ref], { encoding: "utf8", env, timeout: CONFIG_TIMEOUT });
+    const r = spawnSync("docker", ["image", "rm", ref], {
+      encoding: "utf8",
+      env,
+      timeout: CONFIG_TIMEOUT,
+    });
     if (!r.error && r.status === 0) {
       out.removed.push(ref);
       continue;
     }
-    const users = spawnSync("docker", ["ps", "--all", "--filter", `ancestor=${ref}`, "--format", "{{.Names}}"], { encoding: "utf8", env, timeout: CONFIG_TIMEOUT });
-    const names = users.status === 0 ? users.stdout.split("\n").filter(Boolean).sort() : [];
-    if (names.length) out.lines.push(`○ image ${ref} of stack ${stack}: left — ${names.length === 1 ? "container" : "containers"} ${names.join(", ")} ${names.length === 1 ? "uses" : "use"} it`);
+    const users = spawnSync(
+      "docker",
+      ["ps", "--all", "--filter", `ancestor=${ref}`, "--format", "{{.Names}}"],
+      { encoding: "utf8", env, timeout: CONFIG_TIMEOUT },
+    );
+    const names =
+      users.status === 0 ? users.stdout.split("\n").filter(Boolean).sort() : [];
+    if (names.length)
+      out.lines.push(
+        `○ image ${ref} of stack ${stack}: left — ${names.length === 1 ? "container" : "containers"} ${names.join(", ")} ${names.length === 1 ? "uses" : "use"} it`,
+      );
     else {
-      out.lines.push(`! image ${ref} of stack ${stack}: not removed — ${why(r)}`);
+      out.lines.push(
+        `! image ${ref} of stack ${stack}: not removed — ${why(r)}`,
+      );
       out.ok = false;
     }
   }
@@ -944,10 +1490,22 @@ function machineStacks(env: NodeJS.ProcessEnv): Machine {
     if (dir.trim()) dirs.add(dir.trim());
     stacks.set(name.trim(), dirs);
   };
-  for (const list of [["ps", "--all"], ["volume", "ls"], ["network", "ls"]]) {
-    const format = list[0] === "ps" ? `{{.Label "${PROJECT_LABEL}"}}\t{{.Label "${PROJECT_LABEL}.working_dir"}}` : `{{.Label "${PROJECT_LABEL}"}}`;
-    const r = spawnSync("docker", [...list, "--filter", `label=${PROJECT_LABEL}`, "--format", format], { encoding: "utf8", env, timeout: CONFIG_TIMEOUT });
-    if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return { missing: true };
+  for (const list of [
+    ["ps", "--all"],
+    ["volume", "ls"],
+    ["network", "ls"],
+  ]) {
+    const format =
+      list[0] === "ps"
+        ? `{{.Label "${PROJECT_LABEL}"}}\t{{.Label "${PROJECT_LABEL}.working_dir"}}`
+        : `{{.Label "${PROJECT_LABEL}"}}`;
+    const r = spawnSync(
+      "docker",
+      [...list, "--filter", `label=${PROJECT_LABEL}`, "--format", format],
+      { encoding: "utf8", env, timeout: CONFIG_TIMEOUT },
+    );
+    if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT")
+      return { missing: true };
     if (r.error || r.status !== 0) return why(r);
     for (const line of r.stdout.split("\n")) {
       const [name = "", dir] = line.split("\t");
@@ -955,13 +1513,28 @@ function machineStacks(env: NodeJS.ProcessEnv): Machine {
     }
   }
   // `image ls --format` has no labels: the IDs, then `image inspect`
-  const ids = spawnSync("docker", ["image", "ls", "--quiet", "--filter", `label=${PROJECT_LABEL}`], { encoding: "utf8", env, timeout: CONFIG_TIMEOUT });
+  const ids = spawnSync(
+    "docker",
+    ["image", "ls", "--quiet", "--filter", `label=${PROJECT_LABEL}`],
+    { encoding: "utf8", env, timeout: CONFIG_TIMEOUT },
+  );
   if (ids.error || ids.status !== 0) return why(ids);
   const unique = [...new Set(ids.stdout.split("\n").filter(Boolean))];
   if (unique.length) {
-    const r = spawnSync("docker", ["image", "inspect", "--format", `{{index .Config.Labels "${PROJECT_LABEL}"}}`, ...unique], { encoding: "utf8", env, timeout: CONFIG_TIMEOUT });
+    const r = spawnSync(
+      "docker",
+      [
+        "image",
+        "inspect",
+        "--format",
+        `{{index .Config.Labels "${PROJECT_LABEL}"}}`,
+        ...unique,
+      ],
+      { encoding: "utf8", env, timeout: CONFIG_TIMEOUT },
+    );
     // an image removed between the two calls — not a failure: the others are printed
-    if (r.error || (r.status !== 0 && !/no such image/i.test(r.stderr))) return why(r);
+    if (r.error || (r.status !== 0 && !/no such image/i.test(r.stderr)))
+      return why(r);
     for (const name of r.stdout.split("\n")) add(name);
   }
   return stacks;
@@ -970,17 +1543,38 @@ function machineStacks(env: NodeJS.ProcessEnv): Machine {
 /** Address lines: the service column aligned; withVar — the variable the e2e command gets it in. */
 function shown(addresses: Address[], withVar: boolean): string[] {
   const width = Math.max(0, ...addresses.map((a) => a.service.length));
-  return addresses.map((a) => `  ${a.service.padEnd(width)}  ${a.value}${a.note ? ` ${a.note}` : ""}${withVar ? `  ${a.name}` : ""}`);
+  return addresses.map(
+    (a) =>
+      `  ${a.service.padEnd(width)}  ${a.value}${a.note ? ` ${a.note}` : ""}${withVar ? `  ${a.name}` : ""}`,
+  );
 }
 
 /** `up`: the dev stack of the branch's task (without one — the main checkout's) and its addresses. */
-function stackUp(project: Project, profiles: string[], env: NodeJS.ProcessEnv): number {
+function stackUp(
+  project: Project,
+  profiles: string[],
+  env: NodeJS.ProcessEnv,
+): number {
   const stack = stackOf(project.name, project.task);
-  const r = inSlot(`up ${stack.name}`, () => upStack(project, stack, profiles, env));
-  if (r.code) return console.log(r.lines.join("\n")), stackFailed(env, "up", r.code, r.lines);
+  const r = inSlot(`up ${stack.name}`, () =>
+    upStack(project, stack, profiles, env),
+  );
+  if (r.code)
+    return (
+      console.log(r.lines.join("\n")),
+      stackFailed(env, "up", r.code, r.lines)
+    );
   const addresses = addressesOf(project, stack, env);
-  console.log([...r.lines, `stack ${stack.name}: up${addresses.length ? "" : " — no HTTP service in env.http and no published port"}`, ...shown(addresses, false)].join("\n"));
-  console.log(`logs: docker compose -p ${stack.name} logs <service>; down: bun --no-env-file ${fileURLToPath(import.meta.url)} down${project.task === undefined ? "" : ` ${project.task}`}`);
+  console.log(
+    [
+      ...r.lines,
+      `stack ${stack.name}: up${addresses.length ? "" : " — no HTTP service in env.http and no published port"}`,
+      ...shown(addresses, false),
+    ].join("\n"),
+  );
+  console.log(
+    `logs: docker compose -p ${stack.name} logs <service>; down: bun --no-env-file ${fileURLToPath(import.meta.url)} down${project.task === undefined ? "" : ` ${project.task}`}`,
+  );
   return 0;
 }
 
@@ -989,18 +1583,49 @@ function stackUp(project: Project, profiles: string[], env: NodeJS.ProcessEnv): 
  * with the e2e addresses in variables; the exit code is the command's. The stack stays until the next run: a failed
  * run is examined on it.
  */
-function stackE2e(project: Project, profiles: string[], command: string[], env: NodeJS.ProcessEnv): number {
+function stackE2e(
+  project: Project,
+  profiles: string[],
+  command: string[],
+  env: NodeJS.ProcessEnv,
+): number {
   const stack = stackOf(project.name, project.task, true);
   const clean = downStack(stack.name, env);
-  if (!clean.ok) return console.log(clean.lines.join("\n")), stackFailed(env, "e2e", 2, clean.lines);
-  const r = inSlot(`e2e ${stack.name}`, () => upStack(project, stack, profiles, env));
-  if (r.code) return console.log(r.lines.join("\n")), stackFailed(env, "e2e", r.code, r.lines);
+  if (!clean.ok)
+    return (
+      console.log(clean.lines.join("\n")),
+      stackFailed(env, "e2e", 2, clean.lines)
+    );
+  const r = inSlot(`e2e ${stack.name}`, () =>
+    upStack(project, stack, profiles, env),
+  );
+  if (r.code)
+    return (
+      console.log(r.lines.join("\n")),
+      stackFailed(env, "e2e", r.code, r.lines)
+    );
   const addresses = addressesOf(project, stack, env);
-  console.log([...r.lines, `stack ${stack.name}: up, clean volumes — TASK_ENV_PROJECT=${stack.name}`, ...shown(addresses, true)].join("\n"));
+  console.log(
+    [
+      ...r.lines,
+      `stack ${stack.name}: up, clean volumes — TASK_ENV_PROJECT=${stack.name}`,
+      ...shown(addresses, true),
+    ].join("\n"),
+  );
   if (!command.length) return 0;
-  const vars = Object.fromEntries([["TASK_ENV_PROJECT", stack.name], ...addresses.map((a) => [a.name, a.value])]);
-  const run = spawnSync(command[0]!, command.slice(1), { stdio: "inherit", env: { ...env, ...vars } });
-  if (run.error) return console.log(`e2e: ${command[0]} not started — ${run.error.message}`), 2;
+  const vars = Object.fromEntries([
+    ["TASK_ENV_PROJECT", stack.name],
+    ...addresses.map((a) => [a.name, a.value]),
+  ]);
+  const run = spawnSync(command[0]!, command.slice(1), {
+    stdio: "inherit",
+    env: { ...env, ...vars },
+  });
+  if (run.error)
+    return (
+      console.log(`e2e: ${command[0]} not started — ${run.error.message}`),
+      2
+    );
   return run.status ?? 1;
 }
 
@@ -1010,15 +1635,38 @@ function stackE2e(project: Project, profiles: string[], command: string[], env: 
  * isn't called — `task close` of every project calls `down`, and with Docker stopped a project without Compose would get
  * a `!` line (#395, question 4).
  */
-function stackDown(root: string, task: number | undefined, env: NodeJS.ProcessEnv): number {
-  if (!COMPOSE_FILES.some((f) => existsSync(path.join(root, f)))) return console.log(`○ no compose file in ${root} — the project has no task stacks`), 0;
+function stackDown(
+  root: string,
+  task: number | undefined,
+  env: NodeJS.ProcessEnv,
+): number {
+  if (!COMPOSE_FILES.some((f) => existsSync(path.join(root, f))))
+    return (
+      console.log(
+        `○ no compose file in ${root} — the project has no task stacks`,
+      ),
+      0
+    );
   const name = projectName(root);
-  const stacks = [stackOf(name, task), stackOf(name, task, true)].map((s) => s.name);
+  const stacks = [stackOf(name, task), stackOf(name, task, true)].map(
+    (s) => s.name,
+  );
   const machine = machineStacks(env);
-  if (typeof machine === "string") return console.log(`! stacks ${stacks.join(", ")}: not removed — Docker unavailable: ${machine}${hint(machine, env)}`), 2;
-  if (!(machine instanceof Map)) return console.log("○ no Docker on the machine — no task stacks"), 0;
+  if (typeof machine === "string")
+    return (
+      console.log(
+        `! stacks ${stacks.join(", ")}: not removed — Docker unavailable: ${machine}${hint(machine, env)}`,
+      ),
+      2
+    );
+  if (!(machine instanceof Map))
+    return (console.log("○ no Docker on the machine — no task stacks"), 0);
   const present = stacks.filter((s) => machine.has(s));
-  if (!present.length) return console.log(`○ stacks ${stacks.join(", ")}: none on the machine`), 0;
+  if (!present.length)
+    return (
+      console.log(`○ stacks ${stacks.join(", ")}: none on the machine`),
+      0
+    );
   const done = present.map((s) => downStack(s, env, true));
   console.log(done.flatMap((d) => d.lines).join("\n"));
   return done.every((d) => d.ok) ? 0 : 2;
@@ -1027,7 +1675,8 @@ function stackDown(root: string, task: number | undefined, env: NodeJS.ProcessEn
 // The checkout's GitHub repository by its origin — a copy of originRepo from skills/est/scripts/est.ts and skills/github/scripts/github.ts:
 // no shared module: task-env imports no other skill (tests/standards/scripts/skill-imports); the tests/standards/scripts/origin-repo
 // standard keeps the parsing identical
-const ORIGIN_RE = /^(?:[a-z][a-z\d+.-]*:\/\/(?:[^@/\s]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^@/\s:]+@)?(?:ssh\.)?github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
+const ORIGIN_RE =
+  /^(?:[a-z][a-z\d+.-]*:\/\/(?:[^@/\s]+@)?(?:ssh\.)?github\.com(?::\d+)?\/|(?:[^@/\s:]+@)?(?:ssh\.)?github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
 
 /** `owner/repo` of a GitHub origin URL (host github.com or ssh.github.com, any case, with a port), otherwise null. */
 export function originRepo(url: string): string | null {
@@ -1036,15 +1685,36 @@ export function originRepo(url: string): string | null {
 }
 
 /** A task's state on GitHub (`gh api`): open, closed, missing — no such issue (a PR isn't a task); otherwise why not known. */
-function taskState(repo: string, n: number, env: NodeJS.ProcessEnv): "open" | "closed" | "missing" | { error: string } {
-  const r = spawnSync("gh", ["api", `repos/${repo}/issues/${n}`], { encoding: "utf8", env, timeout: 30_000 });
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return { error: "gh not found — prune checks tasks on GitHub with the gh CLI" };
+function taskState(
+  repo: string,
+  n: number,
+  env: NodeJS.ProcessEnv,
+): "open" | "closed" | "missing" | { error: string } {
+  const r = spawnSync("gh", ["api", `repos/${repo}/issues/${n}`], {
+    encoding: "utf8",
+    env,
+    timeout: 30_000,
+  });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT")
+    return {
+      error: "gh not found — prune checks tasks on GitHub with the gh CLI",
+    };
   if (r.error) return { error: r.error.message };
-  if (r.status !== 0) return /HTTP 404|Not Found/i.test(r.stderr) ? "missing" : { error: r.stderr.trim().split("\n").at(-1) || `gh: code ${r.status}` };
+  if (r.status !== 0)
+    return /HTTP 404|Not Found/i.test(r.stderr)
+      ? "missing"
+      : { error: r.stderr.trim().split("\n").at(-1) || `gh: code ${r.status}` };
   try {
-    const issue = JSON.parse(r.stdout) as { state?: string; pull_request?: unknown };
+    const issue = JSON.parse(r.stdout) as {
+      state?: string;
+      pull_request?: unknown;
+    };
     if (issue.pull_request) return "missing";
-    return issue.state === "closed" ? "closed" : issue.state === "open" ? "open" : { error: `gh: state ${issue.state}` };
+    return issue.state === "closed"
+      ? "closed"
+      : issue.state === "open"
+        ? "open"
+        : { error: `gh: state ${issue.state}` };
   } catch {
     return { error: "gh printed no JSON" };
   }
@@ -1062,23 +1732,41 @@ function taskState(repo: string, n: number, env: NodeJS.ProcessEnv): "open" | "c
 function prune(root: string, env: NodeJS.ProcessEnv): number {
   const name = projectName(root);
   const machine = machineStacks(env);
-  if (typeof machine === "string") return console.log(`! prune: Docker unavailable — ${machine}${hint(machine, env)}`), 2;
-  if (!(machine instanceof Map)) return console.log("○ no Docker on the machine — no task stacks"), 0;
+  if (typeof machine === "string")
+    return (
+      console.log(
+        `! prune: Docker unavailable — ${machine}${hint(machine, env)}`,
+      ),
+      2
+    );
+  if (!(machine instanceof Map))
+    return (console.log("○ no Docker on the machine — no task stacks"), 0);
   const re = new RegExp(`^${name}-(\\d+)(-e2e)?$`);
   const found = [...machine.keys()]
     .map((stack) => ({ stack, m: re.exec(stack) }))
     .filter((x) => x.m)
     .map(({ stack, m }) => ({ stack, task: Number(m![1]), e2e: !!m![2] }))
     .sort((a, b) => a.task - b.task || Number(a.e2e) - Number(b.e2e));
-  if (!found.length) return console.log(`○ no stacks of ${name} tasks on the machine`), 0;
+  if (!found.length)
+    return (console.log(`○ no stacks of ${name} tasks on the machine`), 0);
   const repo = originRepo(git(root, "remote", "get-url", "origin"));
-  if (!repo) return console.log(`! prune: the origin of ${root} isn't a GitHub repository — task states can't be checked; left: ${found.map((f) => f.stack).join(", ")}`), 2;
+  if (!repo)
+    return (
+      console.log(
+        `! prune: the origin of ${root} isn't a GitHub repository — task states can't be checked; left: ${found.map((f) => f.stack).join(", ")}`,
+      ),
+      2
+    );
   const states = new Map<number, ReturnType<typeof taskState>>();
   let ok = true;
   for (const { stack, task } of found) {
-    const other = [...machine.get(stack)!].find((dir) => existsSync(dir) && projectName(dir) !== name);
+    const other = [...machine.get(stack)!].find(
+      (dir) => existsSync(dir) && projectName(dir) !== name,
+    );
     if (other) {
-      console.log(`○ stack ${stack}: its containers are from ${other} — another project, left`);
+      console.log(
+        `○ stack ${stack}: its containers are from ${other} — another project, left`,
+      );
       continue;
     }
     if (!states.has(task)) states.set(task, taskState(repo, task, env));
@@ -1086,12 +1774,21 @@ function prune(root: string, env: NodeJS.ProcessEnv): number {
     if (state === "closed") {
       const d = downStack(stack, env, true);
       const [first = "", ...rest] = d.lines;
-      console.log([first.startsWith("+") ? `${first} — task #${task} is closed` : first, ...rest].join("\n"));
+      console.log(
+        [
+          first.startsWith("+") ? `${first} — task #${task} is closed` : first,
+          ...rest,
+        ].join("\n"),
+      );
       ok &&= d.ok;
-    } else if (state === "open") console.log(`○ stack ${stack}: task #${task} is open — left`);
-    else if (state === "missing") console.log(`○ stack ${stack}: no task #${task} in ${repo} — left`);
+    } else if (state === "open")
+      console.log(`○ stack ${stack}: task #${task} is open — left`);
+    else if (state === "missing")
+      console.log(`○ stack ${stack}: no task #${task} in ${repo} — left`);
     else {
-      console.log(`! stack ${stack}: task #${task} not checked — ${state.error}; left`);
+      console.log(
+        `! stack ${stack}: task #${task} not checked — ${state.error}; left`,
+      );
       ok = false;
     }
   }
@@ -1099,7 +1796,9 @@ function prune(root: string, env: NodeJS.ProcessEnv): number {
 }
 
 /** `--profile <name>` options of `up` and `e2e` before the command: the profiles and what follows them. */
-function profilesOf(args: string[]): { profiles: string[]; rest: string[] } | undefined {
+function profilesOf(
+  args: string[],
+): { profiles: string[]; rest: string[] } | undefined {
   const profiles: string[] = [];
   let i = 0;
   for (; i < args.length && args[i] !== "--"; i++) {
@@ -1121,55 +1820,102 @@ export const TASK_VAR = "ELVES_TASK";
  * nothing about the stack.
  */
 export const FAILED_VAR = "ELVES_TASK_ENV_FAILED";
-const taskOfEnv = (env: NodeJS.ProcessEnv) => (/^[1-9]\d*$/.test(env[TASK_VAR] ?? "") ? Number(env[TASK_VAR]) : undefined);
+const taskOfEnv = (env: NodeJS.ProcessEnv) =>
+  /^[1-9]\d*$/.test(env[TASK_VAR] ?? "") ? Number(env[TASK_VAR]) : undefined;
 
 /** A stack that didn't come up — its reason into FAILED_VAR, if given; the code as is. */
-function stackFailed(env: NodeJS.ProcessEnv, group: string, code: number, lines: string[]): number {
+function stackFailed(
+  env: NodeJS.ProcessEnv,
+  group: string,
+  code: number,
+  lines: string[],
+): number {
   const file = env[FAILED_VAR];
-  const why = lines.filter((l) => l.trim()).slice(-3).join(" / ") || `code ${code}`;
-  if (file && code !== 0) appendFileSync(file, `${why.startsWith("task-env ") ? "" : `task-env ${group}: `}${why}\n`);
+  const why =
+    lines
+      .filter((l) => l.trim())
+      .slice(-3)
+      .join(" / ") || `code ${code}`;
+  if (file && code !== 0)
+    appendFileSync(
+      file,
+      `${why.startsWith("task-env ") ? "" : `task-env ${group}: `}${why}\n`,
+    );
   return code;
 }
 
 /** The stack commands: undefined — not one of them or wrong arguments. */
-function stackCommand(group: string, args: string[], env: NodeJS.ProcessEnv): number | undefined {
-  if (group !== "up" && group !== "e2e" && group !== "down" && group !== "prune") return undefined;
+function stackCommand(
+  group: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): number | undefined {
+  if (
+    group !== "up" &&
+    group !== "e2e" &&
+    group !== "down" &&
+    group !== "prune"
+  )
+    return undefined;
   if (group === "down" || group === "prune") {
-    if (group === "prune" ? args.length : args.length > 1 || (args[0] && !/^\d+$/.test(args[0]))) return undefined;
+    if (
+      group === "prune"
+        ? args.length
+        : args.length > 1 || (args[0] && !/^\d+$/.test(args[0]))
+    )
+      return undefined;
     // the stacks are found by the Compose project: the task's worktree may be gone already
-    const root = git(process.cwd(), "rev-parse", "--show-toplevel") || process.cwd();
+    const root =
+      git(process.cwd(), "rev-parse", "--show-toplevel") || process.cwd();
     if (group === "prune") return prune(root, env);
     const branch = taskBranch(currentBranch(root))?.issue ?? taskOfEnv(env);
     if (!args[0] && branch === undefined) {
       const refusal = noTaskRefusal(root, "down");
-      if (refusal) return console.log(refusal), 2;
+      if (refusal) return (console.log(refusal), 2);
     }
     return stackDown(root, args[0] ? Number(args[0]) : branch, env);
   }
-  const given = group === "up" && /^\d+$/.test(args[0] ?? "") ? Number(args[0]) : undefined;
+  const given =
+    group === "up" && /^\d+$/.test(args[0] ?? "") ? Number(args[0]) : undefined;
   const opts = profilesOf(given === undefined ? args : args.slice(1));
   if (!opts || (group === "up" && opts.rest.length)) return undefined;
-  const root = git(process.cwd(), "rev-parse", "--show-toplevel") || process.cwd();
-  const number = given ?? (taskBranch(currentBranch(root)) ? undefined : taskOfEnv(env));
+  const root =
+    git(process.cwd(), "rev-parse", "--show-toplevel") || process.cwd();
+  const number =
+    given ?? (taskBranch(currentBranch(root)) ? undefined : taskOfEnv(env));
   if (number === undefined) {
     const refusal = noTaskRefusal(root, group);
-    if (refusal) return console.log(refusal), stackFailed(env, group, 2, [refusal]);
+    if (refusal)
+      return (console.log(refusal), stackFailed(env, group, 2, [refusal]));
   }
   const project = projectOf(process.cwd(), number);
-  if (typeof project === "string") return console.log(`task-env ${group}: ${project}`), stackFailed(env, group, 2, [project]);
-  return group === "up" ? stackUp(project, opts.profiles, env) : stackE2e(project, opts.profiles, opts.rest, env);
+  if (typeof project === "string")
+    return (
+      console.log(`task-env ${group}: ${project}`),
+      stackFailed(env, group, 2, [project])
+    );
+  return group === "up"
+    ? stackUp(project, opts.profiles, env)
+    : stackE2e(project, opts.profiles, opts.rest, env);
 }
 
-const COMMANDS: Record<string, (env: NodeJS.ProcessEnv) => Result> = { up, down };
+const COMMANDS: Record<string, (env: NodeJS.ProcessEnv) => Result> = {
+  up,
+  down,
+};
 
 export function main(argv: string[]): number {
   const help = helpOf(argv);
-  if (help) return process.stdout.write(help + "\n"), 0;
+  if (help) return (process.stdout.write(help + "\n"), 0);
   const command = commandOf(argv);
-  const usage = () => (process.stderr.write(`${command ? HELP[command] : OVERVIEW}\n`), 2);
+  const usage = () => (
+    process.stderr.write(`${command ? HELP[command] : OVERVIEW}\n`),
+    2
+  );
   if (!command) return usage();
   const [group, cmd = "", ...rest] = argv;
-  if (group === "check" && !rest.length && !cmd.startsWith("-")) return check(path.resolve(cmd || "."));
+  if (group === "check" && !rest.length && !cmd.startsWith("-"))
+    return check(path.resolve(cmd || "."));
   const stack = stackCommand(group!, argv.slice(1), process.env);
   if (stack !== undefined) return stack;
   const fn = group === "proxy" && !rest.length ? COMMANDS[cmd] : undefined;

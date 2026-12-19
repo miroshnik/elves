@@ -1,7 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "bun:test";
 
-import { codeOnly, invariant, source, sources } from "../../../skills/spec/scripts/harness.ts";
+import {
+  codeOnly,
+  invariant,
+  source,
+  sources,
+} from "../../../skills/spec/scripts/harness.ts";
 import type { SourceFile } from "../../../skills/spec/scripts/harness.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -9,20 +14,32 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 // правило — одно выражение: переменная, иначе каталог по умолчанию; `||`, а не `??` — пустая переменная тоже «иначе».
 // Переменная — через точку или в скобках: `env["X"]` — у модуля, что проходит тайпчек проекта с noPropertyAccessFromIndexSignature (tests/standards/exports/consumer-typecheck)
 const HOME = String.raw`[\w$.]+(?:\(\))?`;
-const DIR = (name: string) => String.raw`path\.join\(\s*${HOME}\s*,\s*"\.config"\s*,\s*"${name}"\s*\)`;
-const VAR = (name: string) => String.raw`[\w$.]+(?:\.${name}|\[\s*"${name}"\s*\])`;
-const RULE = new RegExp(String.raw`${VAR("ELVES_CONFIG_DIR")}\s*\|\|\s*${DIR("elves")}`, "g");
+const DIR = (name: string) =>
+  String.raw`path\.join\(\s*${HOME}\s*,\s*"\.config"\s*,\s*"${name}"\s*\)`;
+const VAR = (name: string) =>
+  String.raw`[\w$.]+(?:\.${name}|\[\s*"${name}"\s*\])`;
+const RULE = new RegExp(
+  String.raw`${VAR("ELVES_CONFIG_DIR")}\s*\|\|\s*${DIR("elves")}`,
+  "g",
+);
 // обращение к каталогу в коде: переменная или путь по умолчанию; `$ELVES_CONFIG_DIR` и `~/.config/elves` — текст справки
-const MENTION = /(?<![$\w])ELVES_CONFIG_DIR\b|(?<!~\/)\.config(?:\/|["'`]\s*,\s*["'`])elves\b/g;
+const MENTION =
+  /(?<![$\w])ELVES_CONFIG_DIR\b|(?<!~\/)\.config(?:\/|["'`]\s*,\s*["'`])elves\b/g;
 
 /** Обращения к каталогу мимо правила — `файл:строка`; комментарии не в счёт. */
 function violations(f: SourceFile): string[] {
-  const rest = codeOnly(f.text, f.file).replace(RULE, (m) => m.replace(/[^\n]/g, " "));
-  return [...rest.matchAll(MENTION)].map((m) => `${f.file}:${rest.slice(0, m.index).split("\n").length} — каталог личной конфигурации мимо правила: ${m[0]}`);
+  const rest = codeOnly(f.text, f.file).replace(RULE, (m) =>
+    m.replace(/[^\n]/g, " "),
+  );
+  return [...rest.matchAll(MENTION)].map(
+    (m) =>
+      `${f.file}:${rest.slice(0, m.index).split("\n").length} — каталог личной конфигурации мимо правила: ${m[0]}`,
+  );
 }
 
 /** Скрипту нужен каталог личной конфигурации: в коде названа переменная или путь по умолчанию. */
-const needsConfigDir = (f: SourceFile): boolean => codeOnly(f.text, f.file).search(MENTION) >= 0;
+const needsConfigDir = (f: SourceFile): boolean =>
+  codeOnly(f.text, f.file).search(MENTION) >= 0;
 
 const INSTALLER =
   "установщик каталог не вычисляет, а готовит место по умолчанию: `install -g` с `ELVES_PRIVATE` делает `~/.config/elves` симлинком на личный чекаут; " +
@@ -30,23 +47,39 @@ const INSTALLER =
 
 describe("Каждый скрипт, которому нужен каталог личной конфигурации, берёт его из ELVES_CONFIG_DIR, иначе ~/.config/elves", () => {
   invariant(it, {
-    registry: "скрипты скиллов и установщик, которым нужен каталог личной конфигурации",
+    registry:
+      "скрипты скиллов и установщик, которым нужен каталог личной конфигурации",
     items: sources(ROOT, ["skills", "bin"]).filter(needsConfigDir),
     key: (f) => f.file,
-    name: (f) => `${f.file} берёт каталог из ELVES_CONFIG_DIR, иначе ~/.config/elves`,
+    name: (f) =>
+      `${f.file} берёт каталог из ELVES_CONFIG_DIR, иначе ~/.config/elves`,
     check: (f) => {
       const found = violations(f);
       if (found.length) throw new Error(found.join("\n"));
     },
     violator: [
-      { name: "скрипт со своим путём каталога личной конфигурации", item: source("skills/x/scripts/x.ts", 'const DIR = path.join(os.homedir(), ".config", "elves");\n') },
+      {
+        name: "скрипт со своим путём каталога личной конфигурации",
+        item: source(
+          "skills/x/scripts/x.ts",
+          'const DIR = path.join(os.homedir(), ".config", "elves");\n',
+        ),
+      },
       {
         name: "скрипт читает ELVES_CONFIG_DIR, а каталог по умолчанию у него свой",
-        item: source("skills/x/scripts/x.ts", 'const DIR = process.env.ELVES_CONFIG_DIR || path.join(os.homedir(), ".elves");\n'),
+        item: source(
+          "skills/x/scripts/x.ts",
+          'const DIR = process.env.ELVES_CONFIG_DIR || path.join(os.homedir(), ".elves");\n',
+        ),
       },
     ],
     // скрипт, ушедший и от переменной, и от пути, выпал бы из реестра молча
-    includes: ["skills/est/scripts/est.ts", "skills/github/scripts/github.ts", "skills/slot/scripts/slot.ts", "bin/elves.ts"],
+    includes: [
+      "skills/est/scripts/est.ts",
+      "skills/github/scripts/github.ts",
+      "skills/slot/scripts/slot.ts",
+      "bin/elves.ts",
+    ],
     outside: [{ item: "bin/elves.ts", reason: INSTALLER }],
   });
 
@@ -55,27 +88,41 @@ describe("Каждый скрипт, которому нужен каталог 
 
     it("правило с окружением и домашним каталогом под любым именем — чисто", () => {
       expect(violations(source("x.ts", `const dir = ${rule};\n`))).toEqual([]);
-      const other = rule.replaceAll("env.", "process.env.").replaceAll("home", "os.homedir()");
-      expect(violations(source("y.ts", `export const DIR = ${other};\n`))).toEqual([]);
+      const other = rule
+        .replaceAll("env.", "process.env.")
+        .replaceAll("home", "os.homedir()");
+      expect(
+        violations(source("y.ts", `export const DIR = ${other};\n`)),
+      ).toEqual([]);
     });
 
-    it("переменная в скобках (env[\"ELVES_CONFIG_DIR\"]) — то же правило, чисто", () => {
+    it('переменная в скобках (env["ELVES_CONFIG_DIR"]) — то же правило, чисто', () => {
       const brackets = rule.replace(/env\.(\w+)/g, 'env["$1"]');
-      expect(violations(source("x.ts", `const dir = ${brackets};\n`))).toEqual([]);
+      expect(violations(source("x.ts", `const dir = ${brackets};\n`))).toEqual(
+        [],
+      );
     });
 
     it("пустая переменная — тоже каталог по умолчанию: `??` вместо `||` — нарушение", () => {
-      const nullish = rule.replace("env.ELVES_CONFIG_DIR ||", "env.ELVES_CONFIG_DIR ??");
-      expect(violations(source("x.ts", `const dir = ${nullish};\n`)).length).toBeGreaterThan(0);
+      const nullish = rule.replace(
+        "env.ELVES_CONFIG_DIR ||",
+        "env.ELVES_CONFIG_DIR ??",
+      );
+      expect(
+        violations(source("x.ts", `const dir = ${nullish};\n`)).length,
+      ).toBeGreaterThan(0);
     });
 
     it("правило есть, а рядом второй путь к каталогу — нарушение со строкой", () => {
       const text = `const dir = ${rule};\nconst cache = \`\${home}/.config/elves/cache\`;\n`;
-      expect(violations(source("x.ts", text))).toEqual(["x.ts:2 — каталог личной конфигурации мимо правила: .config/elves"]);
+      expect(violations(source("x.ts", text))).toEqual([
+        "x.ts:2 — каталог личной конфигурации мимо правила: .config/elves",
+      ]);
     });
 
     it("комментарий и текст справки (~/.config/elves, $ELVES_CONFIG_DIR) — не обращение к каталогу", () => {
-      const text = '// ELVES_CONFIG_DIR, иначе ~/.config/elves\nconst HELP = "файл в ~/.config/elves (или в $ELVES_CONFIG_DIR)";\n';
+      const text =
+        '// ELVES_CONFIG_DIR, иначе ~/.config/elves\nconst HELP = "файл в ~/.config/elves (или в $ELVES_CONFIG_DIR)";\n';
       const f = source("x.ts", text);
       expect([needsConfigDir(f), violations(f)]).toEqual([false, []]);
     });

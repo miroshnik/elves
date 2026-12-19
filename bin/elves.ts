@@ -83,18 +83,43 @@
  * proxy name) instead of holding copies. No dependencies, only node: APIs.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
 
-import { readyCommand, sandboxLine, sandboxRefusal } from "../skills/github/scripts/command.ts";
+import {
+  readyCommand,
+  sandboxLine,
+  sandboxRefusal,
+} from "../skills/github/scripts/command.ts";
 import { packageManager, specRoots } from "../skills/github/scripts/github.ts";
 import locale from "../skills/github/scripts/locale.ts";
-import { PACKAGE_BUNX, PACKAGE_RUN } from "../skills/spec/scripts/package-run.ts";
+import {
+  PACKAGE_BUNX,
+  PACKAGE_RUN,
+} from "../skills/spec/scripts/package-run.ts";
 import { machineCapacity } from "../skills/slot/scripts/slot.ts";
-import { COMPOSE_FILES, proxyName } from "../skills/task-env/scripts/task-env.ts";
+import {
+  COMPOSE_FILES,
+  proxyName,
+} from "../skills/task-env/scripts/task-env.ts";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const SOURCE = "miroshnik/elves";
@@ -128,7 +153,10 @@ const PLUGIN = ".claude/skills/elves";
 /** Where a previous version kept the machine's copy or the link to the clone (`oldAgentsDir`). */
 const OLD_CANON = ".agents/elves";
 /** Claude Code's rules: symlinks to the canon's AGENTS.md and claude/CLAUDE.md; references with `paths:` — `ruleOf`. */
-const RULES = { agents: ".claude/rules/elves.md", claude: ".claude/rules/elves-claude.md" };
+const RULES = {
+  agents: ".claude/rules/elves.md",
+  claude: ".claude/rules/elves-claude.md",
+};
 /** The personal configuration directory, from the home directory (tests/standards/scripts/config-dir). */
 const CONFIG = ".config/elves";
 
@@ -137,7 +165,8 @@ const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
 /** The plugin's directories besides `skills/`: the machine's copy holds them, `bin/` — the hooks' commands and the agent's `elves`. */
 const PLUGIN_DIRS = [".claude-plugin", "hooks", "agents", "bin"];
 /** What the install and a dry run say about the plugin. */
-const PLUGIN_NOTE = "the Elves plugin: the skills elves:<name>, the SessionStart hook (the flow check and the agent's Bash environment), the PreToolUse guard and the executor agent";
+const PLUGIN_NOTE =
+  "the Elves plugin: the skills elves:<name>, the SessionStart hook (the flow check and the agent's Bash environment), the PreToolUse guard and the executor agent";
 
 /**
  * The hooks a previous version put into `~/.claude/settings.json` — the plugin runs them now, from its
@@ -146,13 +175,21 @@ const PLUGIN_NOTE = "the Elves plugin: the skills elves:<name>, the SessionStart
  */
 const OLD_HOOKS: Record<string, (command: string) => boolean> = {
   SessionStart: (c) => c.includes(`${SOURCE} check --hook`),
-  PreToolUse: (c) => /\/skills\/github\/scripts\/github\.ts'? hook guard$/.test(c),
+  PreToolUse: (c) =>
+    /\/skills\/github\/scripts\/github\.ts'? hook guard$/.test(c),
 };
 /** What the install and a dry run say about the hooks of a previous version (`oldHooks`). */
-const OLD_HOOKS_NOTE = "the SessionStart and PreToolUse hooks of a previous version: the Elves plugin runs them from its hooks/hooks.json, otherwise they run twice";
+const OLD_HOOKS_NOTE =
+  "the SessionStart and PreToolUse hooks of a previous version: the Elves plugin runs them from its hooks/hooks.json, otherwise they run twice";
 
 /** Flow files in the clone: what `install` installs from it (a git pathspec) — the canon, the skills and the plugin. */
-const FLOW = ["AGENTS.md", "claude/CLAUDE.md", ":(glob)docs/*.md", "skills", ...PLUGIN_DIRS];
+const FLOW = [
+  "AGENTS.md",
+  "claude/CLAUDE.md",
+  ":(glob)docs/*.md",
+  "skills",
+  ...PLUGIN_DIRS,
+];
 /** What makes a release necessary: the flow, the installer with it (`bin`) — projects get its code from the release too. */
 const RELEASED = FLOW;
 /** Release tag: vYYYY.MM.DD, a same-day patch — vYYYY.MM.DD.N. */
@@ -282,7 +319,18 @@ Examples:
  * `node_modules` (#620).
  */
 const SCRIPTS: Record<string, { file: string; helpFirst?: boolean }> = {
-  ...Object.fromEntries(["spec-doc", "spec-diff", "spec-run", "spec-shard", "spec-claims", "spec-break", "spec-red", "spec-lint"].map((name) => [name, { file: `skills/spec/scripts/${name}.ts` }])),
+  ...Object.fromEntries(
+    [
+      "spec-doc",
+      "spec-diff",
+      "spec-run",
+      "spec-shard",
+      "spec-claims",
+      "spec-break",
+      "spec-red",
+      "spec-lint",
+    ].map((name) => [name, { file: `skills/spec/scripts/${name}.ts` }]),
+  ),
   precommit: { file: "skills/spec/scripts/precommit.ts" },
   slot: { file: "skills/slot/scripts/slot.ts", helpFirst: true },
   "task-env": { file: "skills/task-env/scripts/task-env.ts" },
@@ -298,18 +346,24 @@ interface Script {
   main: (argv: string[]) => number | Promise<number>;
 }
 
-const loadScript = (cmd: string): Promise<Script> => import(path.join(SRC, SCRIPTS[cmd]!.file));
+const loadScript = (cmd: string): Promise<Script> =>
+  import(path.join(SRC, SCRIPTS[cmd]!.file));
 
 /** A script's help the arguments ask for: the text; with commands — of the command they start with, otherwise the overview. */
 function helpText(s: Script, args: string[]): string {
   if (typeof s.HELP === "string") return s.HELP;
   const table = s.HELP;
-  const command = Object.keys(table).find((c) => `${args.join(" ")} `.startsWith(`${c} `));
+  const command = Object.keys(table).find((c) =>
+    `${args.join(" ")} `.startsWith(`${c} `),
+  );
   return command ? table[command]! : (s.OVERVIEW ?? "");
 }
 
 /** The synopses of a script for the `elves --help` overview: the first paragraph of its help, of each command's for a table. */
-const synopses = (s: Script) => (typeof s.HELP === "string" ? [s.HELP] : Object.values(s.HELP)).map((h) => h.split("\n\n")[0]!);
+const synopses = (s: Script) =>
+  (typeof s.HELP === "string" ? [s.HELP] : Object.values(s.HELP)).map(
+    (h) => h.split("\n\n")[0]!,
+  );
 
 /**
  * A script's help under the elves name: its synopsis and example lines start with the package's script in the project
@@ -317,20 +371,32 @@ const synopses = (s: Script) => (typeof s.HELP === "string" ? [s.HELP] : Object.
  * version, while bare `elves` in the agent's shell is the machine's plugin (`bin/elves`), at the machine's version
  * (tests/standards/scripts/no-env-file).
  */
-const underElves = (cmd: string, text: string) => text.replace(new RegExp(`^( *)${cmd}(?= |$)`, "gm"), `$1${PACKAGE_RUN} ${cmd}`).trimEnd();
+const underElves = (cmd: string, text: string) =>
+  text
+    .replace(new RegExp(`^( *)${cmd}(?= |$)`, "gm"), `$1${PACKAGE_RUN} ${cmd}`)
+    .trimEnd();
 
 /** `elves <script> …`: the script's help or its `main` with the arguments; the exit code is the script's. */
 async function runScript(cmd: string, args: string[]): Promise<number> {
-  const options = SCRIPTS[cmd]!.helpFirst ? args.slice(0, 1) : args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
+  const options = SCRIPTS[cmd]!.helpFirst
+    ? args.slice(0, 1)
+    : args.includes("--")
+      ? args.slice(0, args.indexOf("--"))
+      : args;
   const script = await loadScript(cmd);
-  if (options.some((a) => a === "--help" || a === "-h")) return note(underElves(cmd, helpText(script, options))), 0;
+  if (options.some((a) => a === "--help" || a === "-h"))
+    return (note(underElves(cmd, helpText(script, options))), 0);
   return script.main(args);
 }
 
 /** `elves --help`: the synopsis of each command, the scripts' too, and how to run it. */
 async function overview() {
   const synopsis = (h: string) => h.split("\n\n")[0]!.replace(/^/gm, "  ");
-  const scripts = await Promise.all(Object.keys(SCRIPTS).map(async (cmd) => synopses(await loadScript(cmd)).map((h) => underElves(cmd, h))));
+  const scripts = await Promise.all(
+    Object.keys(SCRIPTS).map(async (cmd) =>
+      synopses(await loadScript(cmd)).map((h) => underElves(cmd, h)),
+    ),
+  );
   return [
     "elves — the rules and skills of the Elves flow: install, check, update, release, pack; skill scripts at a project's version",
     "",
@@ -376,7 +442,11 @@ const fail = (s: string) => dry || process.stderr.write("❌ " + s + "\n");
  * What the install would change: `+` will appear, `-` will be removed, `~` will change, `❌` — git ignores a flow
  * file, `!` — a warning (not falling behind: update won't fix it); a directory ends with `/`.
  */
-const change = (op: Change["op"], p: string, extra: { note?: string; manual?: boolean } = {}) => dry?.push({ op, path: p, ...extra });
+const change = (
+  op: Change["op"],
+  p: string,
+  extra: { note?: string; manual?: boolean } = {},
+) => dry?.push({ op, path: p, ...extra });
 
 /** Paths from the project root the install wrote or removed: `update` names them for the commit. */
 const touched: string[] = [];
@@ -400,16 +470,23 @@ function samePath(a: string, b: string) {
 
 /** git in directory dir; an error throws. */
 function git(dir: string, ...args: string[]) {
-  return execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 /** The first stderr line of a failed command. */
 function reason(e: unknown) {
   const err = e as { stderr?: string | Buffer; message?: string };
-  return (String(err.stderr ?? "").trim() || String(err.message)).split("\n")[0] ?? "";
+  return (
+    (String(err.stderr ?? "").trim() || String(err.message)).split("\n")[0] ??
+    ""
+  );
 }
 
-const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : null);
+const short = (sha: string | null | undefined) =>
+  sha ? sha.slice(0, 7) : null;
 
 /**
  * The Elves SHA the install runs from: for a clone — HEAD; for the bunx package — the SHA of the spec bunx installed it
@@ -429,14 +506,20 @@ function sourceSha(src: string) {
   }
   if (npmRelease(src)) {
     const head: unknown = ownPackage(src).gitHead;
-    return typeof head === "string" && /^[0-9a-f]{40}$/.test(head) ? head : null;
+    return typeof head === "string" && /^[0-9a-f]{40}$/.test(head)
+      ? head
+      : null;
   }
-  const scope = path.basename(path.dirname(src)).startsWith("@") ? path.basename(path.dirname(src)) : null;
+  const scope = path.basename(path.dirname(src)).startsWith("@")
+    ? path.basename(path.dirname(src))
+    : null;
   const nm = scope ? path.dirname(path.dirname(src)) : path.dirname(src);
   if (path.basename(nm) !== "node_modules") return null;
   const name = scope ? `${scope}/${path.basename(src)}` : path.basename(src);
   try {
-    const spec: unknown = JSON.parse(readFileSync(path.join(nm, "..", "package.json"), "utf8")).dependencies?.[name];
+    const spec: unknown = JSON.parse(
+      readFileSync(path.join(nm, "..", "package.json"), "utf8"),
+    ).dependencies?.[name];
     return /#([0-9a-f]{40})$/.exec(String(spec ?? ""))?.[1] ?? null;
   } catch {
     return null;
@@ -444,9 +527,15 @@ function sourceSha(src: string) {
 }
 
 /** The package's own package.json; unreadable — empty. */
-function ownPackage(src: string): { name?: unknown; version?: unknown; gitHead?: unknown } {
+function ownPackage(src: string): {
+  name?: unknown;
+  version?: unknown;
+  gitHead?: unknown;
+} {
   try {
-    return JSON.parse(readFileSync(path.join(src, "package.json"), "utf8")) ?? {};
+    return (
+      JSON.parse(readFileSync(path.join(src, "package.json"), "utf8")) ?? {}
+    );
   } catch {
     return {};
   }
@@ -460,7 +549,9 @@ function ownPackage(src: string): { name?: unknown; version?: unknown; gitHead?:
 function npmRelease(src: string): string | null {
   if (existsSync(path.join(src, ".git"))) return null;
   const { name, version } = ownPackage(src);
-  return name === PACKAGE && typeof version === "string" ? releaseTag(version) : null;
+  return name === PACKAGE && typeof version === "string"
+    ? releaseTag(version)
+    : null;
 }
 
 /**
@@ -478,28 +569,40 @@ function releaseTag(version: string): string | null {
 
 /** Release tags in order: by date, then by patch number; negative — a is older. */
 function compareTags(a: string, b: string) {
-  const key = (tag: string) => (RELEASE_TAG.exec(tag) ?? []).slice(1).map((n) => Number(n ?? 0));
+  const key = (tag: string) =>
+    (RELEASE_TAG.exec(tag) ?? []).slice(1).map((n) => Number(n ?? 0));
   const [ka, kb] = [key(a), key(b)];
   return ka.reduce((r, n, i) => r || n - (kb[i] ?? 0), 0);
 }
 
 const lsRemote = (args: string[], cwd?: string) =>
-  execFileSync("git", ["ls-remote", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  execFileSync("git", ["ls-remote", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
 
 /**
  * Elves releases in ascending order — RELEASE_TAG tags from `git ls-remote --tags remote` (by date, then by patch
  * number); for an annotated tag — the commit SHA, not the tag object's. Other tags don't count. A git error throws.
  * @param remote a URL or a remote name in cwd
  */
-function releases(remote: string, cwd?: string): { tag: string; sha: string }[] {
+function releases(
+  remote: string,
+  cwd?: string,
+): { tag: string; sha: string }[] {
   const tags = new Map<string, string>();
   for (const line of lsRemote(["--tags", remote], cwd).split("\n")) {
     const [sha, ref = ""] = line.split("\t");
     const m = /^refs\/tags\/([^^]+)(\^\{\})?$/.exec(ref);
     // `tag^{}` comes after the tag: the annotated tag's commit
-    if (sha && m?.[1] && RELEASE_TAG.test(m[1]) && (m[2] || !tags.has(m[1]))) tags.set(m[1], sha);
+    if (sha && m?.[1] && RELEASE_TAG.test(m[1]) && (m[2] || !tags.has(m[1])))
+      tags.set(m[1], sha);
   }
-  return [...tags].map(([tag, sha]) => ({ tag, sha })).sort((a, b) => compareTags(a.tag, b.tag));
+  return [...tags]
+    .map(([tag, sha]) => ({ tag, sha }))
+    .sort((a, b) => compareTags(a.tag, b.tag));
 }
 
 /** The commit of the remote's HEAD — main; an empty repository — null. A git error throws. */
@@ -511,7 +614,8 @@ function mainHead(remote: string) {
 const LAUNCHED = "ELVES_LAUNCHED";
 
 /** Where releases and their history come from: ELVES_REPO (a mirror, tests) or GitHub. */
-const repoUrl = () => process.env.ELVES_REPO || `https://github.com/${SOURCE}.git`;
+const repoUrl = () =>
+  process.env.ELVES_REPO || `https://github.com/${SOURCE}.git`;
 
 /**
  * A copy follows Elves releases, not main. bunx installs a package by its spec once and then runs it from its cache
@@ -532,11 +636,20 @@ const repoUrl = () => process.env.ELVES_REPO || `https://github.com/${SOURCE}.gi
  */
 function toRelease(argv: string[]): number | null {
   const clone = existsSync(path.join(SRC, ".git"));
-  if (clone && (argv[0] !== "check" || !argv.includes("--hook") || process.env[LAUNCHED])) return null;
+  if (
+    clone &&
+    (argv[0] !== "check" || !argv.includes("--hook") || process.env[LAUNCHED])
+  )
+    return null;
   if (!clone) {
     const own = npmRelease(SRC);
-    if (own) return (release = own), argv[0] === "install" ? null : toLatestNpm(own, argv);
-    if (sourceSha(SRC)) return (release = process.env.ELVES_RELEASE || null), null;
+    if (own)
+      return (
+        (release = own),
+        argv[0] === "install" ? null : toLatestNpm(own, argv)
+      );
+    if (sourceSha(SRC))
+      return ((release = process.env.ELVES_RELEASE || null), null);
   }
   let to: { tag?: string; sha: string } | undefined;
   try {
@@ -545,13 +658,23 @@ function toRelease(argv: string[]): number | null {
   } catch (e) {
     throw new Error(`can't find out the latest Elves release — ${reason(e)}`);
   }
-  if (!to && !clone && samePath(SRC, path.join(os.homedir(), PLUGIN))) throw new Error("no Elves release and no main to run from — the machine's copy only launches one");
+  if (!to && !clone && samePath(SRC, path.join(os.homedir(), PLUGIN)))
+    throw new Error(
+      "no Elves release and no main to run from — the machine's copy only launches one",
+    );
   if (!to) return null;
   const env: NodeJS.ProcessEnv = { ...process.env, [LAUNCHED]: "1" };
   delete env.ELVES_RELEASE;
   if (to.tag) env.ELVES_RELEASE = to.tag;
-  const r = spawnSync("bunx", ["--silent", `github:${SOURCE}#${to.sha}`, ...argv], { stdio: "inherit", env });
-  if (r.error) throw new Error(`can't run ${to.tag ? `release ${to.tag}` : `Elves ${short(to.sha)}`} — ${reason(r.error)}`);
+  const r = spawnSync(
+    "bunx",
+    ["--silent", `github:${SOURCE}#${to.sha}`, ...argv],
+    { stdio: "inherit", env },
+  );
+  if (r.error)
+    throw new Error(
+      `can't run ${to.tag ? `release ${to.tag}` : `Elves ${short(to.sha)}`} — ${reason(r.error)}`,
+    );
   return r.status ?? 2;
 }
 
@@ -572,8 +695,13 @@ function toLatestNpm(own: string, argv: string[]): number | null {
   }
   if (!latest || compareTags(latest.tag, own) <= 0) return null;
   const env: NodeJS.ProcessEnv = { ...process.env, ELVES_RELEASE: latest.tag };
-  const r = spawnSync("bunx", ["--silent", `${PACKAGE}@${npmVersion(latest.tag)}`, ...argv], { stdio: "inherit", env });
-  if (r.error) throw new Error(`can't run release ${latest.tag} — ${reason(r.error)}`);
+  const r = spawnSync(
+    "bunx",
+    ["--silent", `${PACKAGE}@${npmVersion(latest.tag)}`, ...argv],
+    { stdio: "inherit", env },
+  );
+  if (r.error)
+    throw new Error(`can't run release ${latest.tag} — ${reason(r.error)}`);
   return r.status ?? 2;
 }
 
@@ -592,7 +720,12 @@ function linkText(target: string, dst: string, root: string) {
 function link(target: string, dst: string, root: string, what?: string) {
   const st = lstat(dst);
   if (st && !st.isSymbolicLink() && !(st.isFile() && st.size === 0)) {
-    return warn(`${path.relative(root, dst)} already exists and isn't a symlink — left as is`), false;
+    return (
+      warn(
+        `${path.relative(root, dst)} already exists and isn't a symlink — left as is`,
+      ),
+      false
+    );
   }
   const text = linkText(target, dst, root);
   const same = Boolean(st?.isSymbolicLink()) && readlinkSync(dst) === text;
@@ -604,12 +737,15 @@ function link(target: string, dst: string, root: string, what?: string) {
   if (st) rmSync(dst);
   mkdirSync(path.dirname(dst), { recursive: true });
   symlinkSync(text, dst);
-  note(`${path.relative(root, dst)} → ${path.relative(root, target)}${what ? ` (${what})` : ""}`);
+  note(
+    `${path.relative(root, dst)} → ${path.relative(root, target)}${what ? ` (${what})` : ""}`,
+  );
   return true;
 }
 
 /** Removes a directory or a symlink. */
-const remove = (p: string) => lstat(p) && rmSync(p, { recursive: true, force: true });
+const remove = (p: string) =>
+  lstat(p) && rmSync(p, { recursive: true, force: true });
 
 /** The directory's files (and symlinks) recursively: path from dir → full path. Finder's .DS_Store doesn't count. */
 function walk(dir: string, rel = "", out = new Map<string, string>()) {
@@ -624,7 +760,12 @@ function walk(dir: string, rel = "", out = new Map<string, string>()) {
 
 function sameFile(a: string, b: string) {
   const [sa, sb] = [lstatSync(a), lstatSync(b)];
-  if (sa.isSymbolicLink() || sb.isSymbolicLink()) return sa.isSymbolicLink() && sb.isSymbolicLink() && readlinkSync(a) === readlinkSync(b);
+  if (sa.isSymbolicLink() || sb.isSymbolicLink())
+    return (
+      sa.isSymbolicLink() &&
+      sb.isSymbolicLink() &&
+      readlinkSync(a) === readlinkSync(b)
+    );
   return readFileSync(a).equals(readFileSync(b));
 }
 
@@ -651,10 +792,21 @@ function sourceSkills(src: string) {
  * hooks, agents, `bin/` for the hooks' commands and every skill. Path in the copy → the source file.
  */
 function copyFiles(src: string): Map<string, string> {
-  const docs = readdirSync(path.join(src, "docs")).filter((f) => f.endsWith(".md") && statSync(path.join(src, "docs", f)).isFile());
-  const files = new Map(["AGENTS.md", "claude/CLAUDE.md", ...docs.map((f) => `docs/${f}`)].map((rel) => [rel, path.join(src, rel)]));
-  const dirs = [...PLUGIN_DIRS, ...sourceSkills(src).map((name) => `skills/${name}`)].filter((dir) => lstat(path.join(src, dir))?.isDirectory());
-  for (const dir of dirs) for (const [rel, file] of walk(path.join(src, dir))) files.set(path.join(dir, rel), file);
+  const docs = readdirSync(path.join(src, "docs")).filter(
+    (f) => f.endsWith(".md") && statSync(path.join(src, "docs", f)).isFile(),
+  );
+  const files = new Map(
+    ["AGENTS.md", "claude/CLAUDE.md", ...docs.map((f) => `docs/${f}`)].map(
+      (rel) => [rel, path.join(src, rel)],
+    ),
+  );
+  const dirs = [
+    ...PLUGIN_DIRS,
+    ...sourceSkills(src).map((name) => `skills/${name}`),
+  ].filter((dir) => lstat(path.join(src, dir))?.isDirectory());
+  for (const dir of dirs)
+    for (const [rel, file] of walk(path.join(src, dir)))
+      files.set(path.join(dir, rel), file);
   return files;
 }
 
@@ -682,26 +834,44 @@ function installPlugin(src: string, home: string, linkMode: boolean): boolean {
   const st = lstat(dst);
   const copy = Boolean(st?.isDirectory());
   if (st && !st.isSymbolicLink() && !(copy && ownPlugin(dst))) {
-    const text = "already exists and isn't the Elves plugin — left, nothing is installed; move it away to install Elves";
+    const text =
+      "already exists and isn't the Elves plugin — left, nothing is installed; move it away to install Elves";
     if (dry) change("~", dst, { note: text });
     else warn(`~/${PLUGIN} ${text}`);
     return false;
   }
-  if (copy && !existsSync(path.join(dst, PLUGIN_MANIFEST))) change("~", dst, { note: `the Elves plugin isn't loaded: no ${PLUGIN_MANIFEST} in it` });
+  if (copy && !existsSync(path.join(dst, PLUGIN_MANIFEST)))
+    change("~", dst, {
+      note: `the Elves plugin isn't loaded: no ${PLUGIN_MANIFEST} in it`,
+    });
   if (linkMode) {
-    if (copy && dry) return change("~", dst, { note: PLUGIN_NOTE }), true;
+    if (copy && dry) return (change("~", dst, { note: PLUGIN_NOTE }), true);
     if (copy) remove(dst);
     link(src, dst, home, PLUGIN_NOTE);
     if (dry || existsSync(path.join(dst, PLUGIN_MANIFEST))) return true;
-    return warn(`~/${PLUGIN} — the Elves plugin isn't loaded: no ${PLUGIN_MANIFEST} in ${src}`), true;
+    return (
+      warn(
+        `~/${PLUGIN} — the Elves plugin isn't loaded: no ${PLUGIN_MANIFEST} in ${src}`,
+      ),
+      true
+    );
   }
   if (copy && samePath(src, dst)) return true;
   const files = copyFiles(src);
   const manifest = path.join(dst, MANIFEST);
   const diff = () => diffTree(new Map([...files, [MANIFEST, manifest]]), dst);
-  if (dry) return copy ? diff() : change(st ? "~" : "+", dst, { note: PLUGIN_NOTE }), true;
+  if (dry)
+    return (
+      copy ? diff() : change(st ? "~" : "+", dst, { note: PLUGIN_NOTE }),
+      true
+    );
   const sha = sourceSha(src);
-  const text = JSON.stringify({ ...(sha ? { sha } : {}), ...(release ? { tag: release } : {}) }, null, 2) + "\n";
+  const text =
+    JSON.stringify(
+      { ...(sha ? { sha } : {}), ...(release ? { tag: release } : {}) },
+      null,
+      2,
+    ) + "\n";
   if (copy && !dryRun(diff).length) {
     if (readFileSync(manifest, "utf8") !== text) writeFileSync(manifest, text);
     return true;
@@ -713,8 +883,12 @@ function installPlugin(src: string, home: string, linkMode: boolean): boolean {
     mkdirSync(path.dirname(path.join(dst, rel)), { recursive: true });
     cpSync(file, path.join(dst, rel));
   }
-  const docs = [...files.keys()].filter((rel) => rel.startsWith("docs/")).length;
-  note(`~/${PLUGIN}/ ← AGENTS.md, claude/CLAUDE.md, docs/ (${docs}), skills/ (${sourceSkills(src).length}), hooks/, agents/, bin/ (${PLUGIN_NOTE})`);
+  const docs = [...files.keys()].filter((rel) =>
+    rel.startsWith("docs/"),
+  ).length;
+  note(
+    `~/${PLUGIN}/ ← AGENTS.md, claude/CLAUDE.md, docs/ (${docs}), skills/ (${sourceSkills(src).length}), hooks/, agents/, bin/ (${PLUGIN_NOTE})`,
+  );
   return true;
 }
 
@@ -749,8 +923,12 @@ function machineInstall(home: string): Manifest {
   const dst = path.join(home, PLUGIN);
   const st = lstat(dst);
   if (st?.isDirectory()) return readManifest(dst);
-  const to = st?.isSymbolicLink() ? path.resolve(path.dirname(dst), readlinkSync(dst)) : null;
-  return to && to !== path.join(home, OLD_CANON) ? { clone: to } : readManifest(home);
+  const to = st?.isSymbolicLink()
+    ? path.resolve(path.dirname(dst), readlinkSync(dst))
+    : null;
+  return to && to !== path.join(home, OLD_CANON)
+    ? { clone: to }
+    : readManifest(home);
 }
 
 /**
@@ -765,10 +943,20 @@ function oldSkillLinks(home: string, before: string[], skills: string[]) {
   for (const name of lstat(dir)?.isDirectory() ? readdirSync(dir) : []) {
     const dst = path.join(dir, name);
     const to = path.join(home, ".agents/skills", name);
-    if (!lstat(dst)?.isSymbolicLink() || path.resolve(dir, readlinkSync(dst)) !== to || !(before.includes(name) || skills.includes(name) || !existsSync(to))) continue;
-    const reason = skills.includes(name) ? `the Elves plugin gives elves:${name}` : "Elves no longer has it";
-    if (dry) change("-", dst, { note: `a skill link of a previous version: ${reason}` });
-    else rmSync(dst), note(`.claude/skills/${name} — removed: ${reason}`);
+    if (
+      !lstat(dst)?.isSymbolicLink() ||
+      path.resolve(dir, readlinkSync(dst)) !== to ||
+      !(before.includes(name) || skills.includes(name) || !existsSync(to))
+    )
+      continue;
+    const reason = skills.includes(name)
+      ? `the Elves plugin gives elves:${name}`
+      : "Elves no longer has it";
+    if (dry)
+      change("-", dst, {
+        note: `a skill link of a previous version: ${reason}`,
+      });
+    else (rmSync(dst), note(`.claude/skills/${name} — removed: ${reason}`));
   }
 }
 
@@ -801,14 +989,20 @@ const SLOT_WRAPPED = /^\. \.agents\/slot\.sh && ([^]*)$/;
  * A wrapper of a previous install (TRANSITIONS) — the command a string argument of slot: `PACKAGE_BUNX slot` of a
  * project on Yarn 2+ (#608, until #910); tools that read package.json scripts (knip) don't see the command.
  */
-const SLOT_STRING = new RegExp(String.raw`^${locale.escapeRe(PACKAGE_BUNX)} slot '((?:[^']|'\\'')*)'$`);
+const SLOT_STRING = new RegExp(
+  String.raw`^${locale.escapeRe(PACKAGE_BUNX)} slot '((?:[^']|'\\'')*)'$`,
+);
 /** The script's own command, without the slot wrapper of any install. */
-const unslot = (cmd: string) => SLOT_WRAPPED.exec(cmd)?.[1] ?? SLOT_STRING.exec(cmd)?.[1]?.replaceAll("'\\''", "'") ?? cmd;
+const unslot = (cmd: string) =>
+  SLOT_WRAPPED.exec(cmd)?.[1] ??
+  SLOT_STRING.exec(cmd)?.[1]?.replaceAll("'\\''", "'") ??
+  cmd;
 /**
  * Check scripts that go through the machine queue: `lint`, `typecheck`, `test`, `test:*`. Not `build` — hosting and
  * Docker run it, where the shim or the package may be missing; not watch — long-running, it would hold a slot for long.
  */
-const slotted = (name: string) => /^(?:lint|typecheck|test)$|^test:/.test(name) && !name.includes("watch");
+const slotted = (name: string) =>
+  /^(?:lint|typecheck|test)$|^test:/.test(name) && !name.includes("watch");
 /** A package.json script's command through the machine queue: `. SLOT_SHIM && <command>` — `bun run` sources the shim in its shell. */
 const slotWrap = (cmd: string) => `. ${SLOT_SHIM} && ${cmd}`;
 
@@ -821,7 +1015,9 @@ function slotShim(root: string) {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, SLOT_SHIM_TEXT);
   touch(SLOT_SHIM);
-  note(`${SLOT_SHIM} — the machine queue's shim: the slot script of the project's package`);
+  note(
+    `${SLOT_SHIM} — the machine queue's shim: the slot script of the project's package`,
+  );
 }
 
 /**
@@ -841,7 +1037,9 @@ function packageScripts(root: string) {
   try {
     pkg = JSON.parse(text);
   } catch {
-    return warn("package.json — not JSON: the project's checks aren't wrapped in the slot queue");
+    return warn(
+      "package.json — not JSON: the project's checks aren't wrapped in the slot queue",
+    );
   }
   const scripts = pkg.scripts;
   if (!scripts || typeof scripts !== "object") return;
@@ -855,20 +1053,26 @@ function packageScripts(root: string) {
     if (cmd === want) continue;
     scripts[name] = want;
     if (inner === cmd) outside.push(name);
-    else previous.push(name), (hidden ||= SLOT_STRING.test(cmd));
+    else (previous.push(name), (hidden ||= SLOT_STRING.test(cmd)));
   }
   if (!outside.length && !previous.length) return;
   if (dry) {
     const notes = [
       outside.length && `checks outside the slot queue: ${outside.join(", ")}`,
-      previous.length && `the slot wrapper of a previous install${hidden ? " — knip doesn't see the command" : ""}: ${previous.join(", ")}`,
+      previous.length &&
+        `the slot wrapper of a previous install${hidden ? " — knip doesn't see the command" : ""}: ${previous.join(", ")}`,
     ];
     return void change("~", file, { note: notes.filter(Boolean).join("; ") });
   }
   const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? 2;
-  writeFileSync(file, JSON.stringify(pkg, null, indent) + (text.endsWith("\n") ? "\n" : ""));
+  writeFileSync(
+    file,
+    JSON.stringify(pkg, null, indent) + (text.endsWith("\n") ? "\n" : ""),
+  );
   touch("package.json");
-  note(`package.json — checks through the machine queue (slot): ${[...outside, ...previous].join(", ")}`);
+  note(
+    `package.json — checks through the machine queue (slot): ${[...outside, ...previous].join(", ")}`,
+  );
 }
 
 /**
@@ -887,11 +1091,18 @@ const JSONC_COMMENT = new RegExp(`${JSON_STRING}|//[^\\n]*|/\\*[^]*?\\*/`, "g");
 const TRAILING_COMMA = new RegExp(`${JSON_STRING}|,(?=\\s*[}\\]])`, "g");
 
 /** turbo.json is JSONC: comments and trailing commas go, strings stay as they were. */
-const parseJsonc = (text: string) => JSON.parse(text.replace(JSONC_COMMENT, (_, s) => s ?? "").replace(TRAILING_COMMA, (_, s) => s ?? ""));
+const parseJsonc = (text: string) =>
+  JSON.parse(
+    text
+      .replace(JSONC_COMMENT, (_, s) => s ?? "")
+      .replace(TRAILING_COMMA, (_, s) => s ?? ""),
+  );
 
 /** A turbo variable mask: `*` — any characters, the rest — literally. */
 function envMatch(mask: string, name: string) {
-  const literal = mask.split("*").map((s) => s.replace(/[.+?^$|()[\]{}\\]/g, "\\$&"));
+  const literal = mask
+    .split("*")
+    .map((s) => s.replace(/[.+?^$|()[\]{}\\]/g, "\\$&"));
   return new RegExp(`^${literal.join(".*")}$`).test(name);
 }
 
@@ -906,14 +1117,23 @@ function envMatch(mask: string, name: string) {
 function turboEnv(root: string) {
   let scripts: unknown;
   try {
-    scripts = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).scripts;
+    scripts = JSON.parse(
+      readFileSync(path.join(root, "package.json"), "utf8"),
+    ).scripts;
   } catch {
     return;
   }
   if (!scripts || typeof scripts !== "object") return;
-  const cmds = Object.entries(scripts).flatMap(([name, cmd]) => (slotted(name) && typeof cmd === "string" ? [unslot(cmd)] : []));
-  if (!cmds.some((cmd) => TURBO.test(cmd) && !/--env-mode[= ]loose\b/.test(cmd))) return;
-  const name = ["turbo.json", "turbo.jsonc"].find((f) => existsSync(path.join(root, f)));
+  const cmds = Object.entries(scripts).flatMap(([name, cmd]) =>
+    slotted(name) && typeof cmd === "string" ? [unslot(cmd)] : [],
+  );
+  if (
+    !cmds.some((cmd) => TURBO.test(cmd) && !/--env-mode[= ]loose\b/.test(cmd))
+  )
+    return;
+  const name = ["turbo.json", "turbo.jsonc"].find((f) =>
+    existsSync(path.join(root, f)),
+  );
   if (!name) return;
   let cfg;
   try {
@@ -922,13 +1142,19 @@ function turboEnv(root: string) {
     return;
   }
   if (cfg?.envMode === "loose") return;
-  const list = (v: unknown) => (Array.isArray(v) ? v.filter((m): m is string => typeof m === "string") : []);
+  const list = (v: unknown) =>
+    Array.isArray(v) ? v.filter((m): m is string => typeof m === "string") : [];
   const masks = [...list(cfg?.globalPassThroughEnv), ...list(cfg?.globalEnv)];
-  const negated = (m: string, v: string) => m.startsWith("!") && envMatch(m.slice(1), v);
-  const reaches = (v: string) => masks.some((m) => !m.startsWith("!") && envMatch(m, v)) && !masks.some((m) => negated(m, v));
+  const negated = (m: string, v: string) =>
+    m.startsWith("!") && envMatch(m.slice(1), v);
+  const reaches = (v: string) =>
+    masks.some((m) => !m.startsWith("!") && envMatch(m, v)) &&
+    !masks.some((m) => negated(m, v));
   const missing = SLOT_ENV.filter((v) => !reaches(v));
   if (!missing.length) return;
-  const keep = list(cfg?.globalPassThroughEnv).filter((m) => !SLOT_ENV.some((v) => negated(m, v)));
+  const keep = list(cfg?.globalPassThroughEnv).filter(
+    (m) => !SLOT_ENV.some((v) => negated(m, v)),
+  );
   const line = `"globalPassThroughEnv": [${[...keep, ...missing.filter((v) => !keep.includes(v))].map((m) => JSON.stringify(m)).join(", ")}]`;
   const why = `${missing.join(", ")} ${missing.length > 1 ? "don't reach" : "doesn't reach"} the runner: turbo in strict env mode passes to tasks only the variables named in ${name}`;
   const text = `${why} — put at its root ${line}`;
@@ -949,12 +1175,18 @@ const COMPOSE_UP = /\bdocker(?:\s+|-)compose\b(?:\s+(?!up\b)[^\s;&|]+)*\s+up\b/;
 function composeOutsideQueue(root: string) {
   let scripts: unknown;
   try {
-    scripts = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).scripts;
+    scripts = JSON.parse(
+      readFileSync(path.join(root, "package.json"), "utf8"),
+    ).scripts;
   } catch {
     return;
   }
   if (!scripts || typeof scripts !== "object") return;
-  const names = Object.entries(scripts).flatMap(([name, cmd]) => (typeof cmd === "string" && unslot(cmd) === cmd && COMPOSE_UP.test(cmd) ? [name] : []));
+  const names = Object.entries(scripts).flatMap(([name, cmd]) =>
+    typeof cmd === "string" && unslot(cmd) === cmd && COMPOSE_UP.test(cmd)
+      ? [name]
+      : [],
+  );
   if (!names.length) return;
   const text = `${names.join(", ")} — ${names.length > 1 ? "bring" : "brings"} a stack up with docker compose up outside the machine queue (slot): its start chokes neighbors' runs — bring it up with \`${PACKAGE_RUN} task-env up\`, it waits for the queue until the containers are healthy`;
   if (dry) change("!", path.join(root, "package.json"), { note: text });
@@ -967,19 +1199,42 @@ function composeOutsideQueue(root: string) {
  * of a reference that is no longer a rule (its `paths:` gone, the reference removed) goes; someone else's rule stays.
  */
 function claudeRules(src: string, root: string) {
-  link(path.join(root, PLUGIN, "AGENTS.md"), path.join(root, RULES.agents), root);
-  link(path.join(root, PLUGIN, "claude/CLAUDE.md"), path.join(root, RULES.claude), root);
+  link(
+    path.join(root, PLUGIN, "AGENTS.md"),
+    path.join(root, RULES.agents),
+    root,
+  );
+  link(
+    path.join(root, PLUGIN, "claude/CLAUDE.md"),
+    path.join(root, RULES.claude),
+    root,
+  );
   const rules = pathRules(src);
-  for (const r of rules) link(path.join(root, PLUGIN, "docs", r.file), path.join(root, ruleOf(r.file)), root, `loads with ${r.paths.join(", ")}`);
+  for (const r of rules)
+    link(
+      path.join(root, PLUGIN, "docs", r.file),
+      path.join(root, ruleOf(r.file)),
+      root,
+      `loads with ${r.paths.join(", ")}`,
+    );
   const dir = path.join(root, ".claude/rules");
   const wanted = new Set(rules.map((r) => path.basename(ruleOf(r.file))));
   for (const f of lstat(dir)?.isDirectory() ? readdirSync(dir) : []) {
     const p = path.join(dir, f);
     if (wanted.has(f) || !lstat(p)?.isSymbolicLink()) continue;
     const to = path.resolve(dir, readlinkSync(p));
-    if (![PLUGIN, OLD_CANON].some((canon) => to.startsWith(path.join(root, canon, "docs") + path.sep))) continue;
+    if (
+      ![PLUGIN, OLD_CANON].some((canon) =>
+        to.startsWith(path.join(root, canon, "docs") + path.sep),
+      )
+    )
+      continue;
     if (dry) change("-", p, { note: "the reference is no longer a rule" });
-    else rmSync(p), note(`${path.relative(root, p)} — removed: the reference is no longer a rule`);
+    else
+      (rmSync(p),
+        note(
+          `${path.relative(root, p)} — removed: the reference is no longer a rule`,
+        ));
   }
 }
 
@@ -1007,7 +1262,11 @@ export function pathRules(src: string): { file: string; paths: string[] }[] {
 export function pathsOf(md: string): string[] {
   const fm = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(md)?.[1];
   const list = fm && /^paths:\n((?:[ \t]+-[^\n]*(?:\n|$))+)/m.exec(fm)?.[1];
-  return list ? [...list.matchAll(/^[ \t]+-[ \t]+["']?([^"'\n]+?)["']?[ \t]*$/gm)].map((m) => m[1]!) : [];
+  return list
+    ? [...list.matchAll(/^[ \t]+-[ \t]+["']?([^"'\n]+?)["']?[ \t]*$/gm)].map(
+        (m) => m[1]!,
+      )
+    : [];
 }
 
 /** A settings.json as an object: no file, not JSON or not an object — null. */
@@ -1023,19 +1282,34 @@ function readSettings(file: string): Record<string, unknown> | null {
  * Claude Code settings without the hook handlers `ours` knows by their command, by event: the user's own settings and
  * hooks stay as they were; a group, an event or `hooks` left empty goes. None of ours — null.
  */
-function withoutHooks(settings: Record<string, unknown>, ours: Record<string, (command: string) => boolean>): Record<string, unknown> | null {
+function withoutHooks(
+  settings: Record<string, unknown>,
+  ours: Record<string, (command: string) => boolean>,
+): Record<string, unknown> | null {
   type Groups = { hooks?: { command?: unknown }[] }[];
-  const hooks = asObject(settings.hooks) as Record<string, Groups | undefined> | undefined;
+  const hooks = asObject(settings.hooks) as
+    Record<string, Groups | undefined> | undefined;
   if (!hooks) return null;
-  const mine = (event: string) => (h: { command?: unknown }) => typeof h.command === "string" && ours[event]!(h.command);
-  const events = Object.keys(ours).filter((e) => Array.isArray(hooks[e]) && hooks[e].some((g) => (g.hooks ?? []).some(mine(e))));
+  const mine = (event: string) => (h: { command?: unknown }) =>
+    typeof h.command === "string" && ours[event]!(h.command);
+  const events = Object.keys(ours).filter(
+    (e) =>
+      Array.isArray(hooks[e]) &&
+      hooks[e].some((g) => (g.hooks ?? []).some(mine(e))),
+  );
   if (!events.length) return null;
   const out: Record<string, Groups | undefined> = { ...hooks };
   for (const e of events) {
-    const rest = hooks[e]!.map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => !mine(e)(h)) })).filter((g) => g.hooks.length);
+    const rest = hooks[e]!.map((g) => ({
+      ...g,
+      hooks: (g.hooks ?? []).filter((h) => !mine(e)(h)),
+    })).filter((g) => g.hooks.length);
     out[e] = rest.length ? rest : undefined;
   }
-  return { ...settings, hooks: Object.values(out).some(Boolean) ? out : undefined };
+  return {
+    ...settings,
+    hooks: Object.values(out).some(Boolean) ? out : undefined,
+  };
 }
 
 /**
@@ -1054,7 +1328,8 @@ function oldHooks(home: string) {
 }
 
 /** What the install and a dry run say about the cloud session's hook of a previous version (`oldCloudHook`). */
-const OLD_CLOUD_HOOK = "the cloud session's SessionStart hook of a previous version: the flow doesn't support cloud sessions";
+const OLD_CLOUD_HOOK =
+  "the cloud session's SessionStart hook of a previous version: the flow doesn't support cloud sessions";
 
 /**
  * The cloud session's SessionStart hook a previous version put into a project's and an Elves clone's
@@ -1066,19 +1341,31 @@ const OLD_CLOUD_HOOK = "the cloud session's SessionStart hook of a previous vers
 function oldCloudHook(root: string) {
   const file = path.join(root, PROJECT_SETTINGS);
   const settings = readSettings(file);
-  const out = settings && withoutHooks(settings, { SessionStart: (c) => c.includes("CLAUDE_CODE_REMOTE") && c.includes("check --hook") });
+  const out =
+    settings &&
+    withoutHooks(settings, {
+      SessionStart: (c) =>
+        c.includes("CLAUDE_CODE_REMOTE") && c.includes("check --hook"),
+    });
   if (!out) return;
-  if (dry) return void change(isEmpty(out) ? "-" : "~", file, { note: OLD_CLOUD_HOOK });
+  if (dry)
+    return void change(isEmpty(out) ? "-" : "~", file, {
+      note: OLD_CLOUD_HOOK,
+    });
   putSettings(file, out);
   touch(PROJECT_SETTINGS);
   note(`${PROJECT_SETTINGS} — removed ${OLD_CLOUD_HOOK}`);
 }
 
 /** Nothing left in a settings object: every key undefined. */
-const isEmpty = (o: Record<string, unknown>) => !Object.values(o).some((v) => v !== undefined);
+const isEmpty = (o: Record<string, unknown>) =>
+  !Object.values(o).some((v) => v !== undefined);
 
 /** A plain JSON object, not an array; anything else — undefined. */
-const asObject = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+const asObject = (v: unknown) =>
+  v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 /**
  * The project's `.claude/settings.json` as the install leaves it (`oldCloudHook`, `askRules`): written, or — nothing
@@ -1090,7 +1377,8 @@ function putSettings(file: string, out: Record<string, unknown>) {
     return writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
   }
   rmSync(file, { force: true });
-  if (existsSync(path.dirname(file)) && !readdirSync(path.dirname(file)).length) rmSync(path.dirname(file), { recursive: true });
+  if (existsSync(path.dirname(file)) && !readdirSync(path.dirname(file)).length)
+    rmSync(path.dirname(file), { recursive: true });
 }
 
 /**
@@ -1098,10 +1386,15 @@ function putSettings(file: string, out: Record<string, unknown>) {
  * are the canon's «only on an explicit yes» held by the app itself — on any subcommand of a compound command, in the
  * app's auto permission mode too, a subagent's prompt in the main session. Exactly these strings are ours.
  */
-const ASK_RULES = ["Bash(git commit *)", "Bash(git push *)", "Bash(gh pr merge *)"];
+const ASK_RULES = [
+  "Bash(git commit *)",
+  "Bash(git push *)",
+  "Bash(gh pr merge *)",
+];
 
 /** What the install and a dry run say about the ask rules (`askRules`). */
-const ASK_NOTE = "permissions.ask: git commit, git push and gh pr merge — Claude Code asks the owner (a project without auto)";
+const ASK_NOTE =
+  "permissions.ask: git commit, git push and gh pr merge — Claude Code asks the owner (a project without auto)";
 
 /**
  * The ask rules (ASK_RULES) in the project's `.claude/settings.json`: without auto — added after the project's own
@@ -1119,16 +1412,26 @@ function askRules(root: string, auto: boolean) {
     } catch {
       if (auto) return;
       const text = `not JSON: add yourself to permissions.ask ${ASK_RULES.map((r) => JSON.stringify(r)).join(", ")}`;
-      return void (dry ? change("!", file, { note: text }) : warn(`${PROJECT_SETTINGS} — ${text}`));
+      return void (dry
+        ? change("!", file, { note: text })
+        : warn(`${PROJECT_SETTINGS} — ${text}`));
     }
   }
   const permissions = asObject(settings.permissions) ?? {};
   const ask: unknown[] = Array.isArray(permissions.ask) ? permissions.ask : [];
-  const want = auto ? ask.filter((r) => !ASK_RULES.includes(r as string)) : [...ask, ...ASK_RULES.filter((r) => !ask.includes(r))];
+  const want = auto
+    ? ask.filter((r) => !ASK_RULES.includes(r as string))
+    : [...ask, ...ASK_RULES.filter((r) => !ask.includes(r))];
   if (want.length === ask.length) return;
   const perms = { ...permissions, ask: want.length ? want : undefined };
-  if (dry) return void (auto || change(existsSync(file) ? "~" : "+", file, { note: ASK_NOTE }));
-  putSettings(file, { ...settings, permissions: isEmpty(perms) ? undefined : perms });
+  if (dry)
+    return void (
+      auto || change(existsSync(file) ? "~" : "+", file, { note: ASK_NOTE })
+    );
+  putSettings(file, {
+    ...settings,
+    permissions: isEmpty(perms) ? undefined : perms,
+  });
   touch(PROJECT_SETTINGS);
   note(`${PROJECT_SETTINGS} — ${auto ? "removed " : ""}${ASK_NOTE}`);
 }
@@ -1151,7 +1454,12 @@ function worktreeInclude(root: string) {
   if (!missing.length) return;
   const what = `${missing.join(", ")}: Claude Code copies the git-ignored local env files into a new worktree`;
   if (dry) return void change(text ? "~" : "+", file, { note: what });
-  writeFileSync(file, (text && !text.endsWith("\n") ? text + "\n" : text) + missing.join("\n") + "\n");
+  writeFileSync(
+    file,
+    (text && !text.endsWith("\n") ? text + "\n" : text) +
+      missing.join("\n") +
+      "\n",
+  );
   touch(WORKTREE_INCLUDE);
   note(`${WORKTREE_INCLUDE} — ${what}`);
 }
@@ -1161,12 +1469,18 @@ function withoutBlock(text: string, begin: string, end: string, joint: string) {
   const b = text.indexOf(begin);
   const e = text.indexOf(end, b);
   if (b < 0 || e < 0) return text;
-  const rest = [text.slice(0, b).replace(/\n+$/, ""), text.slice(e + end.length).replace(/^\n+|\n+$/g, "")].filter(Boolean).join(joint);
+  const rest = [
+    text.slice(0, b).replace(/\n+$/, ""),
+    text.slice(e + end.length).replace(/^\n+|\n+$/g, ""),
+  ]
+    .filter(Boolean)
+    .join(joint);
   return rest ? rest + "\n" : "";
 }
 
 /** What the install and a dry run say about the block of a previous version (`oldAgentsBlock`). */
-const OLD_BLOCK_NOTE = "the block of a previous version linking to the canon: Claude Code loads the canon by the machine's rules";
+const OLD_BLOCK_NOTE =
+  "the block of a previous version linking to the canon: Claude Code loads the canon by the machine's rules";
 
 /**
  * The block linking to the canon on the machine a previous version put into the project's AGENTS.md (until #957) goes:
@@ -1177,7 +1491,12 @@ function oldAgentsBlock(root: string) {
   const file = path.join(root, "AGENTS.md");
   if (!existsSync(file)) return;
   const text = readFileSync(file, "utf8");
-  const out = withoutBlock(text, "<!-- elves:begin", "<!-- elves:end -->", "\n\n");
+  const out = withoutBlock(
+    text,
+    "<!-- elves:begin",
+    "<!-- elves:end -->",
+    "\n\n",
+  );
   if (out === text) return;
   if (dry) return void change(out ? "~" : "-", file, { note: OLD_BLOCK_NOTE });
   if (out) writeFileSync(file, out);
@@ -1204,10 +1523,15 @@ const glob = (p: string) => p.replace(/[\\*?[]/g, "\\$&");
  * Order of the block's lines: the directory exception `!/a/`, then `/a/*` — the rest of its contents is ignored again,
  * then deeper exceptions.
  */
-const giKey = (line: string) => line.replace(/^!?\//, "").replace(/\/$/, "/\0").replace(/\/\*$/, "/\x01");
+const giKey = (line: string) =>
+  line.replace(/^!?\//, "").replace(/\/$/, "/\0").replace(/\/\*$/, "/\x01");
 
 /** Directories above a path from the root: `a/b/c` → `a`, `a/b`. */
-const dirsAbove = (p: string) => p.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+const dirsAbove = (p: string) =>
+  p
+    .split("/")
+    .slice(0, -1)
+    .map((_, i, parts) => parts.slice(0, i + 1).join("/"));
 
 /**
  * Which of the paths (from the project root) the project's git ignores: path → the rule `<source>:<line> «<pattern>»`.
@@ -1217,16 +1541,31 @@ const dirsAbove = (p: string) => p.split("/").slice(0, -1).map((_, i, parts) => 
 function ignoredBy(root: string, paths: string[]) {
   const out = new Map<string, { rule: string; local: boolean }>();
   if (!paths.length) return out;
-  const r = spawnSync("git", ["-C", root, "check-ignore", "-v", "-z", "--stdin"], { input: paths.join("\0") + "\0", encoding: "utf8" });
+  const r = spawnSync(
+    "git",
+    ["-C", root, "check-ignore", "-v", "-z", "--stdin"],
+    { input: paths.join("\0") + "\0", encoding: "utf8" },
+  );
   if (r.error) throw r.error;
-  if (r.status !== 0 && r.status !== 1) throw new Error(`git check-ignore — ${String(r.stderr).trim().split("\n")[0]}`);
+  if (r.status !== 0 && r.status !== 1)
+    throw new Error(
+      `git check-ignore — ${String(r.stderr).trim().split("\n")[0]}`,
+    );
   const home = os.homedir();
   const fields = r.stdout.split("\0");
   for (let i = 0; i + 3 < fields.length; i += 4) {
-    const [source = "", line = "", pattern = "", p = ""] = fields.slice(i, i + 4);
+    const [source = "", line = "", pattern = "", p = ""] = fields.slice(
+      i,
+      i + 4,
+    );
     if (pattern.startsWith("!")) continue; // -v names exceptions too: the path isn't ignored
-    const shown = source.startsWith(home + path.sep) ? `~${source.slice(home.length)}` : source;
-    out.set(p, { rule: `${shown}:${line} «${pattern}»`, local: !path.isAbsolute(source) && path.basename(source) === ".gitignore" });
+    const shown = source.startsWith(home + path.sep)
+      ? `~${source.slice(home.length)}`
+      : source;
+    out.set(p, {
+      rule: `${shown}:${line} «${pattern}»`,
+      local: !path.isAbsolute(source) && path.basename(source) === ".gitignore",
+    });
   }
   return out;
 }
@@ -1244,8 +1583,15 @@ const PROJECT_SETTINGS = ".claude/settings.json";
  * project's own, if any: an ignored one stays ignored.
  */
 function flowFiles(root: string) {
-  const files = [MANIFEST, SLOT_SHIM, WORKTREE_INCLUDE, ...(autoOf(root) ? [] : [PROJECT_SETTINGS])];
-  return files.filter((p) => lstat(path.join(root, p))?.isDirectory() === false);
+  const files = [
+    MANIFEST,
+    SLOT_SHIM,
+    WORKTREE_INCLUDE,
+    ...(autoOf(root) ? [] : [PROJECT_SETTINGS]),
+  ];
+  return files.filter(
+    (p) => lstat(path.join(root, p))?.isDirectory() === false,
+  );
 }
 
 interface Ignored {
@@ -1264,7 +1610,9 @@ function giRound(root: string, files: string[]) {
   const lines: string[] = [];
   const found = new Map<string, Ignored>();
   if (!ignored.size) return { lines, found };
-  const dirs = ignoredBy(root, [...new Set([...ignored.keys()].flatMap(dirsAbove))]);
+  const dirs = ignoredBy(root, [
+    ...new Set([...ignored.keys()].flatMap(dirsAbove)),
+  ]);
   for (const [file, own] of ignored) {
     const above = dirsAbove(file);
     const top = above.find((d) => dirs.has(d));
@@ -1275,7 +1623,8 @@ function giRound(root: string, files: string[]) {
     } else if (!rule.local) {
       found.set(top + "/", { rule: rule.rule, personal: true });
     } else {
-      for (const d of above.slice(above.indexOf(top))) lines.push(`!/${glob(d)}/`, `/${glob(d)}/*`);
+      for (const d of above.slice(above.indexOf(top)))
+        lines.push(`!/${glob(d)}/`, `/${glob(d)}/*`);
       lines.push(`!/${glob(file)}`);
       found.set(top + "/", { rule: rule.rule });
     }
@@ -1285,8 +1634,11 @@ function giRound(root: string, files: string[]) {
 
 /** Why a path is ignored: the rule and, if an exception can't un-ignore it, what to do. */
 function ignoredNote(i: Ignored, stuck: boolean) {
-  if (i.personal) return `${i.rule}: the directory is excluded outside the project, an exception in the project's .gitignore would hide the rest of it for everyone — fix the rule`;
-  return stuck ? `${i.rule}: an exception at the end of .gitignore doesn't un-ignore it — fix the rule` : i.rule;
+  if (i.personal)
+    return `${i.rule}: the directory is excluded outside the project, an exception in the project's .gitignore would hide the rest of it for everyone — fix the rule`;
+  return stuck
+    ? `${i.rule}: an exception at the end of .gitignore doesn't un-ignore it — fix the rule`
+    : i.rule;
 }
 
 /**
@@ -1306,7 +1658,11 @@ function gitignoreFlow(root: string) {
   const files = flowFiles(root);
   const file = path.join(root, ".gitignore");
   if (dry) {
-    for (const [p, i] of giRound(root, files).found) change("❌", path.join(root, p), { note: ignoredNote(i, false), manual: Boolean(i.personal) });
+    for (const [p, i] of giRound(root, files).found)
+      change("❌", path.join(root, p), {
+        note: ignoredNote(i, false),
+        manual: Boolean(i.personal),
+      });
     return false;
   }
   const before = existsSync(file) ? readFileSync(file, "utf8") : "";
@@ -1329,18 +1685,26 @@ function gitignoreFlow(root: string) {
         break;
       }
       for (const [p, i] of r.found) fixed.set(p, i);
-      lines = [...new Set([...lines, ...fresh])].sort((a, b) => (giKey(a) < giKey(b) ? -1 : 1));
+      lines = [...new Set([...lines, ...fresh])].sort((a, b) =>
+        giKey(a) < giKey(b) ? -1 : 1,
+      );
       put(withGiBlock(base, lines));
     }
   } catch (e) {
     put(before);
-    return warn(`.gitignore not checked — ${reason(e)}`), false;
+    return (warn(`.gitignore not checked — ${reason(e)}`), false);
   }
   const after = withGiBlock(base, lines);
   put(after);
   for (const p of stuck.keys()) fixed.delete(p);
-  if (fixed.size) note(`.gitignore — Elves exceptions: git ignored ${[...fixed].map(([p, i]) => `${p} (${i.rule})`).join(", ")}`);
-  else if (after !== before && !lines.length) note(".gitignore — the Elves exceptions block removed: git doesn't ignore flow files");
+  if (fixed.size)
+    note(
+      `.gitignore — Elves exceptions: git ignored ${[...fixed].map(([p, i]) => `${p} (${i.rule})`).join(", ")}`,
+    );
+  else if (after !== before && !lines.length)
+    note(
+      ".gitignore — the Elves exceptions block removed: git doesn't ignore flow files",
+    );
   for (const [p, i] of stuck) fail(`${p} — ${ignoredNote(i, true)}`);
   if (after !== before) touch(".gitignore");
   return after !== before;
@@ -1349,7 +1713,12 @@ function gitignoreFlow(root: string) {
 /** The git repository root of the current directory; null — not a repository. */
 function gitRoot() {
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+    return (
+      execFileSync("git", ["rev-parse", "--show-toplevel"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim() || null
+    );
   } catch {
     return null;
   }
@@ -1363,7 +1732,10 @@ function projectRoot() {
 /** An Elves clone — its package is PACKAGE: its canon is the root AGENTS.md, the flow needn't be installed into it. */
 function isElvesClone(root: string) {
   try {
-    return JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).name === PACKAGE;
+    return (
+      JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).name ===
+      PACKAGE
+    );
   } catch {
     return false;
   }
@@ -1382,9 +1754,13 @@ const LANGUAGE_CODE = locale.LANGUAGE_CODE;
 const languageOf = (root: string) => locale.projectLanguage(root);
 
 /** Lines with the project's mode and language in `check` output: the session start (hook) sees them. */
-const modeLines = (root: string) => [`  tasks: ${autoOf(root) ? "entirely by itself" : "with permission"}`, `  language: ${languageOf(root)}`];
+const modeLines = (root: string) => [
+  `  tasks: ${autoOf(root) ? "entirely by itself" : "with permission"}`,
+  `  language: ${languageOf(root)}`,
+];
 
-const CLONE_NOTE = "an Elves clone: the flow isn't installed into it — the canon is at its root";
+const CLONE_NOTE =
+  "an Elves clone: the flow isn't installed into it — the canon is at its root";
 
 /**
  * An Elves clone: of the install it gets only the manifest — the mode, the language and the fields the project writes
@@ -1412,8 +1788,11 @@ const ownLabel = () => release ?? short(sourceSha(SRC)) ?? "SHA unknown";
 /** The project's PACKAGE in package.json — devDependencies or dependencies: the spec; none — undefined. */
 function projectPackage(root: string): string | undefined {
   try {
-    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
-    const spec: unknown = pkg?.devDependencies?.[PACKAGE] ?? pkg?.dependencies?.[PACKAGE];
+    const pkg = JSON.parse(
+      readFileSync(path.join(root, "package.json"), "utf8"),
+    );
+    const spec: unknown =
+      pkg?.devDependencies?.[PACKAGE] ?? pkg?.dependencies?.[PACKAGE];
     return typeof spec === "string" ? spec : undefined;
   } catch {
     return undefined;
@@ -1421,7 +1800,8 @@ function projectPackage(root: string): string | undefined {
 }
 
 /** The project's package version for the output: the release tag of an exact version, otherwise the spec as is. */
-const shownPackage = (spec: string | undefined) => (spec === undefined ? `without ${PACKAGE}` : (releaseTag(spec) ?? spec));
+const shownPackage = (spec: string | undefined) =>
+  spec === undefined ? `without ${PACKAGE}` : (releaseTag(spec) ?? spec);
 
 /**
  * The fields of a project's manifest the project writes itself — the task stack settings (`env`, the task-env skill)
@@ -1435,8 +1815,17 @@ const CARRIED_FIELDS = ["env", "batch"] as const;
  */
 function manifestText(root: string, auto: boolean, language: string) {
   const m = readManifest(root);
-  const carried = CARRIED_FIELDS.filter((k) => m[k] !== undefined).map((k) => [k, m[k]]);
-  return JSON.stringify({ auto, language, ...Object.fromEntries(carried) }, null, 2) + "\n";
+  const carried = CARRIED_FIELDS.filter((k) => m[k] !== undefined).map((k) => [
+    k,
+    m[k],
+  ]);
+  return (
+    JSON.stringify(
+      { auto, language, ...Object.fromEntries(carried) },
+      null,
+      2,
+    ) + "\n"
+  );
 }
 
 /**
@@ -1480,30 +1869,63 @@ function packageDependency(root: string, version: string | null) {
   } catch {
     return; // packageScripts names it
   }
-  const section = asObject(pkg.dependencies)?.[PACKAGE] !== undefined ? "dependencies" : "devDependencies";
+  const section =
+    asObject(pkg.dependencies)?.[PACKAGE] !== undefined
+      ? "dependencies"
+      : "devDependencies";
   const deps = asObject(pkg[section]) ?? {};
   const have = deps[PACKAGE];
   if (!version) {
-    if (have === undefined) warn(`package.json — ${PACKAGE} isn't added: this installer isn't a release (a clone or no releases yet) — a release adds it: ${RUN} install`);
+    if (have === undefined)
+      warn(
+        `package.json — ${PACKAGE} isn't added: this installer isn't a release (a clone or no releases yet) — a release adds it: ${RUN} install`,
+      );
     return;
   }
   if (have === version) return;
   const was = typeof have === "string" ? `${have} → ` : "";
-  if (dry) return void change("~", file, { note: `${PACKAGE} ${was || "none → "}${version}` });
+  if (dry)
+    return void change("~", file, {
+      note: `${PACKAGE} ${was || "none → "}${version}`,
+    });
   const entries = Object.entries(deps);
   const at = entries.findIndex(([name]) => name > PACKAGE);
-  if (have === undefined) entries.splice(at < 0 ? entries.length : at, 0, [PACKAGE, version]);
-  pkg[section] = have === undefined ? Object.fromEntries(entries) : { ...deps, [PACKAGE]: version };
+  if (have === undefined)
+    entries.splice(at < 0 ? entries.length : at, 0, [PACKAGE, version]);
+  pkg[section] =
+    have === undefined
+      ? Object.fromEntries(entries)
+      : { ...deps, [PACKAGE]: version };
   const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? 2;
-  writeFileSync(file, JSON.stringify(pkg, null, indent) + (text.endsWith("\n") ? "\n" : ""));
+  writeFileSync(
+    file,
+    JSON.stringify(pkg, null, indent) + (text.endsWith("\n") ? "\n" : ""),
+  );
   touch("package.json");
   const pm = packageManager(root);
   const cmd = "bun install";
-  if (!pm.lockfile) return note(`package.json — ${PACKAGE} ${was}${version}; no lockfile — install the dependencies: ${cmd}`);
-  const r = spawnSync("bun", ["install"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: PM_TIMEOUT });
+  if (!pm.lockfile)
+    return note(
+      `package.json — ${PACKAGE} ${was}${version}; no lockfile — install the dependencies: ${cmd}`,
+    );
+  const r = spawnSync("bun", ["install"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: PM_TIMEOUT,
+  });
   if (r.error || r.status !== 0) {
-    const why = r.error ? r.error.message : (`${r.stderr}\n${r.stdout}`.split("\n").find((l) => /error/i.test(l)) ?? `exit code ${r.status ?? r.signal}`).trim();
-    return warn(`package.json — ${PACKAGE} ${was}${version}, but ${pm.lockfile} isn't updated: ${cmd} — ${why}; run it yourself`);
+    const why = r.error
+      ? r.error.message
+      : (
+          `${r.stderr}\n${r.stdout}`
+            .split("\n")
+            .find((l) => /error/i.test(l)) ??
+          `exit code ${r.status ?? r.signal}`
+        ).trim();
+    return warn(
+      `package.json — ${PACKAGE} ${was}${version}, but ${pm.lockfile} isn't updated: ${cmd} — ${why}; run it yourself`,
+    );
   }
   touch(pm.lockfile);
   note(`package.json, ${pm.lockfile} — ${PACKAGE} ${was}${version} (${cmd})`);
@@ -1516,7 +1938,11 @@ function packageDependency(root: string, version: string | null) {
  * edit. auto and language — the project's mode and language; only `install` sets them (a flag or a question in the
  * terminal), `update` and `check` go with the manifest's previous value.
  */
-function installProject(root: string, auto = autoOf(root), language = languageOf(root)) {
+function installProject(
+  root: string,
+  auto = autoOf(root),
+  language = languageOf(root),
+) {
   projectManifest(root, auto, language);
   slotShim(root);
   oldAgentsBlock(root);
@@ -1539,19 +1965,30 @@ function installProject(root: string, auto = autoOf(root), language = languageOf
  * the file isn't touched. A transition (TRANSITIONS).
  */
 function oldAgentsDir(home: string) {
-  const skills = (readManifest(home).skills ?? []).map((name) => `.agents/skills/${name}`);
-  const found = [...skills, OLD_CANON, MANIFEST].filter((rel) => lstat(path.join(home, rel)));
+  const skills = (readManifest(home).skills ?? []).map(
+    (name) => `.agents/skills/${name}`,
+  );
+  const found = [...skills, OLD_CANON, MANIFEST].filter((rel) =>
+    lstat(path.join(home, rel)),
+  );
   if (!found.length) return;
   for (const rel of found) {
     const why = `a previous version's: Elves on the machine is ~/${PLUGIN}`;
     if (dry) change("-", path.join(home, rel), { note: why });
-    else remove(path.join(home, rel)), note(`~/${rel} — removed: ${why}`);
+    else (remove(path.join(home, rel)), note(`~/${rel} — removed: ${why}`));
   }
   if (dry) return;
-  for (const dir of [".agents/skills", ".agents"].map((rel) => path.join(home, rel))) if (lstat(dir)?.isDirectory() && !readdirSync(dir).length) rmSync(dir, { recursive: true });
+  for (const dir of [".agents/skills", ".agents"].map((rel) =>
+    path.join(home, rel),
+  ))
+    if (lstat(dir)?.isDirectory() && !readdirSync(dir).length)
+      rmSync(dir, { recursive: true });
   const settings = path.join(home, ".claude/settings.json");
   const text = existsSync(settings) ? readFileSync(settings, "utf8") : "";
-  if (skills.some((rel) => text.includes(`${rel}/`))) warn(`~/.claude/settings.json names ~/.agents/skills/<name> in your rules — the path is ~/${PLUGIN}/skills/<name> now: change it yourself, install doesn't`);
+  if (skills.some((rel) => text.includes(`${rel}/`)))
+    warn(
+      `~/.claude/settings.json names ~/.agents/skills/<name> in your rules — the path is ~/${PLUGIN}/skills/<name> now: change it yourself, install doesn't`,
+    );
 }
 
 /**
@@ -1569,7 +2006,14 @@ const COMMAND_MARK = "# Elves: the machine's elves command";
 const OLD_COMMAND_NOTE = `the elves command of a previous version: the agent's elves is the plugin's bin/elves, in a terminal — ${RUN} <command>`;
 
 /** PATH directories: absolute, in order, without repeats. */
-const pathDirs = () => [...new Set((process.env.PATH ?? "").split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.resolve(d)))];
+const pathDirs = () => [
+  ...new Set(
+    (process.env.PATH ?? "")
+      .split(path.delimiter)
+      .filter((d) => path.isAbsolute(d))
+      .map((d) => path.resolve(d)),
+  ),
+];
 
 /** Under dir, dir itself aside — by the path as given or by the real one (macOS /var → /private/var). */
 function inside(dir: string, p: string) {
@@ -1597,7 +2041,10 @@ function ownCommand(file: string) {
   const st = lstat(file);
   if (st?.isSymbolicLink()) {
     const to = path.resolve(path.dirname(file), readlinkSync(file));
-    return /(?:^|\/)bin\/elves\.ts$/.test(to) && !to.split("/").includes("node_modules");
+    return (
+      /(?:^|\/)bin\/elves\.ts$/.test(to) &&
+      !to.split("/").includes("node_modules")
+    );
   }
   if (!st?.isFile() || st.size > 4096) return false;
   try {
@@ -1612,11 +2059,20 @@ function ownCommand(file: string) {
  * directory. A transition (TRANSITIONS).
  */
 function oldCommand(home: string) {
-  const dirs = new Set([path.join(home, ".local/bin"), ...pathDirs().filter((d) => inside(home, d))]);
-  for (const file of [...dirs].map((d) => path.join(d, COMMAND)).filter(ownCommand)) {
+  const dirs = new Set([
+    path.join(home, ".local/bin"),
+    ...pathDirs().filter((d) => inside(home, d)),
+  ]);
+  for (const file of [...dirs]
+    .map((d) => path.join(d, COMMAND))
+    .filter(ownCommand)) {
     const rel = path.relative(home, file);
     if (dry) change("-", file, { note: OLD_COMMAND_NOTE });
-    else rmSync(file, { force: true }), note(`${rel.startsWith("..") ? file : `~/${rel}`} — removed: ${OLD_COMMAND_NOTE}`);
+    else
+      (rmSync(file, { force: true }),
+        note(
+          `${rel.startsWith("..") ? file : `~/${rel}`} — removed: ${OLD_COMMAND_NOTE}`,
+        ));
   }
 }
 
@@ -1642,7 +2098,10 @@ function installGlobal(src: string, linkMode: boolean): boolean {
   if (priv) {
     const dst = path.join(home, CONFIG);
     const st = lstat(dst);
-    if (st && !st.isSymbolicLink()) warn(`~/${CONFIG} already exists and isn't a symlink — move its contents to ${priv} and remove it`);
+    if (st && !st.isSymbolicLink())
+      warn(
+        `~/${CONFIG} already exists and isn't a symlink — move its contents to ${priv} and remove it`,
+      );
     else if (dry) {
       if (!st || readlinkSync(dst) !== priv) change(st ? "~" : "+", dst);
     } else {
@@ -1670,7 +2129,9 @@ function dryRun(fn: () => void) {
 
 /** List lines, capped at MAX_LINES. */
 function capped(lines: string[]) {
-  return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `  … and ${lines.length - MAX_LINES} more`] : lines;
+  return lines.length > MAX_LINES
+    ? [...lines.slice(0, MAX_LINES), `  … and ${lines.length - MAX_LINES} more`]
+    : lines;
 }
 
 /**
@@ -1682,7 +2143,10 @@ function changeLines(changes: Change[], root: string, global: boolean) {
     const rel = path.relative(root, p);
     return !global ? rel : rel.startsWith("..") ? path.resolve(p) : `~/${rel}`;
   };
-  return changes.map((c) => `  ${c.op} ${shown(c.path)}${c.path.endsWith("/") ? "/" : ""}${c.note ? ` — ${c.note}` : ""}`);
+  return changes.map(
+    (c) =>
+      `  ${c.op} ${shown(c.path)}${c.path.endsWith("/") ? "/" : ""}${c.note ? ` — ${c.note}` : ""}`,
+  );
 }
 
 /**
@@ -1723,24 +2187,47 @@ interface Result {
 function composeCheck(root: string): { lines: string[]; violations: boolean } {
   const file = COMPOSE_FILES.find((f) => existsSync(path.join(root, f)));
   if (!file) return { lines: [], violations: false };
-  const r = spawnSync(process.execPath, ["--no-env-file", TASK_ENV, "check", root], { encoding: "utf8", timeout: TASK_ENV_TIMEOUT });
-  const notChecked = (why: string) => ({ lines: [`  ○ ${file}: not checked — ${why}`], violations: false });
+  const r = spawnSync(
+    process.execPath,
+    ["--no-env-file", TASK_ENV, "check", root],
+    { encoding: "utf8", timeout: TASK_ENV_TIMEOUT },
+  );
+  const notChecked = (why: string) => ({
+    lines: [`  ○ ${file}: not checked — ${why}`],
+    violations: false,
+  });
   if (r.error) return notChecked(`task-env: ${r.error.message}`);
-  const lines = r.stdout.split("\n").filter(Boolean).map((l) => `  ${l}`);
-  if (r.status === 0) return { lines: lines.filter((l) => l.startsWith("  !")), violations: false };
-  if (r.status === 1 || (r.status === 2 && lines.length)) return { lines, violations: r.status === 1 };
-  return notChecked(`task-env: ${r.stderr.trim().split("\n")[0] || `exit code ${r.status ?? r.signal}`}`);
+  const lines = r.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => `  ${l}`);
+  if (r.status === 0)
+    return {
+      lines: lines.filter((l) => l.startsWith("  !")),
+      violations: false,
+    };
+  if (r.status === 1 || (r.status === 2 && lines.length))
+    return { lines, violations: r.status === 1 };
+  return notChecked(
+    `task-env: ${r.stderr.trim().split("\n")[0] || `exit code ${r.status ?? r.signal}`}`,
+  );
 }
 
 /**
  * The rule the stack lines name (epic #906): Elves runs and is checked under one stack — the canon says it with this
  * check as its mechanism.
  */
-const BUN_RULE = "Elves is for projects on Bun (the canon's stack: Claude Code, Bun, GitHub)";
+const BUN_RULE =
+  "Elves is for projects on Bun (the canon's stack: Claude Code, Bun, GitHub)";
 /** Test runners the stack replaces with `bun test`: a package.json dependency of the project — a `❌` line. */
 const FOREIGN_RUNNERS = ["vitest", "jest"];
 /** The dependency sections of a package.json. */
-const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+const DEPENDENCY_SECTIONS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+];
 /** The reference of Bun's built-in tools: its table of replacements is the one `check` reads (`bunBuiltins`). */
 const BUILTINS_DOC = "docs/bun.md";
 /** The rule the built-in lines name (epic #906, design 1): the reference on the machine, where the canon is. */
@@ -1758,7 +2245,9 @@ const PLAYWRIGHT_RULE = `Playwright's runner runs under Bun, its specs as ES mod
 function playwrightUnderNode(command: string): boolean {
   return command.split(/&&|\|\||[;|&'"`()\n]/).some((piece) => {
     const at = /(?:^|[\s/])playwright\s+test(?=\s|$)/.exec(piece)?.index;
-    return at !== undefined && !/(?:^|\s)--bun(?=\s|$)/.test(piece.slice(0, at));
+    return (
+      at !== undefined && !/(?:^|\s)--bun(?=\s|$)/.test(piece.slice(0, at))
+    );
   });
 }
 
@@ -1768,7 +2257,9 @@ function playwrightUnderNode(command: string): boolean {
  * order. One table for the check and the reference: the agent gets it as a rule with package.json, `check` reads it
  * here. A row without packages or a page — the header, the separator — isn't a replacement; no reference — none.
  */
-function bunBuiltins(src: string): { packages: string[]; builtin: string; docs: string }[] {
+function bunBuiltins(
+  src: string,
+): { packages: string[]; builtin: string; docs: string }[] {
   let md: string;
   try {
     md = readFileSync(path.join(src, BUILTINS_DOC), "utf8");
@@ -1776,11 +2267,16 @@ function bunBuiltins(src: string): { packages: string[]; builtin: string; docs: 
     return [];
   }
   return md.split("\n").flatMap((line) => {
-    const cells = /^\|(.*)\|[ \t]*$/.exec(line)?.[1]!.split("|").map((c) => c.trim());
+    const cells = /^\|(.*)\|[ \t]*$/
+      .exec(line)?.[1]!
+      .split("|")
+      .map((c) => c.trim());
     if (!cells || cells.length < 3) return [];
     const packages = [...cells[0]!.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
     const docs = /\]\((https:\/\/[^)\s]+)\)/.exec(cells[2]!)?.[1];
-    return packages.length && docs ? [{ packages, builtin: cells[1]!.replaceAll("`", ""), docs }] : [];
+    return packages.length && docs
+      ? [{ packages, builtin: cells[1]!.replaceAll("`", ""), docs }]
+      : [];
   });
 }
 
@@ -1790,8 +2286,20 @@ function bunBuiltins(src: string): { packages: string[]; builtin: string; docs: 
  */
 function packageFiles(root: string): string[] {
   try {
-    const out = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/package.json", ":(exclude,glob)**/node_modules/**");
-    return [...new Set(out.split("\0").filter(Boolean))].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
+    const out = git(
+      root,
+      "ls-files",
+      "-z",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      ":(glob)**/package.json",
+      ":(exclude,glob)**/node_modules/**",
+    );
+    return [...new Set(out.split("\0").filter(Boolean))].sort(
+      (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
+    );
   } catch {
     return existsSync(path.join(root, "package.json")) ? ["package.json"] : [];
   }
@@ -1814,11 +2322,22 @@ function packageFiles(root: string): string[] {
  * CommonJS package's `.ts` specs as JavaScript, and type syntax fails — and its scripts run `playwright test` under
  * `bun --bun` (`playwrightUnderNode`): otherwise `❌` lines, `install` goes on.
  */
-function bunStack(root: string): { lines: string[]; notBun: string[]; notes: string[] } {
+function bunStack(root: string): {
+  lines: string[];
+  notBun: string[];
+  notes: string[];
+} {
   const pm = packageManager(root);
   const step = `"packageManager": "bun@${Bun.version}", bun install`;
-  const manager = pm.field ? [`  ❌ package.json: the project isn't on Bun — "packageManager": ${JSON.stringify(pm.field)}; ${BUN_RULE}; move it to Bun: ${step}`] : [];
-  const lockfiles = pm.foreign.map((f) => `  ❌ ${f}: another package manager's lockfile — ${BUN_RULE}; bun install moves its versions into Bun's lockfile, then remove ${f}`);
+  const manager = pm.field
+    ? [
+        `  ❌ package.json: the project isn't on Bun — "packageManager": ${JSON.stringify(pm.field)}; ${BUN_RULE}; move it to Bun: ${step}`,
+      ]
+    : [];
+  const lockfiles = pm.foreign.map(
+    (f) =>
+      `  ❌ ${f}: another package manager's lockfile — ${BUN_RULE}; bun install moves its versions into Bun's lockfile, then remove ${f}`,
+  );
   const builtins = bunBuiltins(SRC);
   const runners: string[] = [];
   const replaced: string[] = [];
@@ -1827,14 +2346,19 @@ function bunStack(root: string): { lines: string[]; notBun: string[]; notes: str
   for (const file of packageFiles(root)) {
     let pkg: Record<string, unknown>;
     try {
-      pkg = asObject(JSON.parse(readFileSync(path.join(root, file), "utf8"))) ?? {};
+      pkg =
+        asObject(JSON.parse(readFileSync(path.join(root, file), "utf8"))) ?? {};
     } catch {
       continue; // gone from the checkout or not JSON — no dependencies to read
     }
-    const sectionOf = (name: string) => DEPENDENCY_SECTIONS.find((s) => asObject(pkg[s])?.[name] !== undefined);
+    const sectionOf = (name: string) =>
+      DEPENDENCY_SECTIONS.find((s) => asObject(pkg[s])?.[name] !== undefined);
     for (const name of FOREIGN_RUNNERS) {
       const section = sectionOf(name);
-      if (section) runners.push(`  ❌ ${file}: ${name} in ${section} — ${BUN_RULE}; the tests run with bun test: move them to bun:test, remove ${name}`);
+      if (section)
+        runners.push(
+          `  ❌ ${file}: ${name} in ${section} — ${BUN_RULE}; the tests run with bun test: move them to bun:test, remove ${name}`,
+        );
     }
     const next = sectionOf("next") !== undefined;
     for (const { packages, builtin, docs } of builtins) {
@@ -1842,15 +2366,27 @@ function bunStack(root: string): { lines: string[]; notBun: string[]; notes: str
         const section = sectionOf(name);
         if (!section) continue;
         const what = `${file}: ${name} in ${section} — Bun has it built in: ${builtin} (${docs})`;
-        if (next) notes.push(`  ○ ${what}, but the package depends on next: Next.js's server runs under Node, its dependencies stay`);
-        else replaced.push(`  ❌ ${what}; ${BUILTIN_RULE}; moving to it is a task of its own in the project, not an edit in this session, then remove ${name}`);
+        if (next)
+          notes.push(
+            `  ○ ${what}, but the package depends on next: Next.js's server runs under Node, its dependencies stay`,
+          );
+        else
+          replaced.push(
+            `  ❌ ${what}; ${BUILTIN_RULE}; moving to it is a task of its own in the project, not an edit in this session, then remove ${name}`,
+          );
       }
     }
     const playwright = sectionOf("@playwright/test");
     if (!playwright) continue;
-    if (pkg.type !== "module") e2e.push(`  ❌ ${file}: @playwright/test in ${playwright} without "type": "module" — Playwright under Bun loads the package's .ts specs as JavaScript, and type syntax fails ("errors building"); ${PLAYWRIGHT_RULE}; "type": "module" in ${file}, its CommonJS files — .cjs`);
+    if (pkg.type !== "module")
+      e2e.push(
+        `  ❌ ${file}: @playwright/test in ${playwright} without "type": "module" — Playwright under Bun loads the package's .ts specs as JavaScript, and type syntax fails ("errors building"); ${PLAYWRIGHT_RULE}; "type": "module" in ${file}, its CommonJS files — .cjs`,
+      );
     for (const [name, command] of Object.entries(asObject(pkg.scripts) ?? {})) {
-      if (typeof command === "string" && playwrightUnderNode(command)) e2e.push(`  ❌ ${file}: the script ${name} runs playwright test under Node, by its bin's shebang — the config, fixtures and factories don't get Bun's built-ins; ${PLAYWRIGHT_RULE}; bun --bun playwright test`);
+      if (typeof command === "string" && playwrightUnderNode(command))
+        e2e.push(
+          `  ❌ ${file}: the script ${name} runs playwright test under Node, by its bin's shebang — the config, fixtures and factories don't get Bun's built-ins; ${PLAYWRIGHT_RULE}; bun --bun playwright test`,
+        );
     }
   }
   const notBun = [...manager, ...lockfiles];
@@ -1862,7 +2398,11 @@ function bunStack(root: string): { lines: string[]; notBun: string[]; notes: str
  * `test:spec` command over the spec roots and the filter that excludes a root from `test` (`--path-ignore-patterns`
  * repeats, it adds to the ones `test` already has).
  */
-const BUN_TEST = { re: /^bun test\b/, spec: "bun test", exclude: (dir: string) => `--path-ignore-patterns='${dir}/**'` };
+const BUN_TEST = {
+  re: /^bun test\b/,
+  spec: "bun test",
+  exclude: (dir: string) => `--path-ignore-patterns='${dir}/**'`,
+};
 
 /**
  * The project's fast checks: with standards or architecture (`specRoots` of the github skill) the root package.json
@@ -1882,23 +2422,51 @@ function specScript(root: string): { lines: string[]; missing: boolean } {
   const roots = specRoots(root);
   let pkg: { scripts?: Record<string, unknown> } = {};
   try {
-    pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) ?? {};
+    pkg =
+      JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) ?? {};
   } catch {
     // no package.json or not JSON — no scripts
   }
   if (!roots.length) return { lines: [], missing: false };
-  const test = typeof pkg.scripts?.test === "string" ? unslot(pkg.scripts.test) : undefined;
+  const test =
+    typeof pkg.scripts?.test === "string"
+      ? unslot(pkg.scripts.test)
+      : undefined;
   const byTest = test !== undefined && BUN_TEST.re.test(test);
   // the roots test runs too — they would run twice, in test and in test:spec
-  const twice = test === undefined ? [] : roots.filter((dir) => !test.includes(dir));
+  const twice =
+    test === undefined ? [] : roots.filter((dir) => !test.includes(dir));
   // a filter goes to a single runner call only: after `&&` or a pipe it would reach another command
-  const filtered = test !== undefined && byTest && twice.length && !/[;&|<>`$()]/.test(test) ? `"test": ${JSON.stringify(slotWrap([test, ...twice.map(BUN_TEST.exclude)].join(" ")))}` : undefined;
-  if (pkg.scripts?.["test:spec"]) return { lines: filtered ? [`  ○ package.json: test repeats test:spec — runs ${twice.join(", ")} a second time; put in "scripts": ${filtered}`] : [], missing: false };
+  const filtered =
+    test !== undefined && byTest && twice.length && !/[;&|<>`$()]/.test(test)
+      ? `"test": ${JSON.stringify(slotWrap([test, ...twice.map(BUN_TEST.exclude)].join(" ")))}`
+      : undefined;
+  if (pkg.scripts?.["test:spec"])
+    return {
+      lines: filtered
+        ? [
+            `  ○ package.json: test repeats test:spec — runs ${twice.join(", ")} a second time; put in "scripts": ${filtered}`,
+          ]
+        : [],
+      missing: false,
+    };
   const spec = `"test:spec": ${JSON.stringify(slotWrap([BUN_TEST.spec, ...roots].join(" ")))}`;
   const lead = `  ❌ package.json: no test:spec script — pr premerge doesn't run ${roots.join(", ")} on the merge with a moved main`;
-  if (!twice.length) return { lines: [`${lead}; add to "scripts": ${spec}`], missing: true };
-  if (!filtered) return { lines: [`${lead}; add to "scripts": ${spec}; exclude ${twice.join(", ")} from test with the runner's filter — they don't run twice`], missing: true };
-  return { lines: [`${lead}; put in "scripts" — test without them, they don't run twice: ${spec}, ${filtered}`], missing: true };
+  if (!twice.length)
+    return { lines: [`${lead}; add to "scripts": ${spec}`], missing: true };
+  if (!filtered)
+    return {
+      lines: [
+        `${lead}; add to "scripts": ${spec}; exclude ${twice.join(", ")} from test with the runner's filter — they don't run twice`,
+      ],
+      missing: true,
+    };
+  return {
+    lines: [
+      `${lead}; put in "scripts" — test without them, they don't run twice: ${spec}, ${filtered}`,
+    ],
+    missing: true,
+  };
 }
 
 /** Where a batch project's CI is described: the spec skill on the machine (`install -g`). */
@@ -1927,7 +2495,9 @@ export function prRun(on: unknown, base: string): "yes" | "no" | "unknown" {
       const negated = p.startsWith("!");
       let re: RegExp;
       try {
-        re = new RegExp(`^${(negated ? p.slice(1) : p).replace(/[.^$(){}|\\]/g, "\\$&").replace(/\*\*?/g, (m) => (m === "**" ? ".*" : "[^/]*"))}$`);
+        re = new RegExp(
+          `^${(negated ? p.slice(1) : p).replace(/[.^$(){}|\\]/g, "\\$&").replace(/\*\*?/g, (m) => (m === "**" ? ".*" : "[^/]*"))}$`,
+        );
       } catch {
         continue;
       }
@@ -1939,14 +2509,26 @@ export function prRun(on: unknown, base: string): "yes" | "no" | "unknown" {
   if (typeof on === "string" || Array.isArray(on)) {
     if (!list(on).includes("pull_request")) return "no";
     filter = {};
-  } else if (on && typeof on === "object" && Object.hasOwn(on, "pull_request")) {
+  } else if (
+    on &&
+    typeof on === "object" &&
+    Object.hasOwn(on, "pull_request")
+  ) {
     filter = (on as Record<string, unknown>).pull_request ?? {};
   } else return "no";
-  if (!filter || typeof filter !== "object" || Array.isArray(filter)) return "unknown";
+  if (!filter || typeof filter !== "object" || Array.isArray(filter))
+    return "unknown";
   const f = filter as Record<string, unknown>;
-  if (Object.hasOwn(f, "branches") ? !takes(list(f.branches)) : Object.hasOwn(f, "branches-ignore") && takes(list(f["branches-ignore"]))) return "no";
-  if (Object.hasOwn(f, "paths") || Object.hasOwn(f, "paths-ignore")) return "unknown";
-  if (Object.hasOwn(f, "types") && !list(f.types).includes("synchronize")) return "unknown";
+  if (
+    Object.hasOwn(f, "branches")
+      ? !takes(list(f.branches))
+      : Object.hasOwn(f, "branches-ignore") && takes(list(f["branches-ignore"]))
+  )
+    return "no";
+  if (Object.hasOwn(f, "paths") || Object.hasOwn(f, "paths-ignore"))
+    return "unknown";
+  if (Object.hasOwn(f, "types") && !list(f.types).includes("synchronize"))
+    return "unknown";
   return "yes";
 }
 
@@ -1976,16 +2558,23 @@ function batchCi(root: string): { lines: string[]; missing: boolean } {
   const dir = ".github/workflows";
   let files: string[] = [];
   try {
-    files = readdirSync(path.join(root, dir)).filter((f) => /\.ya?ml$/.test(f)).sort();
+    files = readdirSync(path.join(root, dir))
+      .filter((f) => /\.ya?ml$/.test(f))
+      .sort();
   } catch {
     // no workflows — nothing runs on a PR into a batch branch
   }
   const lines: string[] = [];
   for (const f of files) {
-    const run = prRun(workflowOf(readFileSync(path.join(root, dir, f), "utf8"))?.on, BATCH_SAMPLE);
+    const run = prRun(
+      workflowOf(readFileSync(path.join(root, dir, f), "utf8"))?.on,
+      BATCH_SAMPLE,
+    );
     if (run === "no") continue;
     const how = run === "yes" ? "runs" : "may run (by the PR's diff or event)";
-    lines.push(`  ❌ ${dir}/${f}: on.pull_request ${how} on a PR into a batch branch — its gate is the checks before a commit and pr premerge, the full CI is the release's; add branches-ignore: ['batch/**'] (${BATCHES_DOC})`);
+    lines.push(
+      `  ❌ ${dir}/${f}: on.pull_request ${how} on a PR into a batch branch — its gate is the checks before a commit and pr premerge, the full CI is the release's; add branches-ignore: ['batch/**'] (${BATCHES_DOC})`,
+    );
   }
   return { lines, missing: lines.length > 0 };
 }
@@ -1999,16 +2588,28 @@ function batchCi(root: string): { lines: string[]; missing: boolean } {
 function manifestGit(root: string): { lines: string[]; missing: boolean } {
   try {
     git(root, "rev-parse", "--verify", "--quiet", "HEAD");
-    if (!git(root, "ls-files", "--others", "--exclude-standard", "--", MANIFEST)) return { lines: [], missing: false };
+    if (
+      !git(root, "ls-files", "--others", "--exclude-standard", "--", MANIFEST)
+    )
+      return { lines: [], missing: false };
   } catch {
     return { lines: [], missing: false };
   }
-  const why = "another checkout and a fresh worktree don't see it, the github skill refuses to write names there";
-  return { lines: [`  ❌ ${MANIFEST} — not in git: ${why}; ${RUN} update puts it into the commit`], missing: true };
+  const why =
+    "another checkout and a fresh worktree don't see it, the github skill refuses to write names there";
+  return {
+    lines: [
+      `  ❌ ${MANIFEST} — not in git: ${why}; ${RUN} update puts it into the commit`,
+    ],
+    missing: true,
+  };
 }
 
 /** The check failed: what and why. */
-const unavailable = (global: boolean, e: unknown): Result => ({ code: 2, text: `Elves ${global ? "on the machine" : "in the project"}: check unavailable — ${reason(e)}` });
+const unavailable = (global: boolean, e: unknown): Result => ({
+  code: 2,
+  text: `Elves ${global ? "on the machine" : "in the project"}: check unavailable — ${reason(e)}`,
+});
 
 /** The install on the machine (global) or in the project: the root and whether the flow is there. */
 function target(global: boolean) {
@@ -2016,14 +2617,21 @@ function target(global: boolean) {
   const root = global ? home : projectRoot();
   // the machine — by the plugin, the canon's rule left without it or the manifest of a previous version; a project — by its manifest: the home directory is the machine's install,
   // not a project, and an Elves clone is the canon itself — its manifest keeps only the mode
-  const installed = global ? [PLUGIN, RULES.agents, MANIFEST].some((p) => lstat(path.join(root, p))) : Boolean(lstat(path.join(root, MANIFEST))) && !samePath(root, home) && !isElvesClone(root);
+  const installed = global
+    ? [PLUGIN, RULES.agents, MANIFEST].some((p) => lstat(path.join(root, p)))
+    : Boolean(lstat(path.join(root, MANIFEST))) &&
+      !samePath(root, home) &&
+      !isElvesClone(root);
   return { home, root, installed };
 }
 
 /** a < b for versions `1.4.2`: numeric parts, a pre-release suffix aside. */
 function olderVersion(a: string, b: string) {
-  const [x, y] = [a, b].map((v) => (/^\d+(?:\.\d+)*/.exec(v)?.[0] ?? "").split(".").map(Number));
-  for (let i = 0; i < Math.max(x!.length, y!.length); i++) if ((x![i] ?? 0) !== (y![i] ?? 0)) return (x![i] ?? 0) < (y![i] ?? 0);
+  const [x, y] = [a, b].map((v) =>
+    (/^\d+(?:\.\d+)*/.exec(v)?.[0] ?? "").split(".").map(Number),
+  );
+  for (let i = 0; i < Math.max(x!.length, y!.length); i++)
+    if ((x![i] ?? 0) !== (y![i] ?? 0)) return (x![i] ?? 0) < (y![i] ?? 0);
   return false;
 }
 
@@ -2039,24 +2647,48 @@ function check(global: boolean): Result {
   // the CI of its batches (#672)
   if (!installed && !global && isElvesClone(root)) {
     const batch = batchCi(root);
-    return { code: batch.missing ? 1 : 0, text: [`Elves ${where}: not installed — an Elves clone, the canon is at its root`, ...batch.lines, ...modeLines(root)].join("\n") };
+    return {
+      code: batch.missing ? 1 : 0,
+      text: [
+        `Elves ${where}: not installed — an Elves clone, the canon is at its root`,
+        ...batch.lines,
+        ...modeLines(root),
+      ].join("\n"),
+    };
   }
   // the package is there, the manifest isn't (#681): a fresh worktree or a clone of a project that keeps the manifest
   // out of git — not "not installed": the project language is unknown, the github skill refuses to write names here;
   // without the mode and language lines — the language would be a guess
-  const missing = !installed && !global && projectPackage(root) !== undefined ? locale.missingManifest(root) : null;
-  if (missing) return { code: 1, manifest: true, text: `Elves ${where}: ❌ ${missing} — ${PACKAGE} is in package.json, the github skill refuses to write names without it` };
-  if (!installed) return { code: 0, text: `Elves ${where}: not installed`, absent: true };
+  const missing =
+    !installed && !global && projectPackage(root) !== undefined
+      ? locale.missingManifest(root)
+      : null;
+  if (missing)
+    return {
+      code: 1,
+      manifest: true,
+      text: `Elves ${where}: ❌ ${missing} — ${PACKAGE} is in package.json, the github skill refuses to write names without it`,
+    };
+  if (!installed)
+    return { code: 0, text: `Elves ${where}: not installed`, absent: true };
   const machine = global ? machineInstall(home) : {};
   if (machine.clone) return checkLink(home, machine.clone);
-  const changes = dryRun(() => void (global ? installGlobal(SRC, false) : installProject(root)));
+  const changes = dryRun(
+    () => void (global ? installGlobal(SRC, false) : installProject(root)),
+  );
   const fresh = ownLabel();
   // mode and language are project settings: the last lines, the session start (hook) sees them too
   const mode = global ? [] : modeLines(root);
   // warnings — project settings that update doesn't fix: `!` lines, they don't change the exit code
-  const warnings = changeLines(changes.filter((c) => c.op === "!"), root, global);
+  const warnings = changeLines(
+    changes.filter((c) => c.op === "!"),
+    root,
+    global,
+  );
   // the compose file breaks task isolation — a mismatch (code 1) that update doesn't fix either; `○` — not checked
-  const compose = global ? { lines: [], violations: false } : composeCheck(root);
+  const compose = global
+    ? { lines: [], violations: false }
+    : composeCheck(root);
   // standards without test:spec — a mismatch update doesn't add either
   const spec = global ? { lines: [], missing: false } : specScript(root);
   // a batch project's CI that runs on a PR into a batch branch — a mismatch update doesn't fix either
@@ -2066,18 +2698,47 @@ function check(global: boolean): Result {
   // a project not on Bun, with another test runner, a package Bun's built-in replaces or Playwright under Node — a
   // mismatch update doesn't fix either; a Next.js package's replacements — ○ lines
   const stack = global ? { lines: [], notBun: [], notes: [] } : bunStack(root);
-  const project = [...stack.lines, ...stack.notes, ...warnings, ...compose.lines, ...spec.lines, ...batch.lines, ...untracked.lines, ...mode];
+  const project = [
+    ...stack.lines,
+    ...stack.notes,
+    ...warnings,
+    ...compose.lines,
+    ...spec.lines,
+    ...batch.lines,
+    ...untracked.lines,
+    ...mode,
+  ];
   const stale = changes.filter((c) => c.op !== "❌" && c.op !== "!");
   const ignored = changes.filter((c) => c.op === "❌");
   if (!stale.length && !ignored.length) {
-    const code = stack.lines.length || compose.violations || spec.missing || batch.missing || untracked.missing ? 1 : 0;
-    return { code, stack: stack.lines.length > 0, compose: compose.violations, spec: spec.missing, untracked: untracked.missing, run: untracked.missing, text: [`Elves ${where}: up to date (${fresh})`, ...project].join("\n") };
+    const code =
+      stack.lines.length ||
+      compose.violations ||
+      spec.missing ||
+      batch.missing ||
+      untracked.missing
+        ? 1
+        : 0;
+    return {
+      code,
+      stack: stack.lines.length > 0,
+      compose: compose.violations,
+      spec: spec.missing,
+      untracked: untracked.missing,
+      run: untracked.missing,
+      text: [`Elves ${where}: up to date (${fresh})`, ...project].join("\n"),
+    };
   }
   const fixable = ignored.some((c) => !c.manual);
-  const lost = "ignores flow files — they are missing from the commit and other checkouts:";
+  const lost =
+    "ignores flow files — they are missing from the commit and other checkouts:";
   const exceptions = fixable ? " — adds exceptions to .gitignore" : "";
-  const installedAs = global ? (machine.tag ?? short(machine.sha) ?? "without SHA") : shownPackage(projectPackage(root));
-  const head = stale.length ? `Elves ${where}: behind — installed ${installedAs}, latest ${fresh}` : `Elves ${where}: up to date (${fresh}), but git ${lost}`;
+  const installedAs = global
+    ? (machine.tag ?? short(machine.sha) ?? "without SHA")
+    : shownPackage(projectPackage(root));
+  const head = stale.length
+    ? `Elves ${where}: behind — installed ${installedAs}, latest ${fresh}`
+    : `Elves ${where}: up to date (${fresh}), but git ${lost}`;
   // update won't fix a personal rule — what to do is said in the ❌ line; a project's few lines — in the session's task
   const action = global
     ? `${stale.length ? "Update" : "Fix"}: ${RUN} update -g${exceptions}`
@@ -2114,25 +2775,57 @@ function checkLink(home: string, clone: string): Result {
     head = git(clone, "rev-parse", "HEAD");
     main = git(clone, "rev-parse", "origin/main");
     behind = Number(git(clone, "rev-list", "--count", "HEAD..origin/main"));
-    files = git(clone, "diff", "--no-renames", "--name-status", "HEAD...origin/main", "--", ...FLOW).split("\n").filter(Boolean);
+    files = git(
+      clone,
+      "diff",
+      "--no-renames",
+      "--name-status",
+      "HEAD...origin/main",
+      "--",
+      ...FLOW,
+    )
+      .split("\n")
+      .filter(Boolean);
   } catch (e) {
-    return { code: 2, text: `Elves ${where}: check unavailable — ${reason(e)}` };
+    return {
+      code: 2,
+      text: `Elves ${where}: check unavailable — ${reason(e)}`,
+    };
   }
   const all = dryRun(() => void installGlobal(clone, true));
   // warnings — what update doesn't fix: `!` lines, not falling behind
   const links = all.filter((c) => c.op !== "!");
-  const warnings = changeLines(all.filter((c) => c.op === "!"), home, true);
+  const warnings = changeLines(
+    all.filter((c) => c.op === "!"),
+    home,
+    true,
+  );
   if (!files.length && !links.length) {
-    const ahead = behind ? `; origin/main ${short(main)} is ahead by ${behind}, the flow isn't affected` : "";
-    return { code: 0, text: [`Elves ${where}: up to date (${short(head)}${ahead})`, ...warnings, ...unreleased(clone)].join("\n") };
+    const ahead = behind
+      ? `; origin/main ${short(main)} is ahead by ${behind}, the flow isn't affected`
+      : "";
+    return {
+      code: 0,
+      text: [
+        `Elves ${where}: up to date (${short(head)}${ahead})`,
+        ...warnings,
+        ...unreleased(clone),
+      ].join("\n"),
+    };
   }
-  const op = (status: string) => (status === "A" ? "+" : status === "D" ? "-" : "~");
+  const op = (status: string) =>
+    status === "A" ? "+" : status === "D" ? "-" : "~";
   return {
     code: 1,
     behind: true,
     text: [
       `Elves ${where}: behind — clone ${short(head)}, origin/main ${short(main)}`,
-      ...capped([...files.map((l) => `  ${op(l.split("\t")[0] ?? "")} ${l.split("\t")[1]}`), ...changeLines(links, home, true)]),
+      ...capped([
+        ...files.map(
+          (l) => `  ${op(l.split("\t")[0] ?? "")} ${l.split("\t")[1]}`,
+        ),
+        ...changeLines(links, home, true),
+      ]),
       `Update: ${RUN} update -g`,
       ...warnings,
       ...unreleased(clone),
@@ -2152,8 +2845,20 @@ function unreleased(clone: string): string[] {
   try {
     const last = releases("origin", clone).at(-1);
     if (!last) return [`  not in a release: no releases yet — ${cmd}`];
-    const n = Number(git(clone, "rev-list", "--count", "--first-parent", `${last.sha}..origin/main`, "--", ...RELEASED));
-    return n ? [`  not in a release: flow commits after ${last.tag} — ${n}; ${cmd}`] : [];
+    const n = Number(
+      git(
+        clone,
+        "rev-list",
+        "--count",
+        "--first-parent",
+        `${last.sha}..origin/main`,
+        "--",
+        ...RELEASED,
+      ),
+    );
+    return n
+      ? [`  not in a release: flow commits after ${last.tag} — ${n}; ${cmd}`]
+      : [];
   } catch {
     return [];
   }
@@ -2171,12 +2876,31 @@ function unreleased(clone: string): string[] {
 function proxyLines(home: string): string[] {
   if (!existsSync(path.join(home, PLUGIN, TASK_ENV_SCRIPT))) return [];
   const name = proxyName();
-  const r = spawnSync("docker", ["ps", "--all", "--filter", `label=com.docker.compose.project=${name}`, "--filter", "label=com.docker.compose.service=traefik", "--format", "{{.State}}"], { encoding: "utf8", timeout: 10_000 });
+  const r = spawnSync(
+    "docker",
+    [
+      "ps",
+      "--all",
+      "--filter",
+      `label=com.docker.compose.project=${name}`,
+      "--filter",
+      "label=com.docker.compose.service=traefik",
+      "--format",
+      "{{.State}}",
+    ],
+    { encoding: "utf8", timeout: 10_000 },
+  );
   const err = r.error as NodeJS.ErrnoException | undefined;
   if (err?.code === "ENOENT") return [];
-  if (err || r.status !== 0) return [`  proxy *.localhost: Docker unavailable — ${err ? (err.code === "ETIMEDOUT" ? "docker didn't answer in 10 s" : err.message) : String(r.stderr).trim().split("\n")[0]}`];
-  if (r.stdout.split("\n").includes("running")) return [`  proxy *.localhost: running (${name})`];
-  return [`  proxy *.localhost: not running — start: bun --no-env-file ~/${PLUGIN}/${TASK_ENV_SCRIPT} proxy up`];
+  if (err || r.status !== 0)
+    return [
+      `  proxy *.localhost: Docker unavailable — ${err ? (err.code === "ETIMEDOUT" ? "docker didn't answer in 10 s" : err.message) : String(r.stderr).trim().split("\n")[0]}`,
+    ];
+  if (r.stdout.split("\n").includes("running"))
+    return [`  proxy *.localhost: running (${name})`];
+  return [
+    `  proxy *.localhost: not running — start: bun --no-env-file ~/${PLUGIN}/${TASK_ENV_SCRIPT} proxy up`,
+  ];
 }
 
 /**
@@ -2193,7 +2917,10 @@ function proxyLines(home: string): string[] {
  */
 const CACHE_TTL = [
   { key: "promptCacheTtl", env: "CLAUDE_CODE_PROMPT_CACHE_TTL" },
-  { key: "subagentPromptCacheTtl", env: "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL" },
+  {
+    key: "subagentPromptCacheTtl",
+    env: "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
+  },
 ];
 /** The values Claude Code accepts — it ignores any other. */
 const CACHE_TTL_VALUES = ["5m", "1h"];
@@ -2204,8 +2931,13 @@ const CACHE_TTL_SINCE = "2.1.242";
 
 /** The version of `claude` on PATH — `claude --version` prints `2.1.242 (Claude Code)`; unknown — null. */
 function claudeVersion(): string | null {
-  const r = spawnSync("claude", ["--version"], { encoding: "utf8", timeout: 10_000 });
-  return !r.error && r.status === 0 ? (/\d+\.\d+\.\d+/.exec(r.stdout)?.[0] ?? null) : null;
+  const r = spawnSync("claude", ["--version"], {
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  return !r.error && r.status === 0
+    ? (/\d+\.\d+\.\d+/.exec(r.stdout)?.[0] ?? null)
+    : null;
 }
 
 /**
@@ -2215,7 +2947,12 @@ function claudeVersion(): string | null {
  * copy and what it set. `ok` — a JavaScript function of the key's value, put into the script as is. In single quotes
  * for sh: the script has no `'`.
  */
-function settingsCommand(what: string, keys: string[], ok: string, value: string | number) {
+function settingsCommand(
+  what: string,
+  keys: string[],
+  ok: string,
+  value: string | number,
+) {
   const v = JSON.stringify(value);
   const js = [
     `const fs=require("node:fs"),f=require("node:os").homedir()+"/.claude/settings.json",keys=${JSON.stringify(keys)},ok=${ok}`,
@@ -2237,7 +2974,9 @@ function settingsCommand(what: string, keys: string[], ok: string, value: string
 function claudeSettings(home: string): Record<string, unknown> | null {
   const file = path.join(home, ".claude/settings.json");
   try {
-    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) ?? {}) : {};
+    return existsSync(file)
+      ? (JSON.parse(readFileSync(file, "utf8")) ?? {})
+      : {};
   } catch {
     return null;
   }
@@ -2249,15 +2988,30 @@ function cacheTtlLines(home: string): string[] {
   if (version && olderVersion(version, CACHE_TTL_SINCE)) return [];
   const settings = claudeSettings(home);
   if (!settings) return [];
-  const env = (name: string) => process.env[name] ?? (settings.env as Record<string, unknown> | undefined)?.[name];
+  const env = (name: string) =>
+    process.env[name] ??
+    (settings.env as Record<string, unknown> | undefined)?.[name];
   if (CACHE_TTL_BOTH.some((v) => env(v) === "1")) return [];
-  const unset = CACHE_TTL.filter((c) => ![settings[c.key], env(c.env)].some((v) => CACHE_TTL_VALUES.includes(String(v)))).map((c) => c.key);
+  const unset = CACHE_TTL.filter(
+    (c) =>
+      ![settings[c.key], env(c.env)].some((v) =>
+        CACHE_TTL_VALUES.includes(String(v)),
+      ),
+  ).map((c) => c.key);
   if (!unset.length) return [];
   const what = `${unset.join(" and ")} ${unset.length > 1 ? "aren't" : "isn't"} set in ~/.claude/settings.json`;
-  const why = "subagents, and the session on usage credits, keep the cache 5 minutes: after a longer pause (a CI wait, a long test run) the next turn writes the whole context again";
+  const why =
+    "subagents, and the session on usage credits, keep the cache 5 minutes: after a longer pause (a CI wait, a long test run) the next turn writes the whole context again";
   const price = `the hour costs 2× input per cache write instead of 1.25× (Claude Code ${CACHE_TTL_SINCE}+, ~/${PLUGIN}/docs/prompt-cache.md)`;
-  const command = settingsCommand("prompt cache TTL", unset, `v=>${JSON.stringify(CACHE_TTL_VALUES)}.includes(v)`, "1h");
-  return [`  prompt cache TTL: ${what} — ${why}; ${price}. The owner's choice — the hour: ${command}; 5 minutes — "5m" in the same keys`];
+  const command = settingsCommand(
+    "prompt cache TTL",
+    unset,
+    `v=>${JSON.stringify(CACHE_TTL_VALUES)}.includes(v)`,
+    "1h",
+  );
+  return [
+    `  prompt cache TTL: ${what} — ${why}; ${price}. The owner's choice — the hour: ${command}; 5 minutes — "5m" in the same keys`,
+  ];
 }
 
 /**
@@ -2276,15 +3030,34 @@ function cleanupLines(home: string): string[] {
   const settings = claudeSettings(home);
   if (!settings) return [];
   const days = settings.cleanupPeriodDays;
-  if (typeof days === "number" && Number.isInteger(days) && days >= CLEANUP_DAYS) return [];
-  const what = days === undefined ? "cleanupPeriodDays isn't set in ~/.claude/settings.json (Claude Code's default — 30 days)" : `cleanupPeriodDays in ~/.claude/settings.json is ${JSON.stringify(days)}, under ${CLEANUP_DAYS}`;
-  const why = "est takes a task's actual from the session transcripts, and Claude Code deletes older ones before a long task closes";
-  const command = settingsCommand("cleanupPeriodDays", ["cleanupPeriodDays"], `v=>Number.isInteger(v)&&v>=${CLEANUP_DAYS}`, CLEANUP_DAYS);
-  return [`  transcript cleanup: ${what} — ${why}. The owner's step — ${CLEANUP_DAYS} days: ${command}`];
+  if (
+    typeof days === "number" &&
+    Number.isInteger(days) &&
+    days >= CLEANUP_DAYS
+  )
+    return [];
+  const what =
+    days === undefined
+      ? "cleanupPeriodDays isn't set in ~/.claude/settings.json (Claude Code's default — 30 days)"
+      : `cleanupPeriodDays in ~/.claude/settings.json is ${JSON.stringify(days)}, under ${CLEANUP_DAYS}`;
+  const why =
+    "est takes a task's actual from the session transcripts, and Claude Code deletes older ones before a long task closes";
+  const command = settingsCommand(
+    "cleanupPeriodDays",
+    ["cleanupPeriodDays"],
+    `v=>Number.isInteger(v)&&v>=${CLEANUP_DAYS}`,
+    CLEANUP_DAYS,
+  );
+  return [
+    `  transcript cleanup: ${what} — ${why}. The owner's step — ${CLEANUP_DAYS} days: ${command}`,
+  ];
 }
 
 /** The owner's lines of the machine (TTL, transcript cleanup) for `install -g` and `update -g`: the same as `check -g` prints. */
-const ownerNotes = () => [...cacheTtlLines(os.homedir()), ...cleanupLines(os.homedir())].forEach((l) => note(l.trimStart()));
+const ownerNotes = () =>
+  [...cacheTtlLines(os.homedir()), ...cleanupLines(os.homedir())].forEach((l) =>
+    note(l.trimStart()),
+  );
 
 /**
  * The agent's Bash environment (tests/capabilities/elves/agent-shell). Claude Code's Bash tool — the user's zsh on macOS —
@@ -2312,7 +3085,8 @@ function agentShellScript() {
 }
 
 /** Without the environment the zsh pitfalls are back: what the agent does by hand meanwhile. */
-const SHELL_FALLBACK = "meanwhile in zsh quote globs ('*.ts') and words starting with = ('===='), use the Bash tool's timeout instead of timeout";
+const SHELL_FALLBACK =
+  "meanwhile in zsh quote globs ('*.ts') and words starting with = ('===='), use the Bash tool's timeout instead of timeout";
 
 /**
  * The SessionStart hook: the agent's Bash environment into `$CLAUDE_ENV_FILE` — the file Claude Code gives this hook
@@ -2321,13 +3095,18 @@ const SHELL_FALLBACK = "meanwhile in zsh quote globs ('*.ts') and words starting
  */
 function writeAgentShell(): string[] {
   const file = process.env.CLAUDE_ENV_FILE;
-  if (!file) return [`  agent Bash: not set up — Claude Code gave the hook no CLAUDE_ENV_FILE; ${SHELL_FALLBACK}`];
+  if (!file)
+    return [
+      `  agent Bash: not set up — Claude Code gave the hook no CLAUDE_ENV_FILE; ${SHELL_FALLBACK}`,
+    ];
   try {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, agentShellScript());
     return [];
   } catch (e) {
-    return [`  agent Bash: not set up — can't write CLAUDE_ENV_FILE ${file}: ${reason(e)}; ${SHELL_FALLBACK}`];
+    return [
+      `  agent Bash: not set up — can't write CLAUDE_ENV_FILE ${file}: ${reason(e)}; ${SHELL_FALLBACK}`,
+    ];
   }
 }
 
@@ -2337,7 +3116,9 @@ function writeAgentShell(): string[] {
  */
 function agentShellLines(): string[] {
   if (process.env.CLAUDECODE !== "1" || process.env[AGENT_SHELL]) return [];
-  return [`  agent Bash: not set up — this session got no environment from the Elves SessionStart hook (its output at the session start says why); ${SHELL_FALLBACK}`];
+  return [
+    `  agent Bash: not set up — this session got no environment from the Elves SessionStart hook (its output at the session start says why); ${SHELL_FALLBACK}`,
+  ];
 }
 
 /**
@@ -2347,7 +3128,8 @@ function agentShellLines(): string[] {
  */
 function capacityLines(): string[] {
   const c = machineCapacity();
-  const set = c.from.slots === "machine.json" || c.from.executors === "machine.json";
+  const set =
+    c.from.slots === "machine.json" || c.from.executors === "machine.json";
   return [
     `  machine: slots ${c.slots} (${c.from.slots}), executors ${c.executors} (${c.from.executors})${set ? "" : " — ~/.config/elves/machine.json replaces them"}`,
     ...c.warnings.map((w) => `  ${w}`),
@@ -2359,12 +3141,29 @@ function capacityLines(): string[] {
  * proxy (`proxyLines`), the agent's Bash environment — the hook passes what writing it gave, `check -g` asks
  * `agentShellLines` — and Claude Code's prompt cache TTL (`cacheTtlLines`) and transcript cleanup (`cleanupLines`).
  */
-function withMachine(global: boolean, r: Result, shell = agentShellLines()): Result {
+function withMachine(
+  global: boolean,
+  r: Result,
+  shell = agentShellLines(),
+): Result {
   if (!global || r.absent) return r;
   const ttl = cacheTtlLines(os.homedir());
   const cleanup = cleanupLines(os.homedir());
-  const lines = [...capacityLines(), ...proxyLines(os.homedir()), ...shell, ...ttl, ...cleanup];
-  return lines.length ? { ...r, text: [r.text, ...lines].join("\n"), ...(ttl.length ? { ttl: true } : {}), ...(cleanup.length ? { cleanup: true } : {}) } : r;
+  const lines = [
+    ...capacityLines(),
+    ...proxyLines(os.homedir()),
+    ...shell,
+    ...ttl,
+    ...cleanup,
+  ];
+  return lines.length
+    ? {
+        ...r,
+        text: [r.text, ...lines].join("\n"),
+        ...(ttl.length ? { ttl: true } : {}),
+        ...(cleanup.length ? { cleanup: true } : {}),
+      }
+    : r;
 }
 
 /**
@@ -2390,7 +3189,9 @@ function hookSession(): string | null {
       /* no input or not JSON */
     }
   }
-  return (typeof id === "string" && id) || process.env.CLAUDE_CODE_SESSION_ID || null;
+  return (
+    (typeof id === "string" && id) || process.env.CLAUDE_CODE_SESSION_ID || null
+  );
 }
 
 /**
@@ -2412,10 +3213,21 @@ function githubScript(): string {
 function resumeLines(): string[] {
   const id = hookSession();
   if (!id) return [];
-  const r = spawnSync(process.execPath, ["--no-env-file", githubScript(), "task", "resume"], { encoding: "utf8", timeout: RESUME_TIMEOUT, env: { ...process.env, CLAUDE_CODE_SESSION_ID: id } });
+  const r = spawnSync(
+    process.execPath,
+    ["--no-env-file", githubScript(), "task", "resume"],
+    {
+      encoding: "utf8",
+      timeout: RESUME_TIMEOUT,
+      env: { ...process.env, CLAUDE_CODE_SESSION_ID: id },
+    },
+  );
   const lines = (r.stdout ?? "").split("\n").filter((l) => l.trim());
   if (!r.error && r.status === 0) return lines;
-  const why = r.error ? r.error.message : String(r.stderr).trim().split("\n").filter(Boolean).pop() || `exit code ${r.status ?? r.signal}`;
+  const why = r.error
+    ? r.error.message
+    : String(r.stderr).trim().split("\n").filter(Boolean).pop() ||
+      `exit code ${r.status ?? r.signal}`;
   return [...lines, `! the session's task — github task resume: ${why}`];
 }
 
@@ -2430,7 +3242,15 @@ function hook(failed?: unknown) {
   const results: Result[] = [];
   for (const global of [true, false]) {
     try {
-      results.push(withMachine(global, failed && target(global).installed ? unavailable(global, failed) : check(global), shell));
+      results.push(
+        withMachine(
+          global,
+          failed && target(global).installed
+            ? unavailable(global, failed)
+            : check(global),
+          shell,
+        ),
+      );
     } catch (e) {
       results.push(withMachine(global, unavailable(global, e), shell));
     }
@@ -2438,27 +3258,70 @@ function hook(failed?: unknown) {
   const [machine, project] = results;
   const shown = results.filter((r) => !r.absent);
   // a git repository without the flow — how to install it (an Elves clone is the canon itself, it isn't absent)
-  if (project?.absent && gitRoot()) shown.push({ code: 0, run: true, text: `Elves in the project: not installed — install it: ${RUN} install --lang <project language>` });
+  if (project?.absent && gitRoot())
+    shown.push({
+      code: 0,
+      run: true,
+      text: `Elves in the project: not installed — install it: ${RUN} install --lang <project language>`,
+    });
   const resume = resumeLines();
   if (!shown.length && !resume.length) return 0;
   const tail = [];
   // the machine's update touches only ~/.claude — the session does it; a project's — a few lines in the
   // branch of the session's task
-  if (machine?.behind) tail.push("The machine is behind — update -g, tell the user what changed (update lists it), re-read what was updated.");
-  if (project?.behind) tail.push("The project's flow is behind — update in the session's task: it bumps the package version in package.json and the lockfile; tell the user what changed, commit it with the task.");
-  if (shown.some((r) => r.ignored)) tail.push("Git ignores flow files — update adds exceptions to .gitignore, committed with the update; a rule outside the project — fix it yourself.");
-  if (shown.some((r) => r.manifest)) tail.push("No project manifest in this checkout — copy it from the main checkout before the task, as the ❌ line says: the github skill refuses to write names without it.");
-  if (shown.some((r) => r.untracked)) tail.push("The project manifest isn't in git — update names it in its commit line, committed with the session's task.");
+  if (machine?.behind)
+    tail.push(
+      "The machine is behind — update -g, tell the user what changed (update lists it), re-read what was updated.",
+    );
+  if (project?.behind)
+    tail.push(
+      "The project's flow is behind — update in the session's task: it bumps the package version in package.json and the lockfile; tell the user what changed, commit it with the task.",
+    );
+  if (shown.some((r) => r.ignored))
+    tail.push(
+      "Git ignores flow files — update adds exceptions to .gitignore, committed with the update; a rule outside the project — fix it yourself.",
+    );
+  if (shown.some((r) => r.manifest))
+    tail.push(
+      "No project manifest in this checkout — copy it from the main checkout before the task, as the ❌ line says: the github skill refuses to write names without it.",
+    );
+  if (shown.some((r) => r.untracked))
+    tail.push(
+      "The project manifest isn't in git — update names it in its commit line, committed with the session's task.",
+    );
   // the session has no task yet at its start, and one session is one task: the fix goes into a task of its own
-  if (shown.some((r) => r.stack)) tail.push("The project's stack isn't Bun's — each ❌ line names the file and the step; moving it to Bun is a task of its own in the project.");
-  if (shown.some((r) => r.compose)) tail.push("The compose file breaks task isolation — each ❌ line names the rule and the service (the task-env skill); fixing it is a task of its own in the project.");
-  if (shown.some((r) => r.spec)) tail.push("No test:spec script — pr premerge doesn't run standards and architecture on the merge; the ❌ line names the package.json scripts; adding them is a task of its own in the project.");
+  if (shown.some((r) => r.stack))
+    tail.push(
+      "The project's stack isn't Bun's — each ❌ line names the file and the step; moving it to Bun is a task of its own in the project.",
+    );
+  if (shown.some((r) => r.compose))
+    tail.push(
+      "The compose file breaks task isolation — each ❌ line names the rule and the service (the task-env skill); fixing it is a task of its own in the project.",
+    );
+  if (shown.some((r) => r.spec))
+    tail.push(
+      "No test:spec script — pr premerge doesn't run standards and architecture on the merge; the ❌ line names the package.json scripts; adding them is a task of its own in the project.",
+    );
   // the machine's settings are the owner's: the agent names the command, as with the merge rule (MERGE_HINT)
-  if (machine?.ttl) tail.push("The prompt cache TTL line is the owner's choice and price — name its command to the user, don't run it yourself.");
-  if (machine?.cleanup) tail.push("The transcript cleanup line is the owner's machine setting — name its command to the user, don't run it yourself.");
-  if (shown.some((r) => r.code === 2)) tail.push("Check unavailable — work by the current flow and say so.");
+  if (machine?.ttl)
+    tail.push(
+      "The prompt cache TTL line is the owner's choice and price — name its command to the user, don't run it yourself.",
+    );
+  if (machine?.cleanup)
+    tail.push(
+      "The transcript cleanup line is the owner's machine setting — name its command to the user, don't run it yourself.",
+    );
+  if (shown.some((r) => r.code === 2))
+    tail.push("Check unavailable — work by the current flow and say so.");
   if (shown.some((r) => r.run)) tail.push(SANDBOX_HINT);
-  note(["Elves flow (AGENTS.md, «First step of a session»):", ...shown.map((r) => r.text), ...resume, ...tail].join("\n"));
+  note(
+    [
+      "Elves flow (AGENTS.md, «First step of a session»):",
+      ...shown.map((r) => r.text),
+      ...resume,
+      ...tail,
+    ].join("\n"),
+  );
   return 0;
 }
 
@@ -2466,19 +3329,37 @@ function hook(failed?: unknown) {
  * The update commit's subject — in the project language, the `updateCommit` key of this package's github skill
  * dictionary: "Elves flow <tag>" in English, the same phrase translated in other languages.
  */
-const commitSubject = (root: string, version: string | null | undefined) => locale.fill(locale.names(languageOf(root)).updateCommit, { version: version ?? "" }).trim();
+const commitSubject = (root: string, version: string | null | undefined) =>
+  locale
+    .fill(locale.names(languageOf(root)).updateCommit, {
+      version: version ?? "",
+    })
+    .trim();
 
 /**
  * Where a thin project's update starts: the release of its package version and the release's SHA from the tags
  * (`releases`); `why` — the reason the SHA is unknown, for `whatChanged`.
  */
-function packageFrom(root: string): { from: { sha?: string; tag?: string }; why: string } {
+function packageFrom(root: string): {
+  from: { sha?: string; tag?: string };
+  why: string;
+} {
   const spec = projectPackage(root);
   const tag = spec === undefined ? null : releaseTag(spec);
-  if (!tag) return { from: { tag: shownPackage(spec) }, why: spec === undefined ? `the project had no ${PACKAGE}` : `${PACKAGE} ${spec} isn't a release version` };
+  if (!tag)
+    return {
+      from: { tag: shownPackage(spec) },
+      why:
+        spec === undefined
+          ? `the project had no ${PACKAGE}`
+          : `${PACKAGE} ${spec} isn't a release version`,
+    };
   try {
     const sha = releases(repoUrl()).find((r) => r.tag === tag)?.sha;
-    return { from: { tag, ...(sha ? { sha } : {}) }, why: `no release ${tag} among the tags` };
+    return {
+      from: { tag, ...(sha ? { sha } : {}) },
+      why: `no release ${tag} among the tags`,
+    };
   } catch (e) {
     return { from: { tag }, why: reason(e) };
   }
@@ -2501,7 +3382,9 @@ function committable(root: string, changed: string[]) {
     }
   };
   const flow = flowFiles(root).filter((rel) => !tracked(rel));
-  return [...new Set([...changed, ...flow])].filter((rel) => lstat(path.join(root, rel)) || tracked(rel));
+  return [...new Set([...changed, ...flow])].filter(
+    (rel) => lstat(path.join(root, rel)) || tracked(rel),
+  );
 }
 
 /**
@@ -2509,8 +3392,12 @@ function committable(root: string, changed: string[]) {
  * update goes from and the `install` that puts the flow anew. A release unknown (no package or not a release's
  * version, a manifest without a tag) isn't older.
  */
-function belowFloor(tag: string | null | undefined, install: string): string | null {
-  if (!tag || !RELEASE_TAG.test(tag) || compareTags(tag, UPDATE_FLOOR) >= 0) return null;
+function belowFloor(
+  tag: string | null | undefined,
+  install: string,
+): string | null {
+  if (!tag || !RELEASE_TAG.test(tag) || compareTags(tag, UPDATE_FLOOR) >= 0)
+    return null;
   return `update: Elves ${tag} is older than ${UPDATE_FLOOR}, the release update goes from — install the flow anew: ${RUN} ${install}`;
 }
 
@@ -2525,21 +3412,31 @@ function update(global: boolean) {
     const from = machineInstall(home);
     if (from.clone) return updateLink(from.clone);
     const old = belowFloor(from.tag, "install -g");
-    if (old) return warn(old), 2;
+    if (old) return (warn(old), 2);
     if (!installGlobal(SRC, false)) return 2;
     note(whatChanged(from).join("\n"));
     ownerNotes();
     return 0;
   }
   const root = projectRoot();
-  if (isElvesClone(root)) return note(CLONE_NOTE), 0;
+  if (isElvesClone(root)) return (note(CLONE_NOTE), 0);
   // the package is there, the manifest isn't (#681): the install would write the `en` default into a project of
   // another language — check's ❌ and its way out
-  const missing = projectPackage(root) !== undefined ? locale.missingManifest(root) : null;
-  if (missing) return warn(`update: ${missing}; a project the flow never installed — ${RUN} install --lang <project language>`), 2;
+  const missing =
+    projectPackage(root) !== undefined ? locale.missingManifest(root) : null;
+  if (missing)
+    return (
+      warn(
+        `update: ${missing}; a project the flow never installed — ${RUN} install --lang <project language>`,
+      ),
+      2
+    );
   const spec = projectPackage(root);
-  const old = belowFloor(spec === undefined ? null : releaseTag(spec), "install");
-  if (old) return warn(old), 2;
+  const old = belowFloor(
+    spec === undefined ? null : releaseTag(spec),
+    "install",
+  );
+  if (old) return (warn(old), 2);
   const { from, why } = packageFrom(root);
   installProject(root);
   const version = ownLabel();
@@ -2547,7 +3444,12 @@ function update(global: boolean) {
   note(
     [
       ...whatChanged(from, why),
-      ...(add.length ? ["Commit it with the session's task:", `  git add -A -- ${add.map(shWord).join(" ")} && git commit -m "chore(agents): ${commitSubject(root, version)}"`] : []),
+      ...(add.length
+        ? [
+            "Commit it with the session's task:",
+            `  git add -A -- ${add.map(shWord).join(" ")} && git commit -m "chore(agents): ${commitSubject(root, version)}"`,
+          ]
+        : []),
     ].join("\n"),
   );
   return 0;
@@ -2562,13 +3464,20 @@ function update(global: boolean) {
  * @param from the manifest before the update; a thin project — the release of its package version (`packageFrom`)
  * @param why why `from` has no SHA
  */
-function whatChanged(from: { sha?: unknown; tag?: unknown }, why = "installed without SHA"): string[] {
+function whatChanged(
+  from: { sha?: unknown; tag?: unknown },
+  why = "installed without SHA",
+): string[] {
   const to = sourceSha(SRC);
   const sha = typeof from.sha === "string" ? from.sha : null;
-  const was = (typeof from.tag === "string" && from.tag) || short(sha) || "without SHA";
+  const was =
+    (typeof from.tag === "string" && from.tag) || short(sha) || "without SHA";
   const now = ownLabel();
-  if (sha && sha === to) return [`Elves ${now} was already installed — nothing changed`];
-  const unavailable = (why: string) => [`Elves ${was} → ${now}: changes unavailable — ${why}; releases: ${RELEASES}`];
+  if (sha && sha === to)
+    return [`Elves ${now} was already installed — nothing changed`];
+  const unavailable = (why: string) => [
+    `Elves ${was} → ${now}: changes unavailable — ${why}; releases: ${RELEASES}`,
+  ];
   if (!sha) return unavailable(why);
   if (!to) return unavailable("the SHA of this package is unknown");
   let groups;
@@ -2581,7 +3490,14 @@ function whatChanged(from: { sha?: unknown; tag?: unknown }, why = "installed wi
   return [
     `Elves ${was} → ${now}${tags ? `, new releases: ${tags}` : ""} — tell the user what changed:`,
     // commits after the last release (an installer from a clone) are named only next to releases
-    ...groups.flatMap((g) => [...(g.tag ? [`${g.tag} — ${RELEASES}/tag/${g.tag}`] : tags ? [`${short(to)} — not in a release`] : []), ...g.items.map((i) => `  ${i}`)]),
+    ...groups.flatMap((g) => [
+      ...(g.tag
+        ? [`${g.tag} — ${RELEASES}/tag/${g.tag}`]
+        : tags
+          ? [`${short(to)} — not in a release`]
+          : []),
+      ...g.items.map((i) => `  ${i}`),
+    ]),
   ];
 }
 
@@ -2592,7 +3508,10 @@ function whatChanged(from: { sha?: unknown; tag?: unknown }, why = "installed wi
  * from the previous release, the first one's — from `from`: with an install from a release that is exactly its GitHub
  * Release's list.
  */
-function releaseGroups(from: string, to: string): { tag?: string; items: string[] }[] {
+function releaseGroups(
+  from: string,
+  to: string,
+): { tag?: string; items: string[] }[] {
   const remote = repoUrl();
   const tmp = mkdtempSync(path.join(os.tmpdir(), "elves-history-"));
   try {
@@ -2602,7 +3521,11 @@ function releaseGroups(from: string, to: string): { tag?: string; items: string[
     const tags = releases(remote).filter((r) => range.has(r.sha));
     const groups: { tag?: string; items: string[] }[] = [];
     let prev = from;
-    for (const r of tags) groups.push({ tag: r.tag, items: changeItems(tmp, `${prev}..${(prev = r.sha)}`) });
+    for (const r of tags)
+      groups.push({
+        tag: r.tag,
+        items: changeItems(tmp, `${prev}..${(prev = r.sha)}`),
+      });
     if (prev !== to) groups.push({ items: changeItems(tmp, `${prev}..${to}`) });
     return groups.reverse();
   } finally {
@@ -2616,7 +3539,15 @@ function releaseGroups(from: string, to: string): { tag?: string; items: string[
  * one merged by rebase — by its own commits with the task number from `Refs #N`.
  */
 function changeItems(repo: string, range: string): string[] {
-  return git(repo, "log", "--first-parent", "--format=%s%x1f%b%x1e", range, "--", ...RELEASED)
+  return git(
+    repo,
+    "log",
+    "--first-parent",
+    "--format=%s%x1f%b%x1e",
+    range,
+    "--",
+    ...RELEASED,
+  )
     .split("\x1e")
     .map((entry) => entry.trim())
     .filter(Boolean)
@@ -2625,7 +3556,9 @@ function changeItems(repo: string, range: string): string[] {
       const pr = /^Merge pull request #(\d+) /.exec(subject);
       const title = body.trim().split("\n")[0];
       if (pr && title) return `- ${title} (#${pr[1]})`;
-      const refs = [...new Set([...body.matchAll(/^Refs #(\d+)/gm)].map((m) => `#${m[1]}`))];
+      const refs = [
+        ...new Set([...body.matchAll(/^Refs #(\d+)/gm)].map((m) => `#${m[1]}`)),
+      ];
       return refs.length ? `- ${subject} (${refs.join(", ")})` : `- ${subject}`;
     });
 }
@@ -2642,20 +3575,56 @@ function updateLink(clone: string) {
   } catch {
     /* HEAD is detached */
   }
-  if (branch !== "main") return warn(`update: clone ${clone} is not on main (${branch ? `branch ${branch}` : "HEAD detached"}) — switch it yourself and retry`), 1;
-  const dirty = execFileSync("git", ["-C", clone, "status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trimEnd();
-  if (dirty) return warn(`update: clone ${clone} has changes in tracked files — commit or remove them yourself and retry:\n${dirty}`), 1;
+  if (branch !== "main")
+    return (
+      warn(
+        `update: clone ${clone} is not on main (${branch ? `branch ${branch}` : "HEAD detached"}) — switch it yourself and retry`,
+      ),
+      1
+    );
+  const dirty = execFileSync(
+    "git",
+    ["-C", clone, "status", "--porcelain", "--untracked-files=no"],
+    { encoding: "utf8" },
+  ).trimEnd();
+  if (dirty)
+    return (
+      warn(
+        `update: clone ${clone} has changes in tracked files — commit or remove them yourself and retry:\n${dirty}`,
+      ),
+      1
+    );
   const before = git(clone, "rev-parse", "HEAD");
   try {
     git(clone, "pull", "--ff-only", "--quiet", "origin", "main");
   } catch (e) {
-    return warn(`update: git pull --ff-only in clone ${clone} — ${reason(e)}`), 2;
+    return (
+      warn(`update: git pull --ff-only in clone ${clone} — ${reason(e)}`),
+      2
+    );
   }
   const after = git(clone, "rev-parse", "HEAD");
   const items = changeItems(clone, `${before}..${after}`);
   const head = `clone ${clone}: ${short(before)} → ${short(after)}`;
-  note((items.length ? [`${head} — tell the user what changed:`, ...items.map((i) => `  ${i}`)] : [`${head}, the flow hasn't changed`]).join("\n"));
-  return spawnSync(process.execPath, ["--no-env-file", path.join(clone, "bin/elves.ts"), "install", "-g", "--link"], { stdio: "inherit" }).status ?? 2;
+  note(
+    (items.length
+      ? [`${head} — tell the user what changed:`, ...items.map((i) => `  ${i}`)]
+      : [`${head}, the flow hasn't changed`]
+    ).join("\n"),
+  );
+  return (
+    spawnSync(
+      process.execPath,
+      [
+        "--no-env-file",
+        path.join(clone, "bin/elves.ts"),
+        "install",
+        "-g",
+        "--link",
+      ],
+      { stdio: "inherit" },
+    ).status ?? 2
+  );
 }
 
 /**
@@ -2665,7 +3634,13 @@ function updateLink(clone: string) {
  * @param preview `--dry-run`: show the tag and the list, create nothing
  */
 function releaseCmd(preview: boolean) {
-  if (!existsSync(path.join(SRC, ".git"))) return warn("release — only from an Elves clone: bun <clone>/bin/elves.ts release"), 2;
+  if (!existsSync(path.join(SRC, ".git")))
+    return (
+      warn(
+        "release — only from an Elves clone: bun <clone>/bin/elves.ts release",
+      ),
+      2
+    );
   let head, tags, items;
   try {
     git(SRC, "fetch", "--quiet", "origin", "main");
@@ -2674,12 +3649,26 @@ function releaseCmd(preview: boolean) {
     const last = tags.at(-1);
     items = last ? changeItems(SRC, `${last.sha}..${head}`) : [];
   } catch (e) {
-    return warn(`release: ${reason(e)}`), 2;
+    return (warn(`release: ${reason(e)}`), 2);
   }
   const last = tags.at(-1);
-  if (last?.sha === head) return warn(`release: origin/main ${short(head)} is already in release ${last.tag}`), 1;
-  if (last && !items.length) return warn(`release: the flow hasn't changed since ${last.tag} — no release needed`), 1;
-  const notes = last ? [`Flow changes since ${last.tag}:`, "", ...items].join("\n") : "First release: projects install and update the flow by Elves releases, not by main.";
+  if (last?.sha === head)
+    return (
+      warn(
+        `release: origin/main ${short(head)} is already in release ${last.tag}`,
+      ),
+      1
+    );
+  if (last && !items.length)
+    return (
+      warn(
+        `release: the flow hasn't changed since ${last.tag} — no release needed`,
+      ),
+      1
+    );
+  const notes = last
+    ? [`Flow changes since ${last.tag}:`, "", ...items].join("\n")
+    : "First release: projects install and update the flow by Elves releases, not by main.";
   const day = `v${new Date().toISOString().slice(0, 10).replaceAll("-", ".")}`;
   const names = new Set(tags.map((t) => t.tag));
   let tag = day;
@@ -2687,12 +3676,34 @@ function releaseCmd(preview: boolean) {
   note(`${tag} → ${short(head)}\n\n${notes}`);
   if (preview) return 0;
   try {
-    execFileSync("gh", ["release", "create", tag, "--repo", SOURCE, "--target", head, "--title", tag, "--notes", notes], { stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync(
+      "gh",
+      [
+        "release",
+        "create",
+        tag,
+        "--repo",
+        SOURCE,
+        "--target",
+        head,
+        "--title",
+        tag,
+        "--notes",
+        notes,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
   } catch (e) {
     // gh in the sandbox (#868): one line with the command to run outside it, not gh's TLS error
-    const refusal = sandboxRefusal(String((e as { stderr?: string | Buffer }).stderr ?? ""));
-    if (refusal) return warn(sandboxLine(refusal, readyCommand(import.meta.path, ["release"]))), 2;
-    return warn(`release: gh release create — ${reason(e)}`), 2;
+    const refusal = sandboxRefusal(
+      String((e as { stderr?: string | Buffer }).stderr ?? ""),
+    );
+    if (refusal)
+      return (
+        warn(sandboxLine(refusal, readyCommand(import.meta.path, ["release"]))),
+        2
+      );
+    return (warn(`release: gh release create — ${reason(e)}`), 2);
   }
   note(`\nRelease ${tag}: ${RELEASES}/tag/${tag}`);
   return 0;
@@ -2705,7 +3716,9 @@ function releaseCmd(preview: boolean) {
  */
 function npmVersion(tag: string): string | null {
   const m = RELEASE_TAG.exec(tag);
-  return m ? `${Number(m[1])}.${Number(m[2]) * 100 + Number(m[3])}.${Number(m[4] ?? 0)}` : null;
+  return m
+    ? `${Number(m[1])}.${Number(m[2]) * 100 + Number(m[3])}.${Number(m[4] ?? 0)}`
+    : null;
 }
 
 /**
@@ -2716,14 +3729,46 @@ function npmVersion(tag: string): string | null {
  */
 function pack(tag: string | undefined): number {
   const version = tag === undefined ? null : npmVersion(tag);
-  if (!version) return warn(`pack: a release tag is needed — vYYYY.MM.DD or vYYYY.MM.DD.N, not «${tag ?? ""}»`), 2;
-  if (!existsSync(path.join(SRC, ".git"))) return warn("pack — only from an Elves checkout: bun <checkout>/bin/elves.ts pack <tag>"), 2;
+  if (!version)
+    return (
+      warn(
+        `pack: a release tag is needed — vYYYY.MM.DD or vYYYY.MM.DD.N, not «${tag ?? ""}»`,
+      ),
+      2
+    );
+  if (!existsSync(path.join(SRC, ".git")))
+    return (
+      warn(
+        "pack — only from an Elves checkout: bun <checkout>/bin/elves.ts pack <tag>",
+      ),
+      2
+    );
   const file = path.join(SRC, "package.json");
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version, gitHead: git(SRC, "rev-parse", "HEAD") }, null, 2) + "\n");
+  writeFileSync(
+    file,
+    JSON.stringify(
+      {
+        ...JSON.parse(readFileSync(file, "utf8")),
+        version,
+        gitHead: git(SRC, "rev-parse", "HEAD"),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
   // the plugin is the release too: its version in Claude Code (`/plugin`) — the release's, the machine's copy takes it
   const plugin = path.join(SRC, PLUGIN_MANIFEST);
-  writeFileSync(plugin, JSON.stringify({ ...JSON.parse(readFileSync(plugin, "utf8")), version }, null, 2) + "\n");
-  note(`${PACKAGE}@${version} — release ${tag}: the version in package.json and ${PLUGIN_MANIFEST}; next: npm publish`);
+  writeFileSync(
+    plugin,
+    JSON.stringify(
+      { ...JSON.parse(readFileSync(plugin, "utf8")), version },
+      null,
+      2,
+    ) + "\n",
+  );
+  note(
+    `${PACKAGE}@${version} — release ${tag}: the version in package.json and ${PLUGIN_MANIFEST}; next: npm publish`,
+  );
   return 0;
 }
 
@@ -2731,13 +3776,15 @@ function pack(tag: string | undefined): number {
  * The `install` question in a project about the `auto` setting: "yes" allows the agent everything listed without a
  * "yes" for each action.
  */
-const AUTO_QUESTION = "Let the agent do tasks entirely by itself — answers by recommendation, commit, push, fixing CI, merge on green checks?";
+const AUTO_QUESTION =
+  "Let the agent do tasks entirely by itself — answers by recommendation, commit, push, fixing CI, merge on green checks?";
 
 /**
  * The `install` question in a project about the language: in it the agent talks to the human and writes tasks,
  * prompts and documents.
  */
-const LANGUAGE_QUESTION = "Project language the agent works in — dialog, tasks, prompts, documents (code: ru, en, …)?";
+const LANGUAGE_QUESTION =
+  "Project language the agent works in — dialog, tasks, prompts, documents (code: ru, en, …)?";
 
 /**
  * The answer to a question in the terminal: the line trimmed of spaces; input closed or unreadable — null.
@@ -2760,7 +3807,9 @@ function readAnswer(prompt: string) {
  */
 function ask(question: string, def: boolean) {
   for (;;) {
-    const answer = readAnswer(`${question} [${def ? "Y/n" : "y/N"}] `)?.toLowerCase();
+    const answer = readAnswer(
+      `${question} [${def ? "Y/n" : "y/N"}] `,
+    )?.toLowerCase();
     if (!answer) return def;
     if (["y", "yes"].includes(answer)) return true;
     if (["n", "no"].includes(answer)) return false;
@@ -2783,7 +3832,10 @@ function askLanguage(def: string) {
  * `--lang <code>` or `--lang=<code>` among the flags: the code and the other flags; a flag without a value — code "",
  * the code check will reject it.
  */
-function takeLang(flags: string[]): { lang: string | undefined; rest: string[] } {
+function takeLang(flags: string[]): {
+  lang: string | undefined;
+  rest: string[];
+} {
   let lang: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < flags.length; i++) {
@@ -2819,17 +3871,30 @@ function denied(e: unknown, argv: string[], global: boolean) {
   if (err?.code !== "EPERM" && err?.code !== "EACCES") return false;
   const file = String(err.dest ?? err.path ?? "");
   const home = os.homedir();
-  const shown = global && file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : path.relative(projectRoot(), file);
-  warn(`${argv[0]}: no permission to write ${shown} (${err.code}) — an agent's sandbox? Run the same command in your own terminal, a repeat run finishes it: ${RUN} ${argv.join(" ")}`);
+  const shown =
+    global && file.startsWith(home + path.sep)
+      ? `~${file.slice(home.length)}`
+      : path.relative(projectRoot(), file);
+  warn(
+    `${argv[0]}: no permission to write ${shown} (${err.code}) — an agent's sandbox? Run the same command in your own terminal, a repeat run finishes it: ${RUN} ${argv.join(" ")}`,
+  );
   return true;
 }
 
-const FLAGS: Record<string, string[]> = { install: ["-g", "--global", "--link", "--auto", "--no-auto"], check: ["-g", "--global", "--hook"], update: ["-g", "--global"], release: ["--dry-run"], pack: [] };
+const FLAGS: Record<string, string[]> = {
+  install: ["-g", "--global", "--link", "--auto", "--no-auto"],
+  check: ["-g", "--global", "--hook"],
+  update: ["-g", "--global"],
+  release: ["--dry-run"],
+  pack: [],
+};
 
 /** `pack <tag>`: the tag — the first argument that isn't a flag; the other arguments. */
 function takeTag(args: string[]): { tag: string | undefined; rest: string[] } {
   const i = args.findIndex((a) => !a.startsWith("-"));
-  return i < 0 ? { tag: undefined, rest: args } : { tag: args[i], rest: args.filter((_, j) => j !== i) };
+  return i < 0
+    ? { tag: undefined, rest: args }
+    : { tag: args[i], rest: args.filter((_, j) => j !== i) };
 }
 
 /**
@@ -2838,7 +3903,8 @@ function takeTag(args: string[]): { tag: string | undefined; rest: string[] } {
  * hook and the branch aren't there, and a script that goes on without them works by half. The same line and code in
  * the github and est skills' scripts.
  */
-const CLOUD_REFUSAL = "the flow doesn't support Claude Code cloud sessions (CLAUDE_CODE_REMOTE=true) — run it in a local session";
+const CLOUD_REFUSAL =
+  "the flow doesn't support Claude Code cloud sessions (CLAUDE_CODE_REMOTE=true) — run it in a local session";
 
 /**
  * The command line. It runs only as the entry point (`import.meta.main`, as the skills' scripts): a test imports the
@@ -2846,38 +3912,60 @@ const CLOUD_REFUSAL = "the flow doesn't support Claude Code cloud sessions (CLAU
  * else, the help and the skills' scripts too.
  */
 export async function main(argv: string[]): Promise<number> {
-  if (process.env.CLAUDE_CODE_REMOTE === "true") return process.stderr.write(CLOUD_REFUSAL + "\n"), 2;
+  if (process.env.CLAUDE_CODE_REMOTE === "true")
+    return (process.stderr.write(CLOUD_REFUSAL + "\n"), 2);
   const [cmd = "", ...args] = argv;
   // a skill's script — at this package's version, the project's: no launcher, the help is the script's
   if (Object.hasOwn(SCRIPTS, cmd)) return runScript(cmd, args);
-  const help = (await helpOf(argv)) ?? (cmd === "help" ? await overview() : undefined);
-  if (help) return note(help), 0;
+  const help =
+    (await helpOf(argv)) ?? (cmd === "help" ? await overview() : undefined);
+  if (help) return (note(help), 0);
   const global = args.includes("-g") || args.includes("--global");
   const hookMode = cmd === "check" && args.includes("--hook");
   // the launcher restarts before it checks the command and flags (`toRelease`): bunx keeps it as old as its first run,
   // and it mustn't reject what the release knows. "Not installed" needs no release: the hook in someone else's project
   // doesn't go to the network for nothing; release — only from a clone, pack — from a checkout
-  if (cmd !== "release" && cmd !== "pack" && (cmd !== "check" || (hookMode ? [true, false].some((g) => target(g).installed) : target(global).installed))) {
+  if (
+    cmd !== "release" &&
+    cmd !== "pack" &&
+    (cmd !== "check" ||
+      (hookMode
+        ? [true, false].some((g) => target(g).installed)
+        : target(global).installed))
+  ) {
     try {
       const code = toRelease(argv);
       if (code !== null) return code;
     } catch (e) {
       if (hookMode) return hook(e);
-      if (cmd === "check") return process.stderr.write(unavailable(global, e).text + "\n"), 2;
-      return warn(`${cmd}: ${reason(e)}`), 2;
+      if (cmd === "check")
+        return (process.stderr.write(unavailable(global, e).text + "\n"), 2);
+      return (warn(`${cmd}: ${reason(e)}`), 2);
     }
   }
   // --lang with a value — only for install, the tag — only for pack: for the other commands it's an unknown flag
-  const { lang, rest } = cmd === "install" ? takeLang(args) : { lang: undefined, rest: args };
-  const { tag, rest: flags } = cmd === "pack" ? takeTag(rest) : { tag: undefined, rest };
+  const { lang, rest } =
+    cmd === "install" ? takeLang(args) : { lang: undefined, rest: args };
+  const { tag, rest: flags } =
+    cmd === "pack" ? takeTag(rest) : { tag: undefined, rest };
   const allowed = Object.hasOwn(HELP, cmd) ? FLAGS[cmd] : undefined;
   const unknown = allowed ? flags.filter((f) => !allowed.includes(f)) : [];
   if (!allowed || unknown.length) {
-    process.stderr.write((!allowed && cmd ? `unknown command: ${cmd}\n\n` : unknown.length ? `unknown flag: ${unknown[0]}\n\n` : "") + (await overview()) + "\n");
+    process.stderr.write(
+      (!allowed && cmd
+        ? `unknown command: ${cmd}\n\n`
+        : unknown.length
+          ? `unknown flag: ${unknown[0]}\n\n`
+          : "") +
+        (await overview()) +
+        "\n",
+    );
     return 2;
   }
   if (lang !== undefined && (global || !LANGUAGE_CODE.test(lang))) {
-    warn(`--lang <code> — the project language the agent works in: without -g, a BCP 47 code — ru, en, pt-BR${global ? "" : `; «${lang}» is not a language code`}`);
+    warn(
+      `--lang <code> — the project language the agent works in: without -g, a BCP 47 code — ru, en, pt-BR${global ? "" : `; «${lang}» is not a language code`}`,
+    );
     return 2;
   }
   if (cmd === "release") return releaseCmd(flags.includes("--dry-run"));
@@ -2898,17 +3986,21 @@ export async function main(argv: string[]): Promise<number> {
     try {
       return update(global);
     } catch (e) {
-      return denied(e, argv, global) || warn(`update: ${reason(e)}`), 2;
+      return (denied(e, argv, global) || warn(`update: ${reason(e)}`), 2);
     }
   }
   const linkMode = flags.includes("--link");
   if (linkMode && (!global || !existsSync(path.join(SRC, ".git")))) {
-    warn("--link — only with -g and only from an Elves clone: a project keeps the package version, not a link to a local clone");
+    warn(
+      "--link — only with -g and only from an Elves clone: a project keeps the package version, not a link to a local clone",
+    );
     return 2;
   }
   const [on, off] = [flags.includes("--auto"), flags.includes("--no-auto")];
   if ((on || off) && (global || (on && off))) {
-    warn("--auto and --no-auto — the project setting «a task entirely without asking»: without -g and only one of the two");
+    warn(
+      "--auto and --no-auto — the project setting «a task entirely without asking»: without -g and only one of the two",
+    );
     return 2;
   }
   try {
@@ -2918,13 +4010,26 @@ export async function main(argv: string[]): Promise<number> {
     const root = projectRoot();
     // a project not on Bun — refused before the questions and any change (epic #906), with check's lines
     const notBun = isElvesClone(root) ? [] : bunStack(root).notBun;
-    if (notBun.length) return warn(`install: the project isn't on Bun — nothing is installed; moving it to Bun is a task of its own in the project:\n${notBun.join("\n")}`), 2;
+    if (notBun.length)
+      return (
+        warn(
+          `install: the project isn't on Bun — nothing is installed; moving it to Bun is a task of its own in the project:\n${notBun.join("\n")}`,
+        ),
+        2
+      );
     // questions — only here and only in a terminal: `update` and `check` (the hook at session start) go through
     // installProject without them
     const tty = isatty(0) && isatty(1);
-    const language = lang ?? (tty ? askLanguage(languageOf(root)) : languageOf(root));
+    const language =
+      lang ?? (tty ? askLanguage(languageOf(root)) : languageOf(root));
     const before = autoOf(root);
-    const auto = on ? true : off ? false : tty ? ask(AUTO_QUESTION, before) : before;
+    const auto = on
+      ? true
+      : off
+        ? false
+        : tty
+          ? ask(AUTO_QUESTION, before)
+          : before;
     if (isElvesClone(root)) installClone(root, auto, language);
     else installProject(root, auto, language);
     if (auto) note(MERGE_HINT(language));

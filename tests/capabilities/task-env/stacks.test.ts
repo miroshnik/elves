@@ -1,15 +1,43 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
-import { composeEnv, hostProject, httpServices, projectName, PROXY, proxyName, proxyPort } from "../../../skills/task-env/scripts/task-env.ts";
+import {
+  composeEnv,
+  hostProject,
+  httpServices,
+  projectName,
+  PROXY,
+  proxyName,
+  proxyPort,
+} from "../../../skills/task-env/scripts/task-env.ts";
 import { elves, sandbox, type Sandbox } from "../../lib/elves.ts";
 import { packageProject } from "../../lib/npm.ts";
 import { exitOf, NO_LOAD_WAIT, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir, writeTree } from "../../lib/spec.ts";
-import { calls, COMPOSE, FAKE_GH, run, SCRIPT, untilAnswer } from "../../lib/task-env.ts";
+import {
+  calls,
+  COMPOSE,
+  FAKE_GH,
+  run,
+  SCRIPT,
+  untilAnswer,
+} from "../../lib/task-env.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -41,8 +69,12 @@ describe("check -g называет прокси на машине: работа
   });
   afterEach(() => sb.cleanup());
 
-  const check = (state: string, extra: Record<string, string> = {}) => elves(sb, ["check", "-g"], { env: { FAKE_DOCKER: state, FAKE_DOCKER_LOG: log, ...extra } });
-  const START = "start: bun --no-env-file ~/.claude/skills/elves/skills/task-env/scripts/task-env.ts proxy up";
+  const check = (state: string, extra: Record<string, string> = {}) =>
+    elves(sb, ["check", "-g"], {
+      env: { FAKE_DOCKER: state, FAKE_DOCKER_LOG: log, ...extra },
+    });
+  const START =
+    "start: bun --no-env-file ~/.claude/skills/elves/skills/task-env/scripts/task-env.ts proxy up";
 
   it("`check -g` называет незапущенный прокси и команду его запуска", () => {
     for (const state of ["none", "exited"]) {
@@ -55,13 +87,17 @@ describe("check -g называет прокси на машине: работа
   it("прокси работает — строка «running» с его именем", () => {
     const r = check("running");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain(`  proxy *.localhost: running (${DEFAULT_NAME})`);
+    expect(r.stdout).toContain(
+      `  proxy *.localhost: running (${DEFAULT_NAME})`,
+    );
   });
 
   it("Docker не отвечает — строка «Docker unavailable» с причиной", () => {
     const r = check("down");
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("  proxy *.localhost: Docker unavailable — Cannot connect to the Docker daemon");
+    expect(r.stdout).toContain(
+      "  proxy *.localhost: Docker unavailable — Cannot connect to the Docker daemon",
+    );
   });
 
   it("на машине нет docker — строки о прокси нет", () => {
@@ -77,15 +113,21 @@ describe("check -g называет прокси на машине: работа
     check("running");
     check("running", { ELVES_PROXY: "other-proxy" });
     const calls = readFileSync(log, "utf8");
-    expect(calls).toContain(`label=com.docker.compose.project=${DEFAULT_NAME} `);
+    expect(calls).toContain(
+      `label=com.docker.compose.project=${DEFAULT_NAME} `,
+    );
     expect(calls).toContain("label=com.docker.compose.project=other-proxy ");
   });
 
   it("хук SessionStart показывает строку прокси вместе с машиной", () => {
-    const r = elves(sb, ["check", "--hook"], { env: { FAKE_DOCKER: "none", FAKE_DOCKER_LOG: log } });
+    const r = elves(sb, ["check", "--hook"], {
+      env: { FAKE_DOCKER: "none", FAKE_DOCKER_LOG: log },
+    });
     expect(r.code).toBe(0);
     // строки машины — с отступом под её заголовком: прокси среди них, другие строки машины (команда elves) — рядом
-    expect(r.stdout).toMatch(/Elves on the machine: up to date[^\n]*\n(?: {2}[^\n]*\n)* {2}proxy \*\.localhost: not running/);
+    expect(r.stdout).toMatch(
+      /Elves on the machine: up to date[^\n]*\n(?: {2}[^\n]*\n)* {2}proxy \*\.localhost: not running/,
+    );
   });
 
   it("состояние прокси называет только check -g: `task-env proxy status` — неизвестная команда, код 2 и обзор (#934)", () => {
@@ -117,11 +159,16 @@ function projectPerTest() {
  * тоже; демон Docker для `config` не нужен. env — поверх окружения прогона.
  */
 function composeCheck(env: Record<string, string> = {}) {
-  const r = spawnSync(process.execPath, [SCRIPT, "check", proj], { cwd: project.dir, encoding: "utf8", env: { ...process.env, ...env } });
+  const r = spawnSync(process.execPath, [SCRIPT, "check", proj], {
+    cwd: project.dir,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
   return { code: exitOf(r), stdout: r.stdout, stderr: r.stderr };
 }
 
-const composeFile = (yaml: string, name = "compose.yaml") => writeTree(proj, { [name]: yaml });
+const composeFile = (yaml: string, name = "compose.yaml") =>
+  writeTree(proj, { [name]: yaml });
 
 /** PATH без docker: bun скрипт запускает по полному пути, docker ищется в PATH. */
 function noDockerPath() {
@@ -134,10 +181,14 @@ describe("task-env check называет каждое нарушение пра
   projectPerTest();
 
   it("container_name — нарушение: строка с сервисом и именем, код 1", () => {
-    composeFile("services:\n  db:\n    image: postgres\n    container_name: pg\n  app:\n    image: app\n");
+    composeFile(
+      "services:\n  db:\n    image: postgres\n    container_name: pg\n  app:\n    image: app\n",
+    );
     const r = composeCheck();
     expect(r.code).toBe(1);
-    expect(r.stdout).toBe("❌ compose.yaml: service db — container_name pg: a second task stack can't start; remove it, Compose names containers by the project\n");
+    expect(r.stdout).toBe(
+      "❌ compose.yaml: service db — container_name pg: a second task stack can't start; remove it, Compose names containers by the project\n",
+    );
   });
 
   it("фиксированный порт хоста — нарушение, и с IP хоста; порт, выданный Docker (127.0.0.1::5433, 5434), и сервис без ports — нет", () => {
@@ -236,19 +287,33 @@ describe("task-env check называет каждое нарушение пра
 
   /** Сервисы в profiles `config` без профиля не показывает, override-файл Compose берёт сам — проверка видит оба. */
   it("сервис в profiles и правка из compose.override.yaml проверяются наравне с остальными", () => {
-    composeFile("services:\n  app:\n    image: app\n  search:\n    image: elasticsearch\n    profiles: [heavy]\n    container_name: es\n");
-    composeFile("services:\n  app:\n    ports: ['3000:3000']\n", "compose.override.yaml");
+    composeFile(
+      "services:\n  app:\n    image: app\n  search:\n    image: elasticsearch\n    profiles: [heavy]\n    container_name: es\n",
+    );
+    composeFile(
+      "services:\n  app:\n    ports: ['3000:3000']\n",
+      "compose.override.yaml",
+    );
     const r = composeCheck();
     expect(r.code).toBe(1);
-    expect(r.stdout).toContain("❌ compose.yaml: service search — container_name es:");
-    expect(r.stdout).toContain("❌ compose.yaml: service app — fixed host port 3000:3000:");
+    expect(r.stdout).toContain(
+      "❌ compose.yaml: service search — container_name es:",
+    );
+    expect(r.stdout).toContain(
+      "❌ compose.yaml: service app — fixed host port 3000:3000:",
+    );
   });
 
   it("строка называет compose-файл под тем именем, что лежит в проекте: docker-compose.yml", () => {
-    composeFile("services:\n  db:\n    image: postgres\n    container_name: pg\n", "docker-compose.yml");
+    composeFile(
+      "services:\n  db:\n    image: postgres\n    container_name: pg\n",
+      "docker-compose.yml",
+    );
     const r = composeCheck();
     expect(r.code).toBe(1);
-    expect(r.stdout).toStartWith("❌ docker-compose.yml: service db — container_name pg:");
+    expect(r.stdout).toStartWith(
+      "❌ docker-compose.yml: service db — container_name pg:",
+    );
   });
 
   it("чистый compose-файл — код 0, ни одной строки ❌", () => {
@@ -279,13 +344,19 @@ describe("task-env check называет каждое нарушение пра
 describe("task-env check предупреждает строкой ! об адресе сервиса из env.http по короткому имени", () => {
   projectPerTest();
 
-  const httpWeb = () => writeTree(proj, { ".agents/elves.json": JSON.stringify({ env: { http: { web: 3000 } } }) });
+  const httpWeb = () =>
+    writeTree(proj, {
+      ".agents/elves.json": JSON.stringify({ env: { http: { web: 3000 } } }),
+    });
   const warning = (service: string, where: string) =>
     `! compose.yaml: service ${service} — ${where}: the short name web of an env.http service may reach another task's stack; use the container name \${COMPOSE_PROJECT_NAME}-web-1\n`;
 
   it("`task-env check` предупреждает, если сервис стека зовёт сервис из `env.http` по короткому имени в переменной, команде или смонтированном конфиге", () => {
     httpWeb();
-    writeTree(proj, { "conf/app.ini": "[upstream]\nurl = http://web:3000/api\n", "conf/nginx.conf": "proxy_pass http://web:3000;\n" });
+    writeTree(proj, {
+      "conf/app.ini": "[upstream]\nurl = http://web:3000/api\n",
+      "conf/nginx.conf": "proxy_pass http://web:3000;\n",
+    });
     composeFile(
       [
         "services:",
@@ -329,8 +400,24 @@ describe("task-env check предупреждает строкой ! об адр
 
   it("`task-env check` молчит, если сервис из `env.http` зовут по имени контейнера `${COMPOSE_PROJECT_NAME}-<service>-1`", () => {
     httpWeb();
-    composeFile(["services:", "  web:", "    image: app", "  worker:", "    image: app", "    environment:", "      API_URL: http://${COMPOSE_PROJECT_NAME}-web-1:3000", "      API_HOST: ${COMPOSE_PROJECT_NAME}-web-1:3000", ""].join("\n"));
-    expect(composeCheck()).toEqual({ code: 0, stdout: "compose.yaml: the task isolation rules hold\n", stderr: "" });
+    composeFile(
+      [
+        "services:",
+        "  web:",
+        "    image: app",
+        "  worker:",
+        "    image: app",
+        "    environment:",
+        "      API_URL: http://${COMPOSE_PROJECT_NAME}-web-1:3000",
+        "      API_HOST: ${COMPOSE_PROJECT_NAME}-web-1:3000",
+        "",
+      ].join("\n"),
+    );
+    expect(composeCheck()).toEqual({
+      code: 0,
+      stdout: "compose.yaml: the task isolation rules hold\n",
+      stderr: "",
+    });
   });
 
   it("другое имя, адрес через прокси и сервис не из env.http предупреждения не дают; смонтированный каталог не читается", () => {
@@ -355,35 +442,94 @@ describe("task-env check предупреждает строкой ! об адр
         "",
       ].join("\n"),
     );
-    expect(composeCheck()).toEqual({ code: 0, stdout: "compose.yaml: the task isolation rules hold\n", stderr: "" });
+    expect(composeCheck()).toEqual({
+      code: 0,
+      stdout: "compose.yaml: the task isolation rules hold\n",
+      stderr: "",
+    });
   });
 
   it("Логин в URL, совпавший с именем сервиса, не даёт предупреждения", () => {
     httpWeb();
-    composeFile(["services:", "  web:", "    image: app", "    environment:", '      STORE_URL: "http://web:secret@${COMPOSE_PROJECT_NAME}-store-1:8123/data"', '      CACHE_URL: "redis://web@${COMPOSE_PROJECT_NAME}-cache-1:6379"', "  store:", "    image: store", ""].join("\n"));
-    expect(composeCheck()).toEqual({ code: 0, stdout: "compose.yaml: the task isolation rules hold\n", stderr: "" });
+    composeFile(
+      [
+        "services:",
+        "  web:",
+        "    image: app",
+        "    environment:",
+        '      STORE_URL: "http://web:secret@${COMPOSE_PROJECT_NAME}-store-1:8123/data"',
+        '      CACHE_URL: "redis://web@${COMPOSE_PROJECT_NAME}-cache-1:6379"',
+        "  store:",
+        "    image: store",
+        "",
+      ].join("\n"),
+    );
+    expect(composeCheck()).toEqual({
+      code: 0,
+      stdout: "compose.yaml: the task isolation rules hold\n",
+      stderr: "",
+    });
   });
 
   // spec-existing #926: путь URL и до PR не читался как хост, тест держит, что разбор хоста его не задевает
   it("Имя базы в пути URL, совпавшее с именем сервиса, не даёт предупреждения", () => {
     httpWeb();
-    composeFile(["services:", "  web:", "    image: app", "  worker:", "    image: app", "    environment:", '      STORE_URL: "http://${COMPOSE_PROJECT_NAME}-store-1:8123/web"', '      DATABASE_URL: "postgres://${COMPOSE_PROJECT_NAME}-db-1:5432/web?search_path=web"', ""].join("\n"));
-    expect(composeCheck()).toEqual({ code: 0, stdout: "compose.yaml: the task isolation rules hold\n", stderr: "" });
+    composeFile(
+      [
+        "services:",
+        "  web:",
+        "    image: app",
+        "  worker:",
+        "    image: app",
+        "    environment:",
+        '      STORE_URL: "http://${COMPOSE_PROJECT_NAME}-store-1:8123/web"',
+        '      DATABASE_URL: "postgres://${COMPOSE_PROJECT_NAME}-db-1:5432/web?search_path=web"',
+        "",
+      ].join("\n"),
+    );
+    expect(composeCheck()).toEqual({
+      code: 0,
+      stdout: "compose.yaml: the task isolation rules hold\n",
+      stderr: "",
+    });
   });
 
   // spec-existing #926: хост URL и до PR давал предупреждение, тест держит, что логин с тем же именем его не прячет
   it("Короткое имя сервиса на месте хоста URL даёт предупреждение", () => {
     httpWeb();
-    composeFile(["services:", "  web:", "    image: app", "  worker:", "    image: app", "    environment:", '      API_URL: "http://web:secret@web:3000/web"', '      PLAIN_URL: "http://web/web"', ""].join("\n"));
-    expect(composeCheck()).toEqual({ code: 0, stdout: warning("worker", "environment API_URL") + warning("worker", "environment PLAIN_URL") + "compose.yaml: the task isolation rules hold\n", stderr: "" });
+    composeFile(
+      [
+        "services:",
+        "  web:",
+        "    image: app",
+        "  worker:",
+        "    image: app",
+        "    environment:",
+        '      API_URL: "http://web:secret@web:3000/web"',
+        '      PLAIN_URL: "http://web/web"',
+        "",
+      ].join("\n"),
+    );
+    expect(composeCheck()).toEqual({
+      code: 0,
+      stdout:
+        warning("worker", "environment API_URL") +
+        warning("worker", "environment PLAIN_URL") +
+        "compose.yaml: the task isolation rules hold\n",
+      stderr: "",
+    });
   });
 
   it("предупреждение идёт после нарушений и кода 1 не заменяет: нарушение — код 1, одно предупреждение — код 0", () => {
     httpWeb();
-    composeFile("services:\n  web:\n    image: app\n    container_name: site\n  worker:\n    image: app\n    environment: { API_URL: 'http://web:3000' }\n");
+    composeFile(
+      "services:\n  web:\n    image: app\n    container_name: site\n  worker:\n    image: app\n    environment: { API_URL: 'http://web:3000' }\n",
+    );
     const r = composeCheck();
     expect(r.code).toBe(1);
-    expect(r.stdout).toBe(`❌ compose.yaml: service web — container_name site: a second task stack can't start; remove it, Compose names containers by the project\n${warning("worker", "environment API_URL")}`);
+    expect(r.stdout).toBe(
+      `❌ compose.yaml: service web — container_name site: a second task stack can't start; remove it, Compose names containers by the project\n${warning("worker", "environment API_URL")}`,
+    );
   });
 
   it("битые настройки проекта — строка ○ «короткие имена не проверены», правила изоляции проверяются, код их", () => {
@@ -391,13 +537,20 @@ describe("task-env check предупреждает строкой ! об адр
     composeFile("services:\n  web:\n    image: app\n");
     const r = composeCheck();
     expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/^○ \.agents\/elves\.json: [^\n]* — short names of env\.http services not checked\ncompose\.yaml: the task isolation rules hold\n$/);
+    expect(r.stdout).toMatch(
+      /^○ \.agents\/elves\.json: [^\n]* — short names of env\.http services not checked\ncompose\.yaml: the task isolation rules hold\n$/,
+    );
   });
 
   it("Справка task-env не обещает, что короткое имя сервиса из `env.http` внутри стека ведёт в свой стек", () => {
-    const text = readFileSync(new URL("../../../skills/task-env/SKILL.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+    const text = readFileSync(
+      new URL("../../../skills/task-env/SKILL.md", import.meta.url),
+      "utf8",
+    ).replace(/\s+/g, " ");
     expect(text).not.toMatch(/always reaches the stack's own/);
-    expect(text).toContain("the short name of an `env.http` service isn't guaranteed");
+    expect(text).toContain(
+      "the short name of an `env.http` service isn't guaranteed",
+    );
     expect(text).toContain("`${COMPOSE_PROJECT_NAME}-<service>-1`");
   });
 });
@@ -413,7 +566,9 @@ describe("Проверить нечего или нечем — проверка
   });
 
   it("без Docker — строка ○ «not checked» с причиной, код 2", () => {
-    composeFile("services:\n  db:\n    image: postgres\n    container_name: pg\n");
+    composeFile(
+      "services:\n  db:\n    image: postgres\n    container_name: pg\n",
+    );
     const r = composeCheck({ PATH: noDockerPath() });
     expect(r.code).toBe(2);
     expect(r.stdout).toBe("○ compose.yaml: not checked — docker not found\n");
@@ -422,17 +577,25 @@ describe("Проверить нечего или нечем — проверка
   it("docker без плагина compose — «not checked» с ответом docker, код 2", () => {
     composeFile("services:\n  db:\n    image: postgres\n");
     const bin = noDockerPath();
-    writeFileSync(path.join(bin, "docker"), "#!/bin/sh\necho \"docker: unknown command: docker $1\" >&2\nexit 1\n", { mode: 0o755 });
+    writeFileSync(
+      path.join(bin, "docker"),
+      '#!/bin/sh\necho "docker: unknown command: docker $1" >&2\nexit 1\n',
+      { mode: 0o755 },
+    );
     const r = composeCheck({ PATH: `${bin}:/usr/bin:/bin` });
     expect(r.code).toBe(2);
-    expect(r.stdout).toBe("○ compose.yaml: not checked — docker compose config: docker: unknown command: docker compose\n");
+    expect(r.stdout).toBe(
+      "○ compose.yaml: not checked — docker compose config: docker: unknown command: docker compose\n",
+    );
   });
 
   it("config не разбирает файл (незаданная обязательная переменная) — «not checked» с ответом Compose, код 2", () => {
     composeFile("services:\n  db:\n    image: ${DB_IMAGE:?set DB_IMAGE}\n");
     const r = composeCheck();
     expect(r.code).toBe(2);
-    expect(r.stdout).toMatch(/^○ compose\.yaml: not checked — docker compose config: [^\n]*DB_IMAGE[^\n]*\n$/);
+    expect(r.stdout).toMatch(
+      /^○ compose\.yaml: not checked — docker compose config: [^\n]*DB_IMAGE[^\n]*\n$/,
+    );
   });
 });
 
@@ -464,13 +627,20 @@ describe("Снять нечего или нечем — строка ○, а н�
     writeFileSync(ghLog, "");
     writeFileSync(path.join(bin, "gh"), FAKE_GH, { mode: 0o755 });
   });
-  const fakeDocker = () => writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
+  const fakeDocker = () =>
+    writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
   /** task-env в проекте proj (не репозиторий git: проект — «proj»); PATH — подставные docker и gh впереди. */
   function taskEnvIn(args: string[], env: Record<string, string> = {}) {
     const r = spawnSync(process.execPath, [SCRIPT, ...args], {
       cwd: proj,
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DOCKER_LOG: log, FAKE_GH_LOG: ghLog, ...env },
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        FAKE_DOCKER_LOG: log,
+        FAKE_GH_LOG: ghLog,
+        ...env,
+      },
     });
     return { code: exitOf(r), stdout: r.stdout, stderr: r.stderr };
   }
@@ -479,7 +649,9 @@ describe("Снять нечего или нечем — строка ○, а н�
     fakeDocker();
     const r = taskEnvIn(["down", "42"]);
     expect(r.code, r.stderr).toBe(0);
-    expect(r.stdout).toBe(`○ no compose file in ${realpathSync(proj)} — the project has no task stacks\n`);
+    expect(r.stdout).toBe(
+      `○ no compose file in ${realpathSync(proj)} — the project has no task stacks\n`,
+    );
     expect(calls(log)).toEqual([]);
   });
 
@@ -488,7 +660,9 @@ describe("Снять нечего или нечем — строка ○, а н�
     fakeDocker();
     const r = taskEnvIn(["down", "42"]);
     expect(r.code, r.stderr).toBe(0);
-    expect(r.stdout).toBe("○ stacks proj-42, proj-42-e2e: none on the machine\n");
+    expect(r.stdout).toBe(
+      "○ stacks proj-42, proj-42-e2e: none on the machine\n",
+    );
     expect(calls(log).filter((c) => c.startsWith("compose"))).toEqual([]);
   });
 
@@ -504,7 +678,9 @@ describe("Снять нечего или нечем — строка ○, а н�
     fakeDocker();
     const r = taskEnvIn(["down", "42"], { FAKE_DOCKER: "down" });
     expect(r.code).toBe(2);
-    expect(r.stdout).toStartWith("! stacks proj-42, proj-42-e2e: not removed — Docker unavailable: Cannot connect to the Docker daemon");
+    expect(r.stdout).toStartWith(
+      "! stacks proj-42, proj-42-e2e: not removed — Docker unavailable: Cannot connect to the Docker daemon",
+    );
   });
 
   it("prune: стеков задач проекта на машине нет — строка ○, GitHub не спрашивает", () => {
@@ -521,19 +697,35 @@ describe("Имя проекта стеков и адресов — из репо
   beforeEach(() => (repo = tmpDir()));
   afterEach(() => repo.cleanup());
 
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
   it("имя проекта — из репозитория, а не из каталога worktree", () => {
     const main = path.join(repo.dir, "Shop.App");
     mkdirSync(main);
     git(main, "init", "-q", "-b", "main");
-    git(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init");
+    git(
+      main,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "init",
+    );
     const worktree = path.join(repo.dir, "session-379-499083");
     git(main, "worktree", "add", "-q", "-b", "feat/42-x", worktree);
     // без remote — каталог основного чекаута, и из worktree тоже
     expect(projectName(worktree)).toBe("shop-app");
     // с remote — имя репозитория origin, в любой записи URL
-    for (const url of ["git@github.com:acme/Shop_Front.git", "https://github.com/acme/Shop_Front", "https://github.com/acme/Shop_Front.git/"]) {
+    for (const url of [
+      "git@github.com:acme/Shop_Front.git",
+      "https://github.com/acme/Shop_Front",
+      "https://github.com/acme/Shop_Front.git/",
+    ]) {
       spawnSync("git", ["remote", "remove", "origin"], { cwd: main });
       git(main, "remote", "add", "origin", url);
       expect(projectName(worktree), url).toBe("shop-front");
@@ -541,7 +733,9 @@ describe("Имя проекта стеков и адресов — из репо
   });
 
   it("проект в адресе — имя репозитория строчными буквами, цифрами и «-»", () => {
-    expect(["task-env", "My_Shop", "shop.web", "--Shop--"].map(hostProject)).toEqual(["task-env", "my-shop", "shop-web", "shop"]);
+    expect(
+      ["task-env", "My_Shop", "shop.web", "--Shop--"].map(hostProject),
+    ).toEqual(["task-env", "my-shop", "shop-web", "shop"]);
   });
 });
 
@@ -557,9 +751,15 @@ describe("Прокси — `elves-proxy` на порту 80; настройки 
     const { dir, cleanup } = tmpDir();
     try {
       expect(httpServices(dir)).toEqual({});
-      writeTree(dir, { ".agents/elves.json": JSON.stringify({ env: { http: { api: 8080 } } }) + "\n" });
+      writeTree(dir, {
+        ".agents/elves.json":
+          JSON.stringify({ env: { http: { api: 8080 } } }) + "\n",
+      });
       expect(httpServices(dir)).toEqual({ api: 8080 });
-      writeTree(dir, { ".agents/elves.json": JSON.stringify({ env: { http: { api: "8080" } } }) + "\n" });
+      writeTree(dir, {
+        ".agents/elves.json":
+          JSON.stringify({ env: { http: { api: "8080" } } }) + "\n",
+      });
       expect(httpServices(dir)).toStartWith("env.http of .agents/elves.json: ");
     } finally {
       cleanup();
@@ -574,13 +774,23 @@ describe("Прокси — `elves-proxy` на порту 80; настройки 
       const log = path.join(dir, "docker.log");
       const fake = `#!/bin/sh\necho "$ELVES_PROXY $ELVES_PROXY_PORT $1 $2" >> "${log}"\ncase "$*" in *"project=${PROXY} "*) echo running ;; esac\nexit 0\n`;
       writeFileSync(path.join(dir, "docker"), fake, { mode: 0o755 });
-      const up = run("bun", [SCRIPT, "proxy", "up"], { ...process.env, PATH: `${dir}:${process.env.PATH}`, ELVES_PROXY: "", ELVES_PROXY_PORT: "" });
+      const up = run("bun", [SCRIPT, "proxy", "up"], {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        ELVES_PROXY: "",
+        ELVES_PROXY_PORT: "",
+      });
       expect(exitOf(up), up.stdout + up.stderr).toBe(0);
       expect(readFileSync(log, "utf8")).toContain(`${PROXY} 80 compose -f`);
     } finally {
       cleanup();
     }
-    const config = (env: NodeJS.ProcessEnv) => spawnSync("docker", ["compose", "-f", COMPOSE, "config", "--format", "json"], { encoding: "utf8", env });
+    const config = (env: NodeJS.ProcessEnv) =>
+      spawnSync(
+        "docker",
+        ["compose", "-f", COMPOSE, "config", "--format", "json"],
+        { encoding: "utf8", env },
+      );
     const bare = { ...process.env, ELVES_PROXY: "", ELVES_PROXY_PORT: "" };
     const none = config(bare);
     expect(exitOf(none)).not.toBe(0);
@@ -589,9 +799,17 @@ describe("Прокси — `elves-proxy` на порту 80; настройки 
     expect(exitOf(set), set.stderr).toBe(0);
     const c = JSON.parse(set.stdout);
     expect([c.name, c.networks.proxy.name]).toEqual([PROXY, PROXY]);
-    expect(c.services.traefik.ports).toEqual([expect.objectContaining({ host_ip: "127.0.0.1", published: "80", target: 80 })]);
+    expect(c.services.traefik.ports).toEqual([
+      expect.objectContaining({
+        host_ip: "127.0.0.1",
+        published: "80",
+        target: 80,
+      }),
+    ]);
     // сеть провайдера по умолчанию — своя сеть прокси
-    expect(c.services.traefik.command).toContain(`--providers.docker.network=${PROXY}`);
+    expect(c.services.traefik.command).toContain(
+      `--providers.docker.network=${PROXY}`,
+    );
   });
 });
 
@@ -603,17 +821,34 @@ describe("Прокси — `elves-proxy` на порту 80; настройки 
 describe("Скрипты и тесты проекта зовут task-env бином пакета — elves task-env, без пути к файлу скилла", () => {
   it("elves task-env из node_modules/.bin проекта — команды task-env пакета версии проекта: справка под строкой запуска пакета", async () => {
     const proj = packageProject("task-env-bin");
-    const bin = (...args: string[]) => spawnSync(process.execPath, ["--no-env-file", "node_modules/.bin/elves", ...args], { cwd: proj, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+    const bin = (...args: string[]) =>
+      spawnSync(
+        process.execPath,
+        ["--no-env-file", "node_modules/.bin/elves", ...args],
+        { cwd: proj, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } },
+      );
     const RUN = "bun --no-env-file node_modules/.bin/elves task-env";
-    const { HELP } = (await import(path.join(proj, "node_modules/@miroshnik/elves/skills/task-env/scripts/task-env.ts"))) as { HELP: Record<string, string> };
+    const { HELP } = (await import(
+      path.join(
+        proj,
+        "node_modules/@miroshnik/elves/skills/task-env/scripts/task-env.ts",
+      )
+    )) as { HELP: Record<string, string> };
     const help = bin("task-env", "up", "--help");
-    expect({ code: exitOf(help), stdout: help.stdout }).toEqual({ code: 0, stdout: `${HELP.up!.replace(/^( *)task-env /gm, `$1${RUN} `)}\n` });
+    expect({ code: exitOf(help), stdout: help.stdout }).toEqual({
+      code: 0,
+      stdout: `${HELP.up!.replace(/^( *)task-env /gm, `$1${RUN} `)}\n`,
+    });
     const overview = bin("task-env", "--help");
     expect(exitOf(overview)).toBe(0);
-    for (const cmd of Object.keys(HELP)) expect(overview.stdout).toContain(`\n  ${RUN} ${cmd}`);
+    for (const cmd of Object.keys(HELP))
+      expect(overview.stdout).toContain(`\n  ${RUN} ${cmd}`);
     expect(overview.stdout).toContain(`${RUN} <command> --help`);
     const check = bin("task-env", "check");
-    expect({ code: exitOf(check), stdout: check.stdout }).toEqual({ code: 0, stdout: `no compose file in ${realpathSync(proj)} — nothing to check\n` });
+    expect({ code: exitOf(check), stdout: check.stdout }).toEqual({
+      code: 0,
+      stdout: `no compose file in ${realpathSync(proj)} — nothing to check\n`,
+    });
   });
 });
 
@@ -622,7 +857,8 @@ describe("Посреди ребейза и на отцеплённом HEAD в w
   let bin: string;
   let log: string;
   let wt: string;
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
   /** Основной чекаут proj с compose-файлом и worktree на ветке feat/42-x; подставной docker пишет вызовы в журнал. */
   beforeEach(() => {
@@ -630,19 +866,48 @@ describe("Посреди ребейза и на отцеплённом HEAD в w
     log = path.join(project.dir, "docker.log");
     writeFileSync(log, "");
     // config отвечает пустым проектом, остальное — успех; все вызовы в журнале
-    const config = 'case " $* " in *" config "*) echo \'{"services":{}}\';; esac';
-    writeFileSync(path.join(bin, "docker"), FAKE_DOCKER.replace(/\n$/, `\n${config}\n`), { mode: 0o755 });
-    writeFileSync(path.join(proj, "compose.yaml"), "services:\n  db:\n    image: postgres\n");
+    const config =
+      'case " $* " in *" config "*) echo \'{"services":{}}\';; esac';
+    writeFileSync(
+      path.join(bin, "docker"),
+      FAKE_DOCKER.replace(/\n$/, `\n${config}\n`),
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      path.join(proj, "compose.yaml"),
+      "services:\n  db:\n    image: postgres\n",
+    );
     git(proj, "init", "-q", "-b", "main");
     git(proj, "add", "-A");
-    git(proj, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+    git(
+      proj,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-q",
+      "-m",
+      "init",
+    );
     wt = path.join(project.dir, "session-1");
     git(proj, "worktree", "add", "-q", "-b", "feat/42-x", wt);
   });
 
-  function taskEnvIn(cwd: string, args: string[], extra: Record<string, string> = {}) {
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DOCKER_LOG: log, ELVES_SLOT: "test", ...extra };
-    for (const k of ["ELVES_TASK", "ELVES_TASK_ENV_FAILED"]) if (!(k in extra)) delete env[k];
+  function taskEnvIn(
+    cwd: string,
+    args: string[],
+    extra: Record<string, string> = {},
+  ) {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      FAKE_DOCKER_LOG: log,
+      ELVES_SLOT: "test",
+      ...extra,
+    };
+    for (const k of ["ELVES_TASK", "ELVES_TASK_ENV_FAILED"])
+      if (!(k in extra)) delete env[k];
     const r = spawnSync(process.execPath, [SCRIPT, ...args], {
       cwd,
       encoding: "utf8",
@@ -654,7 +919,10 @@ describe("Посреди ребейза и на отцеплённом HEAD в w
   /** Ребейз ветки: HEAD отцеплен, ветка — в rebase-merge/head-name git-каталога worktree. */
   function midRebase() {
     git(wt, "checkout", "-q", "--detach");
-    const dir = path.resolve(wt, git(wt, "rev-parse", "--git-path", "rebase-merge"));
+    const dir = path.resolve(
+      wt,
+      git(wt, "rev-parse", "--git-path", "rebase-merge"),
+    );
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "head-name"), "refs/heads/feat/42-x\n");
   }
@@ -710,7 +978,9 @@ describe("Посреди ребейза и на отцеплённом HEAD в w
     const file = path.join(project.dir, "failed");
     const r = taskEnvIn(wt, ["up"], { ELVES_TASK_ENV_FAILED: file });
     expect(r.code).toBe(2);
-    expect(readFileSync(file, "utf8")).toMatch(/^task-env up: the worktree .* has no task branch/);
+    expect(readFileSync(file, "utf8")).toMatch(
+      /^task-env up: the worktree .* has no task branch/,
+    );
   });
 
   it("в основном чекауте без ветки задачи up по-прежнему поднимает стек <project>", () => {
@@ -727,7 +997,9 @@ describe("Посреди ребейза и на отцеплённом HEAD в w
  */
 describe("Подъём стека задачи — тяжёлая работа машины: идёт очередью slot до здоровья контейнеров", () => {
   projectPerTest();
-  const SLOT = fileURLToPath(new URL("../../../skills/slot/scripts/slot.ts", import.meta.url));
+  const SLOT = fileURLToPath(
+    new URL("../../../skills/slot/scripts/slot.ts", import.meta.url),
+  );
   let bin: string;
   let log: string;
   let running: Bun.Subprocess[];
@@ -740,8 +1012,13 @@ describe("Подъём стека задачи — тяжёлая работа �
       'case " $* " in *" config "*) echo \'{"services":{}}\';; esac',
       'case " $* " in *" --wait "*) echo "tickets $(ls "$ELVES_CONFIG_DIR/slots" | wc -l | tr -d " ")" >> "$FAKE_DOCKER_LOG";; esac',
     ].join("\n");
-    writeFileSync(path.join(bin, "docker"), FAKE_DOCKER + docker + "\n", { mode: 0o755 });
-    writeFileSync(path.join(proj, "compose.yaml"), "services:\n  db:\n    image: postgres\n");
+    writeFileSync(path.join(bin, "docker"), FAKE_DOCKER + docker + "\n", {
+      mode: 0o755,
+    });
+    writeFileSync(
+      path.join(proj, "compose.yaml"),
+      "services:\n  db:\n    image: postgres\n",
+    );
     running = [];
   });
   afterEach(() => {
@@ -750,14 +1027,36 @@ describe("Подъём стека задачи — тяжёлая работа �
 
   /** Своя очередь теста — в конфигурации и во временном каталоге: прогон самого теста в очереди машины не в счёт. */
   const env = (): NodeJS.ProcessEnv => {
-    const e: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DOCKER_LOG: log, ELVES_CONFIG_DIR: path.join(project.dir, "config"), TMPDIR: path.join(project.dir, "tmp"), ...NO_LOAD_WAIT };
-    for (const k of ["CI", "ELVES_SLOT", "ELVES_SLOT_CPUS", "CLAUDE_TMPDIR", "npm_lifecycle_script", "npm_lifecycle_event"]) delete e[k];
+    const e: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      FAKE_DOCKER_LOG: log,
+      ELVES_CONFIG_DIR: path.join(project.dir, "config"),
+      TMPDIR: path.join(project.dir, "tmp"),
+      ...NO_LOAD_WAIT,
+    };
+    for (const k of [
+      "CI",
+      "ELVES_SLOT",
+      "ELVES_SLOT_CPUS",
+      "CLAUDE_TMPDIR",
+      "npm_lifecycle_script",
+      "npm_lifecycle_event",
+    ])
+      delete e[k];
     return e;
   };
   /** Фоном; stdout и stderr — в файлы рядом с журналом, тест читает их по ходу. */
   function start(cmd: string, args: string[]) {
-    const [out, err] = ["out", "err"].map((k) => path.join(project.dir, `${k}-${running.length}.log`)) as [string, string];
-    const p = Bun.spawn([cmd, ...args], { cwd: proj, env: env(), stdout: Bun.file(out), stderr: Bun.file(err) });
+    const [out, err] = ["out", "err"].map((k) =>
+      path.join(project.dir, `${k}-${running.length}.log`),
+    ) as [string, string];
+    const p = Bun.spawn([cmd, ...args], {
+      cwd: proj,
+      env: env(),
+      stdout: Bun.file(out),
+      stderr: Bun.file(err),
+    });
     running.push(p);
     const text = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
     return { out: () => text(out) + text(err), done: p.exited };
@@ -766,11 +1065,22 @@ describe("Подъём стека задачи — тяжёлая работа �
    * Тяжёлый прогон в слоте, пока тест не отпустит: `started-<имя>` — начался, `release-<имя>` — закончить; каталог
    * теста убран — тоже: команда — потомок slot и пережила бы его.
    */
-  const hold = (name: string) => start(process.execPath, [SLOT, `touch started-${name}; while [ ! -f release-${name} ] && [ -f compose.yaml ]; do sleep 0.02; done`]);
-  const release = (name: string) => writeFileSync(path.join(proj, `release-${name}`), "");
-  const started = (name: string) => existsSync(path.join(proj, `started-${name}`));
+  const hold = (name: string) =>
+    start(process.execPath, [
+      SLOT,
+      `touch started-${name}; while [ ! -f release-${name} ] && [ -f compose.yaml ]; do sleep 0.02; done`,
+    ]);
+  const release = (name: string) =>
+    writeFileSync(path.join(proj, `release-${name}`), "");
+  const started = (name: string) =>
+    existsSync(path.join(proj, `started-${name}`));
   async function until(what: string, ok: () => boolean) {
-    for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 20))) if (Date.now() - t0 > 20_000) throw new Error(`не дождались: ${what}`);
+    for (
+      const t0 = Date.now();
+      !ok();
+      await new Promise((r) => setTimeout(r, 20))
+    )
+      if (Date.now() - t0 > 20_000) throw new Error(`не дождались: ${what}`);
   }
 
   it("подъём стека задачи ждёт места в очереди, когда два тяжёлых прогона уже идут", async () => {
@@ -778,13 +1088,17 @@ describe("Подъём стека задачи — тяжёлая работа �
     hold("b");
     await until("два прогона в слотах", () => started("a") && started("b"));
     const up = start(process.execPath, [SCRIPT, "up", "42"]);
-    await until("task-env ждёт очередь", () => up.out().includes("slot: waiting for the machine queue"));
+    await until("task-env ждёт очередь", () =>
+      up.out().includes("slot: waiting for the machine queue"),
+    );
     expect(calls(log).filter((l) => / up /.test(` ${l} `))).toEqual([]);
     release("a");
     expect(await up.done, up.out()).toBe(0);
     // во время `up --wait` в очереди — оставшийся прогон и подъём стека
     expect(calls(log)).toContain("tickets 2");
-    expect(calls(log).join("\n")).toMatch(/-p proj-42 [^\n]* up --detach --wait/);
+    expect(calls(log).join("\n")).toMatch(
+      /-p proj-42 [^\n]* up --detach --wait/,
+    );
     release("b");
   });
 
@@ -792,8 +1106,18 @@ describe("Подъём стека задачи — тяжёлая работа �
     hold("a");
     await until("прогон в слоте", () => started("a"));
     // команда e2e сама идёт очередью: держи task-env слот и после подъёма — оба места заняты, и она ждала бы вечно
-    const e2e = start(process.execPath, [SCRIPT, "e2e", "--", process.execPath, SLOT, "touch inner"]);
-    const code = await Promise.race([e2e.done, new Promise((r) => setTimeout(() => r("ждёт"), 20_000))]);
+    const e2e = start(process.execPath, [
+      SCRIPT,
+      "e2e",
+      "--",
+      process.execPath,
+      SLOT,
+      "touch inner",
+    ]);
+    const code = await Promise.race([
+      e2e.done,
+      new Promise((r) => setTimeout(() => r("ждёт"), 20_000)),
+    ]);
     expect(code, e2e.out()).toBe(0);
     expect(existsSync(path.join(proj, "inner"))).toBe(true);
     expect(calls(log)).toContain("tickets 2");
@@ -817,7 +1141,10 @@ describe("Стек, который VM Docker не вместит, не подн�
   let log: string;
   const MIB = 1024;
   const meminfo = (availableMb: number, swapFreeMb = 0) =>
-    writeFileSync(path.join(project.dir, "meminfo"), `MemTotal: 8388608 kB\nMemAvailable:   ${availableMb * MIB} kB\nSwapTotal: 1048576 kB\nSwapFree:   ${swapFreeMb * MIB} kB\n`);
+    writeFileSync(
+      path.join(project.dir, "meminfo"),
+      `MemTotal: 8388608 kB\nMemAvailable:   ${availableMb * MIB} kB\nSwapTotal: 1048576 kB\nSwapFree:   ${swapFreeMb * MIB} kB\n`,
+    );
 
   beforeEach(() => {
     bin = noDockerPath();
@@ -825,23 +1152,42 @@ describe("Стек, который VM Docker не вместит, не подн�
     writeFileSync(log, "");
     const docker = [
       'case " $* " in',
-      "  *\" config \"*) echo '{\"services\":{}}';;",
+      '  *" config "*) echo \'{"services":{}}\';;',
       '  *" /proc/meminfo "*) cat "$FAKE_MEMINFO" || exit 1;;',
       '  *"compose -p proj-42 ps "*) printf \'%s\' "$FAKE_STACK_PS";;',
-      '  " ps "*) printf \'%s\\n\' $FAKE_STACKS;;',
+      "  \" ps \"*) printf '%s\\n' $FAKE_STACKS;;",
       "esac",
     ].join("\n");
-    writeFileSync(path.join(bin, "docker"), FAKE_DOCKER + docker + "\n", { mode: 0o755 });
-    writeFileSync(path.join(proj, "compose.yaml"), "services:\n  db:\n    image: postgres\n");
+    writeFileSync(path.join(bin, "docker"), FAKE_DOCKER + docker + "\n", {
+      mode: 0o755,
+    });
+    writeFileSync(
+      path.join(proj, "compose.yaml"),
+      "services:\n  db:\n    image: postgres\n",
+    );
   });
 
   function taskEnv(args: string[], extra: Record<string, string> = {}) {
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_DOCKER_LOG: log, FAKE_MEMINFO: path.join(project.dir, "meminfo"), FAKE_STACK_PS: "", FAKE_STACKS: "proj-43-e2e proj-41 elves-proxy", ELVES_SLOT: "test", ...extra };
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      FAKE_DOCKER_LOG: log,
+      FAKE_MEMINFO: path.join(project.dir, "meminfo"),
+      FAKE_STACK_PS: "",
+      FAKE_STACKS: "proj-43-e2e proj-41 elves-proxy",
+      ELVES_SLOT: "test",
+      ...extra,
+    };
     delete env.ELVES_PROXY;
-    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: proj, encoding: "utf8", env });
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], {
+      cwd: proj,
+      encoding: "utf8",
+      env,
+    });
     return { code: exitOf(r), stdout: r.stdout, out: r.stdout + r.stderr };
   }
-  const settings = (env: object) => writeTree(proj, { ".agents/elves.json": JSON.stringify({ env }) + "\n" });
+  const settings = (env: object) =>
+    writeTree(proj, { ".agents/elves.json": JSON.stringify({ env }) + "\n" });
   const broughtUp = () => calls(log).some((c) => / up( |$)/.test(c));
   const probed = () => calls(log).some((c) => c.includes("/proc/meminfo"));
 
@@ -850,7 +1196,9 @@ describe("Стек, который VM Docker не вместит, не подн�
     meminfo(2048, 512);
     const r = taskEnv(["up", "42"]);
     expect(r.code, r.out).toBe(2);
-    expect(r.stdout).toContain("stack proj-42: not started — the Docker VM lacks memory: needs 6144 MiB, has 2560 MiB (available 2048 + free swap 512); stacks on it: proj-41, proj-43-e2e");
+    expect(r.stdout).toContain(
+      "stack proj-42: not started — the Docker VM lacks memory: needs 6144 MiB, has 2560 MiB (available 2048 + free swap 512); stacks on it: proj-41, proj-43-e2e",
+    );
     expect(broughtUp()).toBe(false);
   });
 
@@ -867,7 +1215,13 @@ describe("Стек, который VM Docker не вместит, не подн�
   it("Повторный up уже поднятого стека память не сверяет", () => {
     settings({ memoryMb: 6144 });
     meminfo(1);
-    const r = taskEnv(["up", "42"], { FAKE_STACK_PS: JSON.stringify({ Name: "proj-42-db-1", Service: "db", State: "running" }) });
+    const r = taskEnv(["up", "42"], {
+      FAKE_STACK_PS: JSON.stringify({
+        Name: "proj-42-db-1",
+        Service: "db",
+        State: "running",
+      }),
+    });
     expect(r.code, r.out).toBe(0);
     expect(probed()).toBe(false);
     expect(broughtUp()).toBe(true);
@@ -883,7 +1237,9 @@ describe("Стек, который VM Docker не вместит, не подн�
 
   it("Без `env.memoryMb` порог — запас доступной памяти VM", () => {
     meminfo(1023);
-    expect(taskEnv(["up", "42"]).stdout).toContain("needs 1024 MiB (the reserve; env.memoryMb of .agents/elves.json sets what the stack needs), has 1023 MiB");
+    expect(taskEnv(["up", "42"]).stdout).toContain(
+      "needs 1024 MiB (the reserve; env.memoryMb of .agents/elves.json sets what the stack needs), has 1023 MiB",
+    );
     expect(broughtUp()).toBe(false);
     meminfo(1024);
     expect(taskEnv(["up", "42"]).code).toBe(0);
@@ -895,7 +1251,9 @@ describe("Стек, который VM Docker не вместит, не подн�
     meminfo(2048);
     const file = path.join(project.dir, "failed");
     const ran = path.join(project.dir, "ran");
-    const r = taskEnv(["e2e", "--", "touch", ran], { ELVES_TASK_ENV_FAILED: file });
+    const r = taskEnv(["e2e", "--", "touch", ran], {
+      ELVES_TASK_ENV_FAILED: file,
+    });
     expect(r.code, r.out).toBe(2);
     expect(existsSync(ran)).toBe(false);
     // pr premerge: «не смог проверить», а не красная проверка
@@ -914,9 +1272,19 @@ describe("Стек, который VM Docker не вместит, не подн�
 describe("Ожидание адреса стека повторяет висящий запрос", () => {
   it("адрес стека, пересозданного с чистыми томами, тест дожидается, даже если первый запрос висит на остановленном контейнере", async () => {
     let asked = 0;
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => (++asked === 1 ? new Promise<Response>(() => {}) : new Response("ok")) });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
+        ++asked === 1 ? new Promise<Response>(() => {}) : new Response("ok"),
+    });
     try {
-      const r = await untilAnswer(String(server.port), "web.e2e.42.shop.localhost", 200, 5_000);
+      const r = await untilAnswer(
+        String(server.port),
+        "web.e2e.42.shop.localhost",
+        200,
+        5_000,
+      );
       expect(r).toEqual({ status: 200, body: "ok" });
       expect(asked).toBeGreaterThan(1);
     } finally {

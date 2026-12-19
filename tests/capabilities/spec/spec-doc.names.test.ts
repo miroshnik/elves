@@ -1,10 +1,23 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { isStatement } from "../../../skills/spec/scripts/speclib.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { runScript, setLanguage, tmpDir, junitReport, writeTree } from "../../lib/spec.ts";
+import {
+  runScript,
+  setLanguage,
+  tmpDir,
+  junitReport,
+  writeTree,
+} from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -18,7 +31,8 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 const MAIN = "tests/capabilities/billing/billing.test.ts";
-const WARN = "spec-doc: warning: the name isn't a statement in the project language";
+const WARN =
+  "spec-doc: warning: the name isn't a statement in the project language";
 
 function doc(names: [string[], string][], ...args: string[]) {
   writeTree(dir, { "tests/capabilities/billing/billing.md": "Биллинг.\n" });
@@ -34,7 +48,14 @@ function doc(names: [string[], string][], ...args: string[]) {
  */
 describe("Название, которое не утверждение, — предупреждение, а не ошибка", () => {
   it("название, которое не утверждение, — предупреждение, spec-doc --strict выходит с кодом 0", () => {
-    const r = doc([[["createInvoice"], "returns 201"], [["Счета"], "выставляются за месяц"]], "--stdout", "--strict");
+    const r = doc(
+      [
+        [["createInvoice"], "returns 201"],
+        [["Счета"], "выставляются за месяц"],
+      ],
+      "--stdout",
+      "--strict",
+    );
     expect(r.code).toBe(0);
     expect(r.stderr).toContain(`${WARN} (ru): «createInvoice» (${MAIN})`);
     expect(r.stderr).toContain(`${WARN} (ru): «returns 201» (${MAIN})`);
@@ -43,31 +64,60 @@ describe("Название, которое не утверждение, — пр
 
   it("тест вне дерева по-прежнему даёт spec-doc --strict код 1", () => {
     writeTree(dir, { "tests/capabilities/billing/billing.md": "Биллинг.\n" });
-    writeFileSync(path.join(dir, "r.xml"), junitReport(dir, { [MAIN]: [[["Счета"], "returns 201"]], "src/sum.test.ts": [[["sum"], "складывает"]] }));
-    const r = runScript("spec-doc", ["r.xml", "--root", dir, "--stdout", "--strict"], dir);
+    writeFileSync(
+      path.join(dir, "r.xml"),
+      junitReport(dir, {
+        [MAIN]: [[["Счета"], "returns 201"]],
+        "src/sum.test.ts": [[["sum"], "складывает"]],
+      }),
+    );
+    const r = runScript(
+      "spec-doc",
+      ["r.xml", "--root", dir, "--stdout", "--strict"],
+      dir,
+    );
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("spec-doc: outside the tree: src/sum.test.ts (1 test)");
+    expect(r.stderr).toContain(
+      "spec-doc: outside the tree: src/sum.test.ts (1 test)",
+    );
     expect(r.stderr).toContain(`${WARN} (ru): «returns 201» (${MAIN})`);
   });
 
   // исключения названий отменены вместе с ошибкой: оставшийся в проекте каталог никто не читает — его удаляют
   it("каталог `names.exceptions/` и прежний `names.exceptions.ts` spec-doc не читает и просит удалить, код выхода не меняется", () => {
-    const x = JSON.stringify({ file: MAIN, name: "returns 201", issue: 12, reason: "переписать" });
+    const x = JSON.stringify({
+      file: MAIN,
+      name: "returns 201",
+      issue: 12,
+      reason: "переписать",
+    });
     writeTree(dir, {
       "tests/capabilities/billing/names.exceptions/returns-201.json": x,
       "tests/standards/audit/names.exceptions.ts": `export default [${x}];\n`,
     });
     const r = doc([[["Счета"], "returns 201"]], "--stdout", "--strict");
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain("spec-doc: warning: tests/capabilities/billing/names.exceptions isn't read — names aren't exceptions any more, delete it");
-    expect(r.stderr).toContain("spec-doc: warning: tests/standards/audit/names.exceptions.ts isn't read — names aren't exceptions any more, delete it");
+    expect(r.stderr).toContain(
+      "spec-doc: warning: tests/capabilities/billing/names.exceptions isn't read — names aren't exceptions any more, delete it",
+    );
+    expect(r.stderr).toContain(
+      "spec-doc: warning: tests/standards/audit/names.exceptions.ts isn't read — names aren't exceptions any more, delete it",
+    );
     expect(r.stderr).toContain(`${WARN} (ru): «returns 201» (${MAIN})`);
     expect(r.stdout).not.toContain("исключения");
   });
 
   it("флагов `--names-baseline` и `--names-exceptions` нет — ошибка вызова", () => {
-    for (const [flag, value] of [["--names-baseline", "12"], ["--names-exceptions", "x.ts"]] as const) {
-      const r = doc([[["Счета"], "выставляются за месяц"]], "--stdout", flag, value);
+    for (const [flag, value] of [
+      ["--names-baseline", "12"],
+      ["--names-exceptions", "x.ts"],
+    ] as const) {
+      const r = doc(
+        [[["Счета"], "выставляются за месяц"]],
+        "--stdout",
+        flag,
+        value,
+      );
       expect(r.code).toBe(2);
       expect(r.stderr).toContain(flag);
     }
@@ -93,7 +143,12 @@ describe("Название — утверждение на языке проек
       "--strict",
     );
     expect(r.code).toBe(0);
-    expect([...r.stderr.matchAll(/«(.+?)» \(/g)].map((m) => m[1])).toEqual(["parseScenarios", "foo_bar", "fooBar", "foo-bar"]);
+    expect([...r.stderr.matchAll(/«(.+?)» \(/g)].map((m) => m[1])).toEqual([
+      "parseScenarios",
+      "foo_bar",
+      "fooBar",
+      "foo-bar",
+    ]);
   });
 
   it("утверждение не на ru — фраза из слов; идентификатор, путь и слово с числом — нет", () => {
@@ -105,7 +160,19 @@ describe("Название — утверждение на языке проек
       "an e-mail is sent once",
       "UI shows an error",
     ];
-    const identifiers = ["parseScenarios", "foo_bar", "fooBar", "FooBar", "foo-bar", "spec-doc.ts", "src/billing", "returns 201", "GET /invoices", "x", "`parseScenarios`"];
+    const identifiers = [
+      "parseScenarios",
+      "foo_bar",
+      "fooBar",
+      "FooBar",
+      "foo-bar",
+      "spec-doc.ts",
+      "src/billing",
+      "returns 201",
+      "GET /invoices",
+      "x",
+      "`parseScenarios`",
+    ];
     expect(statements.filter((n) => !isStatement(n, "en"))).toEqual([]);
     expect(identifiers.filter((n) => isStatement(n, "en"))).toEqual([]);
     // письмо без пробелов между словами — утверждение строкой его букв
@@ -117,7 +184,10 @@ describe("Название — утверждение на языке проек
     const r = doc(
       [
         [["createInvoice"], "returns 201"],
-        [["createInvoice"], "счёт `createInvoice()` в `invoice.ts` создаётся по заказу"],
+        [
+          ["createInvoice"],
+          "счёт `createInvoice()` в `invoice.ts` создаётся по заказу",
+        ],
         [["Счета"], "snake_case_name"],
       ],
       "--stdout",

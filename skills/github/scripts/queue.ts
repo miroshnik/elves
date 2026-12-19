@@ -7,7 +7,17 @@
  */
 
 /** A task's state in the dispatcher's queue, in the order of its way. */
-export const QUEUE_STATES = ["notReady", "ready", "handedOut", "prOpen", "inBatch", "releaseOpen", "releaseRed", "released", "closed"] as const;
+export const QUEUE_STATES = [
+  "notReady",
+  "ready",
+  "handedOut",
+  "prOpen",
+  "inBatch",
+  "releaseOpen",
+  "releaseRed",
+  "released",
+  "closed",
+] as const;
 export type QueueState = (typeof QUEUE_STATES)[number];
 
 /**
@@ -17,7 +27,13 @@ export type QueueState = (typeof QUEUE_STATES)[number];
  * learns of an executor's end only from its answer). The script reads all but failed (`executorOf`): failed differs
  * from answered by the answer, which the dispatcher gets.
  */
-export const EXECUTOR_STATES = ["working", "answered", "waitsForSubagents", "failed", "hung"] as const;
+export const EXECUTOR_STATES = [
+  "working",
+  "answered",
+  "waitsForSubagents",
+  "failed",
+  "hung",
+] as const;
 export type ExecutorState = (typeof EXECUTOR_STATES)[number];
 
 /** Who makes a transition happen. */
@@ -29,7 +45,16 @@ export type Actor = "dispatcher" | "executor" | "GitHub" | "owner";
  * the ready tasks, the wait for the executors of the batch, the batch's release, the wait for those past the batch,
  * nothing left.
  */
-export const STEPS = ["handOutPast", "fix", "releaseSteps", "handOut", "wait", "release", "waitPast", "empty"] as const;
+export const STEPS = [
+  "handOutPast",
+  "fix",
+  "releaseSteps",
+  "handOut",
+  "wait",
+  "release",
+  "waitPast",
+  "empty",
+] as const;
 export type Step = (typeof STEPS)[number];
 
 /** A transition of a task: from a state by an event to a state; `step` — the dispatcher's `Next:` while the task waits for it. */
@@ -48,27 +73,81 @@ export interface Transition {
 export const TRANSITIONS: readonly Transition[] = [
   { from: "notReady", event: "unblocked", to: "ready", by: "GitHub" },
   { from: "notReady", event: "releaseMerged", to: "ready", by: "dispatcher" },
-  { from: "ready", event: "handOut", to: "handedOut", by: "dispatcher", step: "handOut" },
+  {
+    from: "ready",
+    event: "handOut",
+    to: "handedOut",
+    by: "dispatcher",
+    step: "handOut",
+  },
   { from: "ready", event: "blocked", to: "notReady", by: "owner" },
   { from: "ready", event: "releaseOpened", to: "notReady", by: "dispatcher" },
   { from: "ready", event: "batchFull", to: "notReady", by: "dispatcher" },
-  { from: "handedOut", event: "prOpened", to: "prOpen", by: "executor", step: "wait" },
+  {
+    from: "handedOut",
+    event: "prOpened",
+    to: "prOpen",
+    by: "executor",
+    step: "wait",
+  },
   { from: "handedOut", event: "closedWithoutPr", to: "closed", by: "executor" },
-  { from: "prOpen", event: "mergedIntoBatch", to: "inBatch", by: "executor", step: "wait" },
+  {
+    from: "prOpen",
+    event: "mergedIntoBatch",
+    to: "inBatch",
+    by: "executor",
+    step: "wait",
+  },
   { from: "prOpen", event: "mergedIntoBase", to: "released", by: "executor" },
   { from: "prOpen", event: "fixMerged", to: "releaseOpen", by: "executor" },
-  { from: "inBatch", event: "releaseOpened", to: "releaseOpen", by: "dispatcher", step: "release" },
-  { from: "releaseOpen", event: "checksRed", to: "releaseRed", by: "GitHub", step: "releaseSteps" },
-  { from: "releaseOpen", event: "premergeRed", to: "releaseRed", by: "dispatcher" },
-  { from: "releaseOpen", event: "releaseMerged", to: "released", by: "dispatcher" },
-  { from: "releaseRed", event: "fixOpened", to: "prOpen", by: "executor", step: "fix" },
+  {
+    from: "inBatch",
+    event: "releaseOpened",
+    to: "releaseOpen",
+    by: "dispatcher",
+    step: "release",
+  },
+  {
+    from: "releaseOpen",
+    event: "checksRed",
+    to: "releaseRed",
+    by: "GitHub",
+    step: "releaseSteps",
+  },
+  {
+    from: "releaseOpen",
+    event: "premergeRed",
+    to: "releaseRed",
+    by: "dispatcher",
+  },
+  {
+    from: "releaseOpen",
+    event: "releaseMerged",
+    to: "released",
+    by: "dispatcher",
+  },
+  {
+    from: "releaseRed",
+    event: "fixOpened",
+    to: "prOpen",
+    by: "executor",
+    step: "fix",
+  },
   { from: "releaseRed", event: "fixMerged", to: "releaseOpen", by: "executor" },
-  { from: "released", event: "taskClosed", to: "closed", by: "executor", step: "wait" },
+  {
+    from: "released",
+    event: "taskClosed",
+    to: "closed",
+    by: "executor",
+    step: "wait",
+  },
 ];
 
 /** The state a task moves to from `from` by `event`; no such transition — null. */
 export function transition(from: QueueState, event: string): QueueState | null {
-  return TRANSITIONS.find((t) => t.from === from && t.event === event)?.to ?? null;
+  return (
+    TRANSITIONS.find((t) => t.from === from && t.event === event)?.to ?? null
+  );
 }
 
 /** The transitions of an executor; `step` — what the dispatcher does after it. */
@@ -81,19 +160,65 @@ export interface ExecutorTransition {
 
 /** The executor's way — by its answers; the dispatcher's reaction to each. */
 export const EXECUTOR_TRANSITIONS: readonly ExecutorTransition[] = [
-  { from: "working", event: "answeredMerged", to: "answered", step: "task queue again" },
-  { from: "working", event: "answeredQuestion", to: "answered", step: "the question to the owner; the answer — ✅ in the task and to the same executor with SendMessage" },
-  { from: "answered", event: "continued", to: "working", step: "the executor goes on in its context (SendMessage; after the app restarts — task resume)" },
-  { from: "working", event: "answeredWaits", to: "waitsForSubagents", step: "no restart: its subagents' answers wake it, it answers again" },
-  { from: "waitsForSubagents", event: "woken", to: "working", step: "wait for its answer" },
-  { from: "working", event: "answeredFailed", to: "failed", step: "a comment in the task with what stopped, no restart" },
-  { from: "working", event: "silent", to: "hung", step: "TaskStop the executor, then SendMessage to the same one: the call that hung and its worktree's state — task queue --watch N prints both" },
-  { from: "hung", event: "continued", to: "working", step: "its watch again — task queue --watch N in the background" },
+  {
+    from: "working",
+    event: "answeredMerged",
+    to: "answered",
+    step: "task queue again",
+  },
+  {
+    from: "working",
+    event: "answeredQuestion",
+    to: "answered",
+    step: "the question to the owner; the answer — ✅ in the task and to the same executor with SendMessage",
+  },
+  {
+    from: "answered",
+    event: "continued",
+    to: "working",
+    step: "the executor goes on in its context (SendMessage; after the app restarts — task resume)",
+  },
+  {
+    from: "working",
+    event: "answeredWaits",
+    to: "waitsForSubagents",
+    step: "no restart: its subagents' answers wake it, it answers again",
+  },
+  {
+    from: "waitsForSubagents",
+    event: "woken",
+    to: "working",
+    step: "wait for its answer",
+  },
+  {
+    from: "working",
+    event: "answeredFailed",
+    to: "failed",
+    step: "a comment in the task with what stopped, no restart",
+  },
+  {
+    from: "working",
+    event: "silent",
+    to: "hung",
+    step: "TaskStop the executor, then SendMessage to the same one: the call that hung and its worktree's state — task queue --watch N prints both",
+  },
+  {
+    from: "hung",
+    event: "continued",
+    to: "working",
+    step: "its watch again — task queue --watch N in the background",
+  },
 ];
 
 /** The state an executor moves to from `from` by `event`; no such transition — null. */
-export function executorTransition(from: ExecutorState, event: string): ExecutorState | null {
-  return EXECUTOR_TRANSITIONS.find((t) => t.from === from && t.event === event)?.to ?? null;
+export function executorTransition(
+  from: ExecutorState,
+  event: string,
+): ExecutorState | null {
+  return (
+    EXECUTOR_TRANSITIONS.find((t) => t.from === from && t.event === event)
+      ?.to ?? null
+  );
 }
 
 /** A blocker (blocked by) as the queue reads it. */
@@ -145,7 +270,12 @@ export interface TaskFacts {
  * have happened (#769).
  */
 export function holdingBlockers(blockers: BlockerFacts[]): string[] {
-  return [...blockers.filter((x) => x.open && !x.inBatch).map((x) => x.ref), ...blockers.filter((x) => !x.open && x.unclosed).map((x) => `${x.ref} (merged, not closed by task close)`)];
+  return [
+    ...blockers.filter((x) => x.open && !x.inBatch).map((x) => x.ref),
+    ...blockers
+      .filter((x) => !x.open && x.unclosed)
+      .map((x) => `${x.ref} (merged, not closed by task close)`),
+  ];
 }
 
 /** The dispatcher's batch as the queue reads it. */
@@ -177,10 +307,12 @@ export const REBASE_LIMIT = 100;
 export const REBASE_MARGIN = 20;
 
 /** The batch of `commits` past the default branch is near the rebase-merge limit — fewer than `REBASE_MARGIN` left (#928). */
-export const nearRebaseLimit = (commits: number) => REBASE_LIMIT - commits < REBASE_MARGIN;
+export const nearRebaseLimit = (commits: number) =>
+  REBASE_LIMIT - commits < REBASE_MARGIN;
 
 /** The release is red (#650, #884): by its checks or by `pr premerge` on its head — either refuses the merge, its fix is the batch's. */
-export const releaseIsRed = (r: { red: boolean; premerge: boolean }) => r.red || r.premerge;
+export const releaseIsRed = (r: { red: boolean; premerge: boolean }) =>
+  r.red || r.premerge;
 
 /** A task in work for the batch's release: a live executor of the batch holds it, one merged into it is settled, one past it doesn't hold. */
 export type Role = "holds" | "settled" | "past";
@@ -197,39 +329,91 @@ export interface Entry {
 
 /** A task's entry by its facts. */
 export function entryOf(f: TaskFacts, b: BatchFacts): Entry {
-  const entry = (state: QueueState, mark: Entry["mark"], why = "", role: Role | null = null): Entry => ({ number: f.number, state, mark, why, role });
+  const entry = (
+    state: QueueState,
+    mark: Entry["mark"],
+    why = "",
+    role: Role | null = null,
+  ): Entry => ({ number: f.number, state, mark, why, role });
   const closer = f.closedBy;
   // closed and its tail is nobody's in the queue: task close passed, or the batch's release closed it — batch release
   // prints its tail (the dispatcher's)
   if (!f.open && closer === null) return entry("closed", null);
   if (!f.open && closer!.release) return entry("released", null);
-  if (f.epic) return entry("notReady", "○", `an epic: its tasks — task queue --epic ${f.number}`);
+  if (f.epic)
+    return entry(
+      "notReady",
+      "○",
+      `an epic: its tasks — task queue --epic ${f.number}`,
+    );
   const work = [
-    closer === null ? "" : `PR #${closer.pr} merged and closed the issue — waits for the deploy and task close`,
+    closer === null
+      ? ""
+      : `PR #${closer.pr} merged and closed the issue — waits for the deploy and task close`,
     closer === null && f.inProgress !== null ? f.inProgress : "",
     f.openPr === null ? "" : `open PR #${f.openPr.number} ${f.openPr.url}`,
-    f.inBatch === null ? "" : `PR #${f.inBatch} merged into ${b.batch} — the task closes with the batch's release`,
+    f.inBatch === null
+      ? ""
+      : `PR #${f.inBatch} merged into ${b.batch} — the task closes with the batch's release`,
   ].filter(Boolean);
-  if (!work.length && f.handOut?.executor === "session") work.push("handed out to an app executor session of this session (start_session) — the end of each of its turns comes as the app's note");
-  else if (!work.length && f.handOut) work.push("handed out to an executor of this session");
+  if (!work.length && f.handOut?.executor === "session")
+    work.push(
+      "handed out to an app executor session of this session (start_session) — the end of each of its turns comes as the app's note",
+    );
+  else if (!work.length && f.handOut)
+    work.push("handed out to an executor of this session");
   // a bug on red main past the batch: the release doesn't hold it, its premerge waits for it (#886)
-  const waits = f.mainRed && b.release !== null ? `the release PR #${b.release.number} waits for its close` : "the release doesn't wait for it";
-  if (b.batch !== null && f.handOut?.main && f.inBatch === null) work.push(`past the batch ${b.batch} (--main): its PR goes into ${b.base} with the full CI — ${waits}`);
+  const waits =
+    f.mainRed && b.release !== null
+      ? `the release PR #${b.release.number} waits for its close`
+      : "the release doesn't wait for it";
+  if (b.batch !== null && f.handOut?.main && f.inBatch === null)
+    work.push(
+      `past the batch ${b.batch} (--main): its PR goes into ${b.base} with the full CI — ${waits}`,
+    );
   if (work.length) {
-    const state: QueueState = closer !== null ? "released" : f.openPr !== null ? "prOpen" : f.inBatch !== null ? (b.release === null ? "inBatch" : releaseIsRed(b.release) ? "releaseRed" : "releaseOpen") : "handedOut";
+    const state: QueueState =
+      closer !== null
+        ? "released"
+        : f.openPr !== null
+          ? "prOpen"
+          : f.inBatch !== null
+            ? b.release === null
+              ? "inBatch"
+              : releaseIsRed(b.release)
+                ? "releaseRed"
+                : "releaseOpen"
+            : "handedOut";
     return entry(state, "=", work.join(", "), roleOf(f, b));
   }
   const blockers = holdingBlockers(f.blockers);
-  if (f.done !== null) return entry("notReady", "○", `${f.done}, but the task is open`);
-  if (blockers.length) return entry("notReady", "○", `blocked by ${blockers.join(", ")}`);
+  if (f.done !== null)
+    return entry("notReady", "○", `${f.done}, but the task is open`);
+  if (blockers.length)
+    return entry("notReady", "○", `blocked by ${blockers.join(", ")}`);
   if (f.external !== null) return entry("notReady", "○", f.external());
   // the batch near the rebase-merge limit (#928): another task's PR would push its release past it — held till the release
-  if (b.release === null && b.full) return entry("notReady", "○", `ready, held: ${b.batch} is near GitHub's rebase-merge limit of ${REBASE_LIMIT} commits — its release first, no new executors till its merge`);
+  if (b.release === null && b.full)
+    return entry(
+      "notReady",
+      "○",
+      `ready, held: ${b.batch} is near GitHub's rebase-merge limit of ${REBASE_LIMIT} commits — its release first, no new executors till its merge`,
+    );
   if (b.release === null) return entry("ready", "+");
   // a bug on red main (#886): the release's premerge waits for its close, and held — or merged into the batch — it would
   // wait for the release: a circle; past the batch it goes into the default branch with the full CI
-  if (f.mainRed) return entry("ready", "+", `a bug on red ${b.base}: the release of ${b.batch} (PR #${b.release.number}) waits for its close — past the batch (--main): its PR goes into ${b.base} with the full CI`, "past");
-  return entry("notReady", "○", `ready, held: the release of ${b.batch} is open (PR #${b.release.number}) — no new executors till its merge`);
+  if (f.mainRed)
+    return entry(
+      "ready",
+      "+",
+      `a bug on red ${b.base}: the release of ${b.batch} (PR #${b.release.number}) waits for its close — past the batch (--main): its PR goes into ${b.base} with the full CI`,
+      "past",
+    );
+  return entry(
+    "notReady",
+    "○",
+    `ready, held: the release of ${b.batch} is open (PR #${b.release.number}) — no new executors till its merge`,
+  );
 }
 
 /**
@@ -240,12 +424,19 @@ export function entryOf(f: TaskFacts, b: BatchFacts): Entry {
 function roleOf(f: TaskFacts, b: BatchFacts): Role {
   if (f.inBatch !== null && f.openPr === null) return "settled";
   if (b.batch === null) return "holds";
-  const holds = f.openPr !== null ? f.openPr.base === b.batch : f.inBatch === null && f.handOut !== null && !f.handOut.main && !f.pastBatch;
+  const holds =
+    f.openPr !== null
+      ? f.openPr.base === b.batch
+      : f.inBatch === null &&
+        f.handOut !== null &&
+        !f.handOut.main &&
+        !f.pastBatch;
   return holds ? "holds" : "past";
 }
 
 /** A state's step for the dispatcher — of its first transition with one (`TRANSITIONS`); none — null. */
-export const stateStep = (s: QueueState): Step | null => TRANSITIONS.find((t) => t.from === s && t.step)?.step ?? null;
+export const stateStep = (s: QueueState): Step | null =>
+  TRANSITIONS.find((t) => t.from === s && t.step)?.step ?? null;
 
 /**
  * An entry's step: its state's; for a task past the batch — the wait after the release (`waitPast`), the hand-out before
@@ -254,7 +445,11 @@ export const stateStep = (s: QueueState): Step | null => TRANSITIONS.find((t) =>
 export function stepOf(e: Entry): Step | null {
   const step = e.mark === null ? null : stateStep(e.state);
   if (e.role !== "past") return step;
-  return step === "wait" ? "waitPast" : step === "handOut" ? "handOutPast" : step;
+  return step === "wait"
+    ? "waitPast"
+    : step === "handOut"
+      ? "handOutPast"
+      : step;
 }
 
 /**
@@ -262,7 +457,10 @@ export function stepOf(e: Entry): Step | null {
  * (red — the fix; otherwise its steps): a release isn't a task of the queue, a group without its tasks sees it too.
  */
 export function queueStep(entries: Entry[], b: BatchFacts): Step {
-  const release: Step | null = b.release === null ? null : stateStep(releaseIsRed(b.release) ? "releaseRed" : "releaseOpen");
+  const release: Step | null =
+    b.release === null
+      ? null
+      : stateStep(releaseIsRed(b.release) ? "releaseRed" : "releaseOpen");
   const steps = [...entries.map(stepOf), release];
   return STEPS.find((s) => steps.includes(s)) ?? "empty";
 }
@@ -287,7 +485,9 @@ export interface TranscriptFacts {
 
 /** An executor hangs (#927): a tool call without a result and the transcript quiet `SILENT_MINUTES` — the line; otherwise null. */
 export const silentWhy = (t: TranscriptFacts): string | null =>
-  t.call !== null && t.minutes >= SILENT_MINUTES ? `its transcript quiet ${t.minutes} min in a tool call, over the limit of ${SILENT_MINUTES} — ${t.call}` : null;
+  t.call !== null && t.minutes >= SILENT_MINUTES
+    ? `its transcript quiet ${t.minutes} min in a tool call, over the limit of ${SILENT_MINUTES} — ${t.call}`
+    : null;
 
 /** What the script reads of an executor's worktree. */
 export interface ExecutorFacts {
@@ -305,19 +505,28 @@ export interface ExecutorFacts {
  * The executor's state by its worktree and transcript: a tool call silent past the limit — hung (its worktree stays
  * locked by the app); locked or HEAD moved — at work; a subagent at work in it — waits for it; otherwise — answered.
  */
-export function executorOf(f: ExecutorFacts): { state: ExecutorState; why: string | null } {
+export function executorOf(f: ExecutorFacts): {
+  state: ExecutorState;
+  why: string | null;
+} {
   if (f.silent) return { state: "hung", why: f.silent };
-  if (f.lock !== null) return { state: "working", why: `locked by a live process — ${f.lock || "no reason"}` };
+  if (f.lock !== null)
+    return {
+      state: "working",
+      why: `locked by a live process — ${f.lock || "no reason"}`,
+    };
   if (f.guest !== null) return { state: "waitsForSubagents", why: f.guest };
   if (f.moved !== null) return { state: "working", why: f.moved };
   return { state: "answered", why: null };
 }
 
 /** An executor still alive: a restart waits for it, and its worktree stays; a hung one — till the dispatcher stops it. */
-export const executorAlive = (s: ExecutorState) => s === "working" || s === "waitsForSubagents" || s === "hung";
+export const executorAlive = (s: ExecutorState) =>
+  s === "working" || s === "waitsForSubagents" || s === "hung";
 
 /** The queue may remove a finished agent's worktree: its executor isn't alive and its task isn't live (open, or its tail not over). */
-export const worktreeRemovable = (executor: ExecutorState, taskLive: boolean) => !taskLive && !executorAlive(executor);
+export const worktreeRemovable = (executor: ExecutorState, taskLive: boolean) =>
+  !taskLive && !executorAlive(executor);
 
 /**
  * The batch's release (#867) — the same model: its states, the transitions between them, the step of `batch release`.
@@ -350,14 +559,32 @@ export const RELEASE_TRANSITIONS: readonly ReleaseTransition[] = [
   { from: "none", event: "opened", to: "open", by: "batch release" },
   { from: "open", event: "checksRed", to: "red", by: "GitHub" },
   { from: "open", event: "premergeRed", to: "red", by: "dispatcher" },
-  { from: "open", event: "merged", to: "merged", by: "dispatcher", step: "checks" },
+  {
+    from: "open",
+    event: "merged",
+    to: "merged",
+    by: "dispatcher",
+    step: "checks",
+  },
   { from: "red", event: "fixMerged", to: "open", by: "executor", step: "fix" },
-  { from: "merged", event: "nextBatch", to: "none", by: "dispatcher", step: "close" },
+  {
+    from: "merged",
+    event: "nextBatch",
+    to: "none",
+    by: "dispatcher",
+    step: "close",
+  },
 ];
 
 /** The state the release moves to from `from` by `event`; no such transition — null. */
-export function releaseTransition(from: ReleaseState, event: string): ReleaseState | null {
-  return RELEASE_TRANSITIONS.find((t) => t.from === from && t.event === event)?.to ?? null;
+export function releaseTransition(
+  from: ReleaseState,
+  event: string,
+): ReleaseState | null {
+  return (
+    RELEASE_TRANSITIONS.find((t) => t.from === from && t.event === event)?.to ??
+    null
+  );
 }
 
 /**
@@ -377,17 +604,22 @@ export function releaseStateOf(f: ReleaseFacts): ReleaseState {
 }
 
 /** A release state's step — of its first transition with one (`RELEASE_TRANSITIONS`); none — null. */
-export const releaseStateStep = (s: ReleaseState): ReleaseStep | null => RELEASE_TRANSITIONS.find((t) => t.from === s && t.step)?.step ?? null;
+export const releaseStateStep = (s: ReleaseState): ReleaseStep | null =>
+  RELEASE_TRANSITIONS.find((t) => t.from === s && t.step)?.step ?? null;
 
 /**
  * `batch release` by the facts: no PR and nothing merged into the batch — null, it refuses; otherwise the state it
  * reads (`from`), the one it leaves the release in by its own transition (`none` — opened; another — the same) and
  * `Next:` — the step of that one.
  */
-export function releaseRun(f: ReleaseFacts): { from: ReleaseState; to: ReleaseState; next: ReleaseStep } | null {
+export function releaseRun(
+  f: ReleaseFacts,
+): { from: ReleaseState; to: ReleaseState; next: ReleaseStep } | null {
   const from = releaseStateOf(f);
   if (from === "none" && f.merged === 0) return null;
-  const to = RELEASE_TRANSITIONS.find((t) => t.from === from && t.by === "batch release")?.to ?? from;
+  const to =
+    RELEASE_TRANSITIONS.find((t) => t.from === from && t.by === "batch release")
+      ?.to ?? from;
   return { from, to, next: releaseStateStep(to)! };
 }
 
@@ -441,4 +673,5 @@ export interface IntoReleaseFacts {
  * a task not in the release (its place — the next batch) and any PR while the release is green or its first run goes:
  * the release is checked without it.
  */
-export const fixGoesIn = (f: IntoReleaseFacts) => f.ofRelease && (releaseIsRed(f) || (f.running && f.fixMerged));
+export const fixGoesIn = (f: IntoReleaseFacts) =>
+  f.ofRelease && (releaseIsRed(f) || (f.running && f.fixMerged));

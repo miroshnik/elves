@@ -19,7 +19,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,22 +47,35 @@ let N: Names = locale.names(LANG);
 export const RENAME_RATIO = 0.6;
 
 function git(args: string[], cwd: string, input?: string): Buffer {
-  const r = spawnSync("git", args, { cwd, input, maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync("git", args, {
+    cwd,
+    input,
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (r.error) throw new Error(`git ${args.join(" ")}: ${r.error.message}`);
-  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString("utf8").trim()}`);
+  if (r.status !== 0)
+    throw new Error(
+      `git ${args.join(" ")}: ${r.stderr.toString("utf8").trim()}`,
+    );
   return r.stdout;
 }
 
-const gitText = (args: string[], cwd: string): string => git(args, cwd).toString("utf8");
+const gitText = (args: string[], cwd: string): string =>
+  git(args, cwd).toString("utf8");
 
-function findRoot(root?: string): { top: string; root: string; prefix: string } {
+function findRoot(root?: string): {
+  top: string;
+  root: string;
+  prefix: string;
+} {
   const abs = path.resolve(root ?? process.cwd());
   const top = gitText(["rev-parse", "--show-toplevel"], abs).trim();
   const rel = path.relative(top, abs).replace(/\\/g, "/");
   return { top, root: abs, prefix: rel === "" ? "" : rel + "/" };
 }
 
-const wanted = (rel: string) => L.isTestFile(rel) && L.classify(rel)[0] !== "lib";
+const wanted = (rel: string) =>
+  L.isTestFile(rel) && L.classify(rel)[0] !== "lib";
 
 /**
  * A copy of the Elves flow (`.agents/`, `.claude/` from the root) isn't project code: `install` puts it there, nobody
@@ -68,17 +89,35 @@ const FLOW_COPY = /^\.(?:agents|claude)\//;
  * The contents come from one `git cat-file --batch`, not `git show` per file: in a repository with hundreds of test
  * files that's two processes instead of hundreds.
  */
-function testsAtRev(rev: string, top: string, prefix: string): Map<string, string> {
-  const list = gitText(["ls-tree", "-r", "--name-only", "-z", rev, "--", prefix + L.TESTS], top);
-  const paths = list.split("\0").filter((p) => p && p.startsWith(prefix) && wanted(p.slice(prefix.length)));
+function testsAtRev(
+  rev: string,
+  top: string,
+  prefix: string,
+): Map<string, string> {
+  const list = gitText(
+    ["ls-tree", "-r", "--name-only", "-z", rev, "--", prefix + L.TESTS],
+    top,
+  );
+  const paths = list
+    .split("\0")
+    .filter((p) => p && p.startsWith(prefix) && wanted(p.slice(prefix.length)));
   return filesAtRev(rev, top, prefix, paths);
 }
 
 /** {path relative to the root: source} for paths from the git root at a revision; no file — no key either. */
-function filesAtRev(rev: string, top: string, prefix: string, paths: string[]): Map<string, string> {
+function filesAtRev(
+  rev: string,
+  top: string,
+  prefix: string,
+  paths: string[],
+): Map<string, string> {
   const files = new Map<string, string>();
   if (!paths.length) return files;
-  const buf = git(["cat-file", "--batch"], top, paths.map((p) => `${rev}:${p}\n`).join(""));
+  const buf = git(
+    ["cat-file", "--batch"],
+    top,
+    paths.map((p) => `${rev}:${p}\n`).join(""),
+  );
   // the reply per object: `<sha> <type> <size>\n<contents>\n`; no object — `<rev>:<path> missing\n`
   let pos = 0;
   for (const p of paths) {
@@ -128,7 +167,11 @@ export type Check = L.HarnessCall & { path: string };
  * statically (its tests only a run names) — a line in stderr; `quiet` — not the name (spec-red: a test only a run names
  * isn't checked anyway).
  */
-function parseFiles(files: Map<string, string>, label: string, quiet = false): { tests: Test[]; checks: Check[] } {
+function parseFiles(
+  files: Map<string, string>,
+  label: string,
+  quiet = false,
+): { tests: Test[]; checks: Check[] } {
   const tests: Test[] = [];
   const checks: Check[] = [];
   for (const file of [...files.keys()].sort()) {
@@ -140,7 +183,9 @@ function parseFiles(files: Map<string, string>, label: string, quiet = false): {
         const key = JSON.stringify([file, u.kind, u.name]);
         if (unnamedSeen.has(key)) continue;
         unnamedSeen.add(key);
-        console.error(`spec-diff: ${label}: ${file}:${u.line}: the ${u.kind} name can't be computed statically (${u.name}) — the test isn't in the lists`);
+        console.error(
+          `spec-diff: ${label}: ${file}:${u.line}: the ${u.kind} name can't be computed statically (${u.name}) — the test isn't in the lists`,
+        );
       }
     } catch (e) {
       console.error(`spec-diff: ${label}: ${file}: ${(e as Error).message}`);
@@ -150,15 +195,26 @@ function parseFiles(files: Map<string, string>, label: string, quiet = false): {
 }
 
 /** Test files changed outside tests/ (including untracked ones with --worktree), except the flow copy. */
-function outOfTreeFiles(base: string, head: string, top: string, prefix: string, worktree: boolean): string[] {
+function outOfTreeFiles(
+  base: string,
+  head: string,
+  top: string,
+  prefix: string,
+  worktree: boolean,
+): string[] {
   const spec = ["--", ".", `:(exclude)${prefix}${L.TESTS}`];
   const changed = worktree
-    ? gitText(["diff", "--name-only", "-z", base, ...spec], top) + gitText(["ls-files", "--others", "--exclude-standard", "-z", ...spec], top)
+    ? gitText(["diff", "--name-only", "-z", base, ...spec], top) +
+      gitText(
+        ["ls-files", "--others", "--exclude-standard", "-z", ...spec],
+        top,
+      )
     : gitText(["diff", "--name-only", "-z", base, head, ...spec], top);
   const out = new Set<string>();
   for (const p of changed.split("\0")) {
     const rel = p.slice(prefix.length);
-    if (p && p.startsWith(prefix) && L.isTestFile(rel) && !FLOW_COPY.test(rel)) out.add(rel);
+    if (p && p.startsWith(prefix) && L.isTestFile(rel) && !FLOW_COPY.test(rel))
+      out.add(rel);
   }
   return [...out].sort();
 }
@@ -187,7 +243,12 @@ function outOfTreePool(
   const count = new Map<string, number>();
   const gone = new Set<string>();
   if (!outFiles.length) return { pool, count, gone };
-  const baseFiles = filesAtRev(base, top, prefix, outFiles.map((f) => prefix + f));
+  const baseFiles = filesAtRev(
+    base,
+    top,
+    prefix,
+    outFiles.map((f) => prefix + f),
+  );
   let headFiles: Map<string, string>;
   if (worktree) {
     headFiles = new Map();
@@ -196,7 +257,12 @@ function outOfTreePool(
       if (existsSync(full)) headFiles.set(f, readFileSync(full, "utf8"));
     }
   } else {
-    headFiles = filesAtRev(head, top, prefix, outFiles.map((f) => prefix + f));
+    headFiles = filesAtRev(
+      head,
+      top,
+      prefix,
+      outFiles.map((f) => prefix + f),
+    );
   }
   const nameKey = (t: Test) => JSON.stringify([t.describes, t.name]);
   for (const f of outFiles) {
@@ -206,7 +272,9 @@ function outOfTreePool(
     count.set(f, baseTests.length);
     if (!headFiles.has(f)) gone.add(f);
     const left = new Map<string, number>();
-    for (const t of parseFiles(new Map([[f, headFiles.get(f) ?? ""]]), "HEAD").tests) left.set(nameKey(t), (left.get(nameKey(t)) ?? 0) + 1);
+    for (const t of parseFiles(new Map([[f, headFiles.get(f) ?? ""]]), "HEAD")
+      .tests)
+      left.set(nameKey(t), (left.get(nameKey(t)) ?? 0) + 1);
     for (const t of baseTests) {
       const k = nameKey(t);
       const n = left.get(k) ?? 0;
@@ -244,7 +312,11 @@ function matching(a: string, b: string): number {
     prev = cur;
   }
   if (!best) return 0;
-  return best + matching(a.slice(0, bi), b.slice(0, bj)) + matching(a.slice(bi + best), b.slice(bj + best));
+  return (
+    best +
+    matching(a.slice(0, bi), b.slice(0, bj)) +
+    matching(a.slice(bi + best), b.slice(bj + best))
+  );
 }
 
 /** Greedy matching by descending similarity; deterministic (ties are broken by order). */
@@ -288,7 +360,9 @@ const EMPTY_BODY = /^,(?:async)?(?:\([^)]*\)=>|function\w*\([^)]*\))\{\}$/;
  */
 const plainBody = (body: string) => body.replace(/,(?=[)\]}]|$)/g, "");
 
-const sameDescribes = (r: Test, a: Test) => r.describes.length === a.describes.length && r.describes.every((d, i) => d === a.describes[i]);
+const sameDescribes = (r: Test, a: Test) =>
+  r.describes.length === a.describes.length &&
+  r.describes.every((d, i) => d === a.describes[i]);
 
 export function diff(
   baseTests: Test[],
@@ -329,14 +403,32 @@ export function diff(
   };
   const once = (list: Test[]) => {
     const n = new Map<string, number>();
-    for (const t of list) if (bodyKey(t)) n.set(bodyKey(t), (n.get(bodyKey(t)) ?? 0) + 1);
+    for (const t of list)
+      if (bodyKey(t)) n.set(bodyKey(t), (n.get(bodyKey(t)) ?? 0) + 1);
     return n;
   };
   const [inRemoved, inAdded] = [once(removed), once(added)];
-  const unique = (t: Test) => !!bodyKey(t) && inRemoved.get(bodyKey(t)) === 1 && inAdded.get(bodyKey(t)) === 1;
-  const changed = pair(removed, added, (r, a) => unique(r) && bodyKey(r) === bodyKey(a), () => 1, 1);
+  const unique = (t: Test) =>
+    !!bodyKey(t) &&
+    inRemoved.get(bodyKey(t)) === 1 &&
+    inAdded.get(bodyKey(t)) === 1;
+  const changed = pair(
+    removed,
+    added,
+    (r, a) => unique(r) && bodyKey(r) === bodyKey(a),
+    () => 1,
+    1,
+  );
   // 2) the same file and describe, a similar name — the test is renamed
-  changed.push(...pair(removed, added, (r, a) => r.path === a.path && sameDescribes(r, a), (r, a) => ratio(r.name, a.name), RENAME_RATIO));
+  changed.push(
+    ...pair(
+      removed,
+      added,
+      (r, a) => r.path === a.path && sameDescribes(r, a),
+      (r, a) => ratio(r.name, a.name),
+      RENAME_RATIO,
+    ),
+  );
   // 3) the same place and name, a different describe — the describe is renamed or the test moved under another
   // describe, including from another file of the topic's section: the requirement text is the same, the describe
   // changed. Another section of the topic is another decision (#794): the move is removed and added
@@ -362,7 +454,11 @@ export function addedTests(base: string, head: string, root?: string): Test[] {
   const baseTests = parseFiles(testsAtRev(base, top, prefix), base, true).tests;
   const headTests = parseFiles(testsAtRev(head, top, prefix), head, true).tests;
   const changedOut = outOfTreeFiles(base, head, top, prefix, false);
-  return diff(baseTests, headTests, outOfTreePool(base, head, top, abs, prefix, changedOut, false).pool).added;
+  return diff(
+    baseTests,
+    headTests,
+    outOfTreePool(base, head, top, abs, prefix, changedOut, false).pool,
+  ).added;
 }
 
 /**
@@ -370,13 +466,22 @@ export function addedTests(base: string, head: string, root?: string): Test[] {
  * number in the summary; the rest are named: some of their tests found no pair, so something was renamed or lost in
  * the move.
  */
-export function unmovedFiles(outFiles: string[], moved: Moved[], count: Map<string, number>, gone: Set<string>): string[] {
+export function unmovedFiles(
+  outFiles: string[],
+  moved: Moved[],
+  count: Map<string, number>,
+  gone: Set<string>,
+): string[] {
   const n = new Map<string, number>();
   for (const m of moved) n.set(m.from, (n.get(m.from) ?? 0) + 1);
-  return outFiles.filter((f) => !(gone.has(f) && (count.get(f) ?? 0) > 0 && n.get(f) === count.get(f)));
+  return outFiles.filter(
+    (f) =>
+      !(gone.has(f) && (count.get(f) ?? 0) > 0 && n.get(f) === count.get(f)),
+  );
 }
 
-const outMark = (t: Test) => (L.classify(t.path)[0] === "out" ? ` ⚠️ ${N.spec.diff.outsideMark}` : "");
+const outMark = (t: Test) =>
+  L.classify(t.path)[0] === "out" ? ` ⚠️ ${N.spec.diff.outsideMark}` : "";
 
 /**
  * A test's place in the lists (`L.placeOf`) — its folder and, in a topic's section (#685), the section after `#`:
@@ -400,7 +505,8 @@ function changedEntry([o, n]: [Test, Test]): string {
     return `- \`${placeOf(n)}\` · ${prefix}~~${L.mdText(o.name)}~~ → ${L.mdText(n.name)}${outMark(n)}`;
   }
   // both the describe and the name changed (or there was no describe) — the old name is struck through whole
-  if (o.name !== n.name || !o.describes.length) return `- \`${placeOf(n)}\` · ~~${L.titleOf(o)}~~ → ${L.titleOf(n)}${outMark(n)}`;
+  if (o.name !== n.name || !o.describes.length)
+    return `- \`${placeOf(n)}\` · ~~${L.titleOf(o)}~~ → ${L.titleOf(n)}${outMark(n)}`;
   return `- \`${placeOf(n)}\` · ~~${md(o.describes)}~~ → ${md(n.describes)} › ${L.mdText(n.name)}${outMark(n)}`;
 }
 
@@ -409,7 +515,10 @@ function movedLines(moved: Moved[]): string[] {
   if (!moved.length) return [];
   const byFolder = new Map<string, { tests: number; files: Set<string> }>();
   for (const m of moved) {
-    const g = byFolder.get(placeOf(m.test)) ?? { tests: 0, files: new Set<string>() };
+    const g = byFolder.get(placeOf(m.test)) ?? {
+      tests: 0,
+      files: new Set<string>(),
+    };
     g.tests++;
     g.files.add(m.from);
     byFolder.set(placeOf(m.test), g);
@@ -421,7 +530,11 @@ function movedLines(moved: Moved[]): string[] {
     return `- \`${f}\` — ${locale.fill(N.spec.diff.movedFolder, { tests: L.testsWord(LANG, g.tests), files: fileWord(g.files.size) })}`;
   };
   return [
-    locale.fill(N.spec.diff.moved, { n: moved.length, tests: L.TESTS, files: fileWord(files) }),
+    locale.fill(N.spec.diff.moved, {
+      n: moved.length,
+      tests: L.TESTS,
+      files: fileWord(files),
+    }),
     "",
     ...[...byFolder.keys()].sort().map(folderLine),
     "",
@@ -444,7 +557,8 @@ async function loadData(text: string, file: string): Promise<unknown> {
   try {
     const f = path.join(dir, "data" + path.extname(file));
     writeFileSync(f, text);
-    return ((await import(pathToFileURL(f).href)) as { default?: unknown }).default;
+    return ((await import(pathToFileURL(f).href)) as { default?: unknown })
+      .default;
   } catch {
     return undefined; // a model with imports beyond the file can't be read statically — the model's decisions aren't shown
   } finally {
@@ -452,7 +566,9 @@ async function loadData(text: string, file: string): Promise<unknown> {
   }
 }
 
-type ModelData = { modules?: Record<string, { dependsOn?: string[]; packages?: string[] }> };
+type ModelData = {
+  modules?: Record<string, { dependsOn?: string[]; packages?: string[] }>;
+};
 
 /** Model → "module X", "dependency X → Y", "package P of module X": by kind, by name within a kind. */
 export function modelFacts(m: ModelData | undefined): string[] {
@@ -460,8 +576,20 @@ export function modelFacts(m: ModelData | undefined): string[] {
   const at = (n: string) => m!.modules![n]!;
   return [
     ...mods.map((n) => locale.fill(N.spec.diff.modelModule, { module: n })),
-    ...mods.flatMap((n) => [...(at(n).dependsOn ?? [])].sort().map((d) => locale.fill(N.spec.diff.modelDependency, { from: n, to: d }))),
-    ...mods.flatMap((n) => [...(at(n).packages ?? [])].sort().map((p) => locale.fill(N.spec.diff.modelPackage, { package: p, module: n }))),
+    ...mods.flatMap((n) =>
+      [...(at(n).dependsOn ?? [])]
+        .sort()
+        .map((d) =>
+          locale.fill(N.spec.diff.modelDependency, { from: n, to: d }),
+        ),
+    ),
+    ...mods.flatMap((n) =>
+      [...(at(n).packages ?? [])]
+        .sort()
+        .map((p) =>
+          locale.fill(N.spec.diff.modelPackage, { package: p, module: n }),
+        ),
+    ),
   ];
 }
 
@@ -471,9 +599,16 @@ export function modelFacts(m: ModelData | undefined): string[] {
  */
 const checkLabel = (call: string, value: string | null): string => {
   const named = (template: string) => locale.fill(template, { value: value! });
-  if (call === "invariant") return value === null ? N.spec.diff.registry : named(N.spec.diff.registryNamed);
-  if (call === "examples") return value === null ? N.spec.diff.rule : named(N.spec.diff.ruleNamed);
-  if (call === "deadCode") return value === null ? N.spec.diff.deadCode : named(N.spec.diff.deadCodeNamed);
+  if (call === "invariant")
+    return value === null
+      ? N.spec.diff.registry
+      : named(N.spec.diff.registryNamed);
+  if (call === "examples")
+    return value === null ? N.spec.diff.rule : named(N.spec.diff.ruleNamed);
+  if (call === "deadCode")
+    return value === null
+      ? N.spec.diff.deadCode
+      : named(N.spec.diff.deadCodeNamed);
   return N.spec.diff.architecture;
 };
 
@@ -481,7 +616,10 @@ const checkLabel = (call: string, value: string | null): string => {
 const NAMED_BY_OPTION = new Set(["invariant", "examples"]);
 
 /** Harness checks in test sources (file parsing — `parseFiles`): registries, rules, deadCode runs, the model. */
-export function checkFacts(checks: Check[], place: (file: string) => string = (f) => path.posix.dirname(f)): string[] {
+export function checkFacts(
+  checks: Check[],
+  place: (file: string) => string = (f) => path.posix.dirname(f),
+): string[] {
   const out = new Set<string>();
   for (const c of checks) {
     if (c.value === null && NAMED_BY_OPTION.has(c.call)) continue;
@@ -508,7 +646,10 @@ export interface HarnessDescribe {
 export function freshChecks(
   base: Check[],
   head: Check[],
-  places: [(file: string) => string, (file: string) => string] = [(f) => path.posix.dirname(f), (f) => path.posix.dirname(f)],
+  places: [(file: string) => string, (file: string) => string] = [
+    (f) => path.posix.dirname(f),
+    (f) => path.posix.dirname(f),
+  ],
 ): HarnessDescribe[] {
   const group = (checks: Check[], place: (file: string) => string) => {
     const out = new Map<string, HarnessDescribe>();
@@ -517,13 +658,16 @@ export function freshChecks(
       const folder = place(c.path);
       const k = JSON.stringify([folder, c.describes]);
       const g = out.get(k) ?? { folder, describes: c.describes, checks: [] };
-      if (!g.checks.includes(checkLabel(c.call, c.value))) g.checks.push(checkLabel(c.call, c.value));
+      if (!g.checks.includes(checkLabel(c.call, c.value)))
+        g.checks.push(checkLabel(c.call, c.value));
       out.set(k, g);
     }
     return out;
   };
   const was = group(base, places[0]);
-  return [...group(head, places[1])].filter(([k, g]) => g.checks.some((c) => !was.get(k)?.checks.includes(c))).map(([, g]) => ({ ...g, checks: g.checks.sort() }));
+  return [...group(head, places[1])]
+    .filter(([k, g]) => g.checks.some((c) => !was.get(k)?.checks.includes(c)))
+    .map(([, g]) => ({ ...g, checks: g.checks.sort() }));
 }
 
 // the exceptions file — by the exceptionFile rule (speclib), as the harness reads it: exceptions/<item>.json — a harness
@@ -534,7 +678,12 @@ const readable = (rel: string) => {
 };
 
 /** exceptions/ entry: a harness registry item, `rule` — a convention. */
-type ExceptionEntry = { item: string; rule?: string; issue: number; reason: string };
+type ExceptionEntry = {
+  item: string;
+  rule?: string;
+  issue: number;
+  reason: string;
+};
 
 /** Exception line: what's excepted, the task and the reason — each entry has its own, identical ones aren't merged. */
 function exceptionLine(folder: string, e: ExceptionEntry): string {
@@ -549,7 +698,7 @@ const CODE = /\.[cm]?[jt]sx?$/;
 export function changedFiles(out: string): string[] {
   const f = out.split("\0");
   const paths: string[] = [];
-  for (let i = 0; i < f.length && f[i]; ) {
+  for (let i = 0; i < f.length && f[i];) {
     const st = f[i++]!;
     if (st[0] === "R" || st[0] === "C") paths.push(f[i++]!, f[i++]!);
     else paths.push(f[i++]!);
@@ -558,7 +707,12 @@ export function changedFiles(out: string): string[] {
 }
 
 /** Files at a revision (null — the working tree) by paths from the git root: path without the prefix → text. */
-function readFiles(rev: string | null, top: string, prefix: string, paths: string[]): Map<string, string> {
+function readFiles(
+  rev: string | null,
+  top: string,
+  prefix: string,
+  paths: string[],
+): Map<string, string> {
   if (rev !== null) return filesAtRev(rev, top, prefix, paths);
   const out = new Map<string, string>();
   for (const p of paths) {
@@ -582,30 +736,59 @@ async function decisionsAt(
   checks: Check[],
   place: (file: string) => string,
 ): Promise<Decisions> {
-  const listed = rev !== null ? gitText(["ls-tree", "-r", "--name-only", "-z", rev, "--", prefix + L.TESTS], top).split("\0") : [];
+  const listed =
+    rev !== null
+      ? gitText(
+          ["ls-tree", "-r", "--name-only", "-z", rev, "--", prefix + L.TESTS],
+          top,
+        ).split("\0")
+      : [];
   const excPaths =
     rev !== null
-      ? listed.filter((p) => p.startsWith(prefix) && readable(p.slice(prefix.length)))
-      : walkTests(path.join(top, prefix, L.TESTS)).filter((p) => readable(p)).map((p) => prefix + p);
+      ? listed.filter(
+          (p) => p.startsWith(prefix) && readable(p.slice(prefix.length)),
+        )
+      : walkTests(path.join(top, prefix, L.TESTS))
+          .filter((p) => readable(p))
+          .map((p) => prefix + p);
   const modelPath = `${prefix}${L.TESTS}/architecture/model.ts`;
-  const files = readFiles(rev, top, prefix, [modelPath, ...excPaths, ...changedCode]);
-  const model = files.has(`${L.TESTS}/architecture/model.ts`) ? ((await loadData(files.get(`${L.TESTS}/architecture/model.ts`)!, modelPath)) as ModelData) : undefined;
+  const files = readFiles(rev, top, prefix, [
+    modelPath,
+    ...excPaths,
+    ...changedCode,
+  ]);
+  const model = files.has(`${L.TESTS}/architecture/model.ts`)
+    ? ((await loadData(
+        files.get(`${L.TESTS}/architecture/model.ts`)!,
+        modelPath,
+      )) as ModelData)
+    : undefined;
   const exceptions: string[] = [];
   for (const p of excPaths) {
     const rel = p.slice(prefix.length);
     const { folder: inFolder, section } = readable(rel)!;
     // a section's exception (exceptions/<section>/) — the place as in the test lists
     const folder = section ? `${inFolder}#${section}` : inFolder;
-    const data = await loadData(files.get(rel) ?? "null", rel).catch(() => null);
-    if (data && typeof data === "object") exceptions.push(exceptionLine(folder, data as ExceptionEntry));
+    const data = await loadData(files.get(rel) ?? "null", rel).catch(
+      () => null,
+    );
+    if (data && typeof data === "object")
+      exceptions.push(exceptionLine(folder, data as ExceptionEntry));
   }
   for (const p of changedCode) {
     const rel = p.slice(prefix.length);
     const text = files.get(rel);
     if (!text || !text.includes("eslint-disable")) continue;
-    for (const d of disablesIn(rel, text)) exceptions.push(`\`${rel}\` · ${d.rules.join(", ") || N.spec.lint.allRules} — ${d.description || N.spec.lint.noReason}`);
+    for (const d of disablesIn(rel, text))
+      exceptions.push(
+        `\`${rel}\` · ${d.rules.join(", ") || N.spec.lint.allRules} — ${d.description || N.spec.lint.noReason}`,
+      );
   }
-  return { model: modelFacts(model), exceptions: exceptions.sort(), checks: checkFacts(checks, place) };
+  return {
+    model: modelFacts(model),
+    exceptions: exceptions.sort(),
+    checks: checkFacts(checks, place),
+  };
 }
 
 function walkTests(dir: string, rel = L.TESTS): string[] {
@@ -617,7 +800,8 @@ function walkTests(dir: string, rel = L.TESTS): string[] {
     return out;
   }
   for (const e of entries) {
-    if (e.isDirectory()) out.push(...walkTests(path.join(dir, e.name), `${rel}/${e.name}`));
+    if (e.isDirectory())
+      out.push(...walkTests(path.join(dir, e.name), `${rel}/${e.name}`));
     else out.push(`${rel}/${e.name}`);
   }
   return out;
@@ -654,7 +838,11 @@ function grouped(items: string[]): string[] {
  * Removed and added decisions by kind — sections for the PR body; no changes of a kind — no section; above the
  * threshold — a summary.
  */
-export function decisionLines(base: Decisions, head: Decisions, limit = Infinity): string[] {
+export function decisionLines(
+  base: Decisions,
+  head: Decisions,
+  limit = Infinity,
+): string[] {
   const lines: string[] = [];
   const kinds: [string, keyof Decisions][] = [
     [N.spec.diff.modelTitle, "model"],
@@ -663,12 +851,30 @@ export function decisionLines(base: Decisions, head: Decisions, limit = Infinity
   ];
   const section = (title: string, items: string[]) => {
     if (!items.length) return;
-    if (items.length > limit) lines.push(locale.fill(N.spec.diff.summarized, { title, n: items.length }), "", ...grouped(items), "");
-    else lines.push(`**${title} (${items.length}):**`, "", ...items.map((x) => `- ${L.mdText(x)}`), "");
+    if (items.length > limit)
+      lines.push(
+        locale.fill(N.spec.diff.summarized, { title, n: items.length }),
+        "",
+        ...grouped(items),
+        "",
+      );
+    else
+      lines.push(
+        `**${title} (${items.length}):**`,
+        "",
+        ...items.map((x) => `- ${L.mdText(x)}`),
+        "",
+      );
   };
   for (const [title, k] of kinds) {
-    section(locale.fill(N.spec.diff.removedKind, { title }), minus(base[k], head[k]));
-    section(locale.fill(N.spec.diff.addedKind, { title }), minus(head[k], base[k]));
+    section(
+      locale.fill(N.spec.diff.removedKind, { title }),
+      minus(base[k], head[k]),
+    );
+    section(
+      locale.fill(N.spec.diff.addedKind, { title }),
+      minus(head[k], base[k]),
+    );
   }
   return lines;
 }
@@ -680,7 +886,12 @@ export function decisionLines(base: Decisions, head: Decisions, limit = Infinity
 export const SUMMARY_LIMIT = 100;
 
 /** Summary by folders: the number removed, changed and added. */
-function summaryLines(removed: Test[], changed: [Test, Test][], added: Test[], limit: number): string[] {
+function summaryLines(
+  removed: Test[],
+  changed: [Test, Test][],
+  added: Test[],
+  limit: number,
+): string[] {
   type Row = { removed: number; changed: number; added: number };
   const rows = new Map<string, Row>();
   const row = (t: Test) => {
@@ -692,41 +903,69 @@ function summaryLines(removed: Test[], changed: [Test, Test][], added: Test[], l
     for (const t of ts) row(t)[k]++;
   };
   count(removed, "removed");
-  count(changed.map(([, n]) => n), "changed");
+  count(
+    changed.map(([, n]) => n),
+    "changed",
+  );
   count(added, "added");
   const total = removed.length + changed.length + added.length;
   const cols = (r: Row) => [r.removed, r.changed, r.added].join(" | ");
-  const sum = [...rows.values()].reduce((a, r) => ({ removed: a.removed + r.removed, changed: a.changed + r.changed, added: a.added + r.added }));
+  const sum = [...rows.values()].reduce((a, r) => ({
+    removed: a.removed + r.removed,
+    changed: a.changed + r.changed,
+    added: a.added + r.added,
+  }));
   return [
-    locale.fill(N.spec.diff.summary, { tests: L.testsWord(LANG, total), limit }),
+    locale.fill(N.spec.diff.summary, {
+      tests: L.testsWord(LANG, total),
+      limit,
+    }),
     "",
     `| ${N.spec.diff.folder} | ${N.spec.diff.removed} | ${N.spec.diff.changed} | ${N.spec.diff.added} |`,
     "|---|--:|--:|--:|",
-    ...[...rows.keys()].sort().map((f) => `| \`${f}\` | ${cols(rows.get(f)!)} |`),
+    ...[...rows.keys()]
+      .sort()
+      .map((f) => `| \`${f}\` | ${cols(rows.get(f)!)} |`),
     `| **${N.spec.diff.total}** | ${cols(sum)} |`,
     "",
   ];
 }
 
 /** More tests in the lists than the threshold — a summary by folders instead of the lists. */
-const summarized = (removed: Test[], changed: [Test, Test][], added: Test[], limit: number) => removed.length + changed.length + added.length > limit;
+const summarized = (
+  removed: Test[],
+  changed: [Test, Test][],
+  added: Test[],
+  limit: number,
+) => removed.length + changed.length + added.length > limit;
 
 /**
  * Names the PR brings in that aren't statements in the project language: `it` and `describe` names of new and renamed
  * tests that the same file didn't have at the base — per file, without repeats. Not an error (#447): a number in the PR
  * body, spec-doc names each one in a warning.
  */
-export function newNotStatements(fresh: Test[], base: Test[], lang: string): number {
+export function newNotStatements(
+  fresh: Test[],
+  base: Test[],
+  lang: string,
+): number {
   const key = (t: Test, n: string) => t.path + "\0" + n;
-  const had = new Set(base.flatMap((t) => [...t.describes, t.name].map((n) => key(t, n))));
+  const had = new Set(
+    base.flatMap((t) => [...t.describes, t.name].map((n) => key(t, n))),
+  );
   const out = new Set<string>();
-  for (const t of fresh) for (const n of [...t.describes, t.name]) if (!had.has(key(t, n)) && !L.isStatement(n, lang)) out.add(key(t, n));
+  for (const t of fresh)
+    for (const n of [...t.describes, t.name])
+      if (!had.has(key(t, n)) && !L.isStatement(n, lang)) out.add(key(t, n));
   return out.size;
 }
 
 /** The line about test files changed outside the `tests/` tree. */
 const outsideFilesLine = (outFiles: string[]): string =>
-  locale.fill(N.spec.diff.outsideFiles, { tests: L.TESTS, files: outFiles.map((p) => `\`${p}\``).join(", ") });
+  locale.fill(N.spec.diff.outsideFiles, {
+    tests: L.TESTS,
+    files: outFiles.map((p) => `\`${p}\``).join(", "),
+  });
 
 /**
  * The section for the PR body. A test not among the task's scenarios (`extra`) is a mark in the list: the test itself
@@ -749,31 +988,52 @@ export function render(
   removed = byPlace(removed, (t) => t);
   changed = byPlace(changed, ([, n]) => n);
   added = byPlace(added, (t) => t);
-  const lines = [N.prSpecSection, "", locale.fill(N.spec.diff.base, { base: baseLabel }), ""];
-  if (!removed.length && !changed.length && !added.length && !outFiles.length && !moved.length) {
+  const lines = [
+    N.prSpecSection,
+    "",
+    locale.fill(N.spec.diff.base, { base: baseLabel }),
+    "",
+  ];
+  if (
+    !removed.length &&
+    !changed.length &&
+    !added.length &&
+    !outFiles.length &&
+    !moved.length
+  ) {
     lines.push(N.spec.diff.unchanged);
     return lines.join("\n") + "\n";
   }
   const limit = opts.limit ?? SUMMARY_LIMIT;
-  const names = opts.notStatements ? [locale.fill(N.spec.diff.notStatements, { n: opts.notStatements }), ""] : [];
+  const names = opts.notStatements
+    ? [locale.fill(N.spec.diff.notStatements, { n: opts.notStatements }), ""]
+    : [];
   if (summarized(removed, changed, added, limit)) {
     // a removed test is a removed requirement: named one by one in the PR body while there aren't more of them than
     // the threshold
-    if (removed.length && removed.length <= limit) lines.push(`**${N.spec.diff.removed} (${removed.length}):**`, "", ...removed.map(entry), "");
+    if (removed.length && removed.length <= limit)
+      lines.push(
+        `**${N.spec.diff.removed} (${removed.length}):**`,
+        "",
+        ...removed.map(entry),
+        "",
+      );
     lines.push(...summaryLines(removed, changed, added, limit));
     lines.push(...movedLines(moved));
     if (outFiles.length) lines.push(outsideFilesLine(outFiles), "");
     lines.push(...names);
     return lines.join("\n").trimEnd() + "\n";
   }
-  const mark = (t: Test) => (opts.extra?.has(t) ? ` — ${N.spec.diff.extraMark}` : "");
+  const mark = (t: Test) =>
+    opts.extra?.has(t) ? ` — ${N.spec.diff.extraMark}` : "";
   const sections: [string, string[]][] = [
     [N.spec.diff.removed, removed.map(entry)],
     [N.spec.diff.changed, changed.map((p) => changedEntry(p) + mark(p[1]))],
     [N.spec.diff.added, added.map((t) => entry(t) + mark(t))],
   ];
   for (const [title, items] of sections) {
-    if (items.length) lines.push(`**${title} (${items.length}):**`, "", ...items, "");
+    if (items.length)
+      lines.push(`**${title} (${items.length}):**`, "", ...items, "");
     else lines.push(locale.fill(N.spec.diff.empty, { title }), "");
   }
   lines.push(...movedLines(moved));
@@ -783,15 +1043,31 @@ export function render(
 }
 
 /** A test in `--json` — the same in the lists and the scenarios: the file tells apart the sections of one folder. */
-const testJson = (t: Test) => ({ file: t.path, folder: L.folderOf(t), describes: t.describes, name: t.name });
+const testJson = (t: Test) => ({
+  file: t.path,
+  folder: L.folderOf(t),
+  describes: t.describes,
+  name: t.name,
+});
 
-function asJson(baseLabel: string, removed: Test[], changed: [Test, Test][], added: Test[], outFiles: string[], moved: Moved[], notStatements: number): string {
+function asJson(
+  baseLabel: string,
+  removed: Test[],
+  changed: [Test, Test][],
+  added: Test[],
+  outFiles: string[],
+  moved: Moved[],
+  notStatements: number,
+): string {
   return (
     JSON.stringify(
       {
         base: baseLabel,
         removed: removed.map(testJson),
-        changed: changed.map(([o, n]) => ({ old: testJson(o), new: testJson(n) })),
+        changed: changed.map(([o, n]) => ({
+          old: testJson(o),
+          new: testJson(n),
+        })),
         added: added.map(testJson),
         moved: moved.map((m) => ({ from: m.from, ...testJson(m.test) })),
         out_of_tree_files: outFiles,
@@ -804,7 +1080,12 @@ function asJson(baseLabel: string, removed: Test[], changed: [Test, Test][], add
 }
 
 /** Quotes that quote a scenario whole: `«…»;` in a task is the same name as the test's. */
-const QUOTES: [string, string][] = [["«", "»"], ['"', '"'], ["“", "”"], ["`", "`"]];
+const QUOTES: [string, string][] = [
+  ["«", "»"],
+  ['"', '"'],
+  ["“", "”"],
+  ["`", "`"],
+];
 const TAIL = /[.。;,]+$/;
 
 /** Paired quotes are balanced in the text: no close before its open, every open closed. */
@@ -827,7 +1108,13 @@ const norm = (s: string): string => {
     const inner = t.slice(open.length, -close.length);
     // "a" and "b" isn't a whole quote: its own closing quote is inside; paired quotes nest — «a «b»» is whole
     // when every inner close has its inner open before it (#767)
-    if (t.length > open.length + close.length && t.startsWith(open) && t.endsWith(close) && (open === close ? !inner.includes(close) : balanced(inner, open, close))) t = inner.trim().replace(TAIL, "");
+    if (
+      t.length > open.length + close.length &&
+      t.startsWith(open) &&
+      t.endsWith(close) &&
+      (open === close ? !inner.includes(close) : balanced(inner, open, close))
+    )
+      t = inner.trim().replace(TAIL, "");
   }
   return t.toLowerCase();
 };
@@ -836,9 +1123,14 @@ const norm = (s: string): string => {
  * A scenario with the decision folder in front — `` `<folder>` · <name> ``, as spec-diff prints a test: the folder
  * and the name; without the prefix — the folder is null (any folder).
  */
-export function scenarioFolder(scenario: string): { folder: string | null; name: string } {
+export function scenarioFolder(scenario: string): {
+  folder: string | null;
+  name: string;
+} {
   const m = /^\s*`([^`]+)`\s*·\s*(.+)$/.exec(scenario);
-  return m ? { folder: m[1]!.trim(), name: m[2]! } : { folder: null, name: scenario };
+  return m
+    ? { folder: m[1]!.trim(), name: m[2]! }
+    : { folder: null, name: scenario };
 }
 
 /**
@@ -851,7 +1143,10 @@ const inFolder = (folder: string | null, places: string[]): boolean =>
   folder === null ||
   places.some((p) => {
     const [topic, section] = p.split("#");
-    return section === folder || [p, topic!].some((q) => q === folder || q.endsWith(`/${folder}`));
+    return (
+      section === folder ||
+      [p, topic!].some((q) => q === folder || q.endsWith(`/${folder}`))
+    );
   });
 
 /** A scenario and what it became: new tests, a harness check's describe, or nothing. */
@@ -867,20 +1162,34 @@ export interface Found {
  * new harness check, its name or chain. A scenario with the decision folder in front (`scenarioFolder`) is matched only
  * within that folder or topic's section (`inFolder`); without it — in any.
  */
-export function matchScenarios(scenarios: string[], fresh: Test[], checks: HarnessDescribe[] = []): { found: Found[]; extra: Test[] } {
+export function matchScenarios(
+  scenarios: string[],
+  fresh: Test[],
+  checks: HarnessDescribe[] = [],
+): { found: Found[]; extra: Test[] } {
   const used = new Set<Test>();
   const usedChecks = new Set<HarnessDescribe>();
   const found = scenarios.map((scenario): Found => {
     const { folder, name } = scenarioFolder(scenario);
     const want = norm(name);
     const tests = fresh.filter(
-      (x) => inFolder(folder, [L.folderOf(x), placeOf(x)]) && (norm(x.name) === want || norm([...x.describes, x.name].join(" › ")) === want),
+      (x) =>
+        inFolder(folder, [L.folderOf(x), placeOf(x)]) &&
+        (norm(x.name) === want ||
+          norm([...x.describes, x.name].join(" › ")) === want),
     );
     if (tests.length) {
       for (const t of tests) used.add(t);
       return { scenario, tests, harness: null };
     }
-    const harness = checks.find((c) => !usedChecks.has(c) && inFolder(folder, [c.folder]) && (norm(c.describes.at(-1)!) === want || norm(c.describes.join(" › ")) === want)) ?? null;
+    const harness =
+      checks.find(
+        (c) =>
+          !usedChecks.has(c) &&
+          inFolder(folder, [c.folder]) &&
+          (norm(c.describes.at(-1)!) === want ||
+            norm(c.describes.join(" › ")) === want),
+      ) ?? null;
     if (harness) usedChecks.add(harness);
     return { scenario, tests, harness };
   });
@@ -896,24 +1205,45 @@ const harnessEntry = (c: HarnessDescribe) =>
  * folder summary has no lists — then it's the test's line. A harness check scenario is the check's line, an undone
  * one — its own text.
  */
-function scenarioLines(scenarios: string[] | null, match: { found: Found[]; extra: Test[] }, listed: boolean, limit = Infinity): string[] {
-  if (scenarios === null) return [`### ${N.spec.diff.scenarios}`, "", locale.fill(N.spec.diff.noScenarios, { section: N.sections.scenarios }), ""];
+function scenarioLines(
+  scenarios: string[] | null,
+  match: { found: Found[]; extra: Test[] },
+  listed: boolean,
+  limit = Infinity,
+): string[] {
+  if (scenarios === null)
+    return [
+      `### ${N.spec.diff.scenarios}`,
+      "",
+      locale.fill(N.spec.diff.noScenarios, { section: N.sections.scenarios }),
+      "",
+    ];
   const { found, extra } = match;
   const lines = [`### ${N.spec.diff.scenarios} (${scenarios.length})`, ""];
   const done = found.filter((f) => f.tests.length).length;
-  if (listed && done) lines.push(locale.fill(N.spec.diff.becameTests, { n: done }), "");
+  if (listed && done)
+    lines.push(locale.fill(N.spec.diff.becameTests, { n: done }), "");
   const items = found.flatMap(({ scenario, tests, harness }) =>
     tests.length
       ? listed
         ? []
         : tests.map((t) => `- ✅ ${entry(t).slice(2)}`)
-      : [harness ? `- ✅ ${harnessEntry(harness)}` : `- ❌ ${L.mdText(scenario)} — ${N.spec.diff.noTest}`],
+      : [
+          harness
+            ? `- ✅ ${harnessEntry(harness)}`
+            : `- ❌ ${L.mdText(scenario)} — ${N.spec.diff.noTest}`,
+        ],
   );
   if (items.length) lines.push(...items, "");
   if (!extra.length) return lines;
   const title = `**${N.spec.diff.extraTitle} (${extra.length}):**`;
-  if (listed) lines.push(`${title} ${locale.fill(N.spec.diff.extraListed, { mark: N.spec.diff.extraMark })}`, "");
-  else if (extra.length > limit) lines.push(`${title} ${N.spec.diff.extraFull}`, "");
+  if (listed)
+    lines.push(
+      `${title} ${locale.fill(N.spec.diff.extraListed, { mark: N.spec.diff.extraMark })}`,
+      "",
+    );
+  else if (extra.length > limit)
+    lines.push(`${title} ${N.spec.diff.extraFull}`, "");
   else lines.push(title, "", ...extra.map(entry), "");
   return lines;
 }
@@ -958,54 +1288,118 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const v = opts.values;
-  if (v.help) return console.log(HELP), 0;
-  const limit = v.full ? Infinity : v.limit === undefined ? SUMMARY_LIMIT : Number(v.limit);
+  if (v.help) return (console.log(HELP), 0);
+  const limit = v.full
+    ? Infinity
+    : v.limit === undefined
+      ? SUMMARY_LIMIT
+      : Number(v.limit);
   if (!(limit > 0) || (limit !== Infinity && !Number.isInteger(limit))) {
-    console.error(`spec-diff: --limit is a whole number of tests greater than zero, not «${v.limit}»\n${USAGE}`);
+    console.error(
+      `spec-diff: --limit is a whole number of tests greater than zero, not «${v.limit}»\n${USAGE}`,
+    );
     return 2;
   }
   // the root's project language, before parsing: base and head decision lines (model, harness checks) are compared in it
   LANG = locale.projectLanguage(path.resolve(v.root ?? process.cwd()));
   N = locale.names(LANG);
 
-  let removed: Test[], changed: [Test, Test][], added: Test[], moved: Moved[], outFiles: string[];
+  let removed: Test[],
+    changed: [Test, Test][],
+    added: Test[],
+    moved: Moved[],
+    outFiles: string[];
   let decisions: string[];
   let decisionData: { base: Decisions; head: Decisions };
   let checks: HarnessDescribe[];
   let notStatements: number;
   try {
     const { top, root, prefix } = findRoot(v.root);
-    const base = v["no-merge-base"] ? v.base : gitText(["merge-base", v.base, v.worktree ? "HEAD" : v.head], top).trim();
+    const base = v["no-merge-base"]
+      ? v.base
+      : gitText(
+          ["merge-base", v.base, v.worktree ? "HEAD" : v.head],
+          top,
+        ).trim();
     const baseFiles = testsAtRev(base, top, prefix);
     const baseScan = parseFiles(baseFiles, v.base);
     const baseTests = baseScan.tests;
-    const headFiles = v.worktree ? testsInWorktree(root) : testsAtRev(v.head, top, prefix);
-    const headScan = parseFiles(headFiles, v.worktree ? "working tree" : v.head);
+    const headFiles = v.worktree
+      ? testsInWorktree(root)
+      : testsAtRev(v.head, top, prefix);
+    const headScan = parseFiles(
+      headFiles,
+      v.worktree ? "working tree" : v.head,
+    );
     const headTests = headScan.tests;
     const changedOut = outOfTreeFiles(base, v.head, top, prefix, v.worktree);
-    const { pool, count, gone } = outOfTreePool(base, v.head, top, root, prefix, changedOut, v.worktree);
+    const { pool, count, gone } = outOfTreePool(
+      base,
+      v.head,
+      top,
+      root,
+      prefix,
+      changedOut,
+      v.worktree,
+    );
     ({ removed, changed, added, moved } = diff(baseTests, headTests, pool));
-    checks = freshChecks(baseScan.checks, headScan.checks, [L.placeOf, L.placeOf]);
-    notStatements = newNotStatements([...added, ...changed.map(([, n]) => n)], baseTests, LANG);
+    checks = freshChecks(baseScan.checks, headScan.checks, [
+      L.placeOf,
+      L.placeOf,
+    ]);
+    notStatements = newNotStatements(
+      [...added, ...changed.map(([, n]) => n)],
+      baseTests,
+      LANG,
+    );
     outFiles = unmovedFiles(changedOut, moved, count, gone);
     // lint disables — only in changed code files: a removed or added exception is always in the PR diff
     const changedPaths = changedFiles(
       v.worktree
         ? gitText(["diff", "--name-status", "-M", "-z", base, "--", "."], top)
-        : gitText(["diff", "--name-status", "-M", "-z", base, v.head, "--", "."], top),
+        : gitText(
+            ["diff", "--name-status", "-M", "-z", base, v.head, "--", "."],
+            top,
+          ),
     );
-    const untracked = v.worktree ? gitText(["ls-files", "--others", "--exclude-standard", "-z", "--", "."], top).split("\0") : [];
-    const changedAll = [...changedPaths, ...untracked].filter((f) => f.startsWith(prefix) && CODE.test(f) && !FLOW_COPY.test(f.slice(prefix.length)));
+    const untracked = v.worktree
+      ? gitText(
+          ["ls-files", "--others", "--exclude-standard", "-z", "--", "."],
+          top,
+        ).split("\0")
+      : [];
+    const changedAll = [...changedPaths, ...untracked].filter(
+      (f) =>
+        f.startsWith(prefix) &&
+        CODE.test(f) &&
+        !FLOW_COPY.test(f.slice(prefix.length)),
+    );
     decisionData = {
-      base: await decisionsAt(base, top, prefix, changedAll, baseScan.checks, L.placeOf),
-      head: await decisionsAt(v.worktree ? null : v.head, top, prefix, changedAll, headScan.checks, L.placeOf),
+      base: await decisionsAt(
+        base,
+        top,
+        prefix,
+        changedAll,
+        baseScan.checks,
+        L.placeOf,
+      ),
+      head: await decisionsAt(
+        v.worktree ? null : v.head,
+        top,
+        prefix,
+        changedAll,
+        headScan.checks,
+        L.placeOf,
+      ),
     };
     decisions = decisionLines(decisionData.base, decisionData.head, limit);
   } catch (e) {
     const msg = (e as Error).message;
     console.error(`spec-diff: ${msg}`);
     if (/merge-base|Not a valid|unknown revision|bad revision/.test(msg)) {
-      console.error(`spec-diff: no revision ${v.base}? — git fetch origin or --base <branch>`);
+      console.error(
+        `spec-diff: no revision ${v.base}? — git fetch origin or --base <branch>`,
+      );
     }
     return 2;
   }
@@ -1014,22 +1408,38 @@ export async function main(argv: string[]): Promise<number> {
   let scenarios: string[] | null = null;
   if (v.scenarios !== undefined) {
     try {
-      scenarios = locale.scenarioItems(readFileSync(v.scenarios === "-" ? 0 : v.scenarios, "utf8"));
+      scenarios = locale.scenarioItems(
+        readFileSync(v.scenarios === "-" ? 0 : v.scenarios, "utf8"),
+      );
     } catch (e) {
       console.error(`spec-diff: --scenarios: ${(e as Error).message}`);
       return 2;
     }
   }
   const fresh = [...added, ...changed.map(([, n]) => n)];
-  const match = scenarios ? matchScenarios(scenarios, fresh, checks) : { found: [], extra: fresh };
+  const match = scenarios
+    ? matchScenarios(scenarios, fresh, checks)
+    : { found: [], extra: fresh };
 
   const label = v["no-merge-base"] ? v.base : `${v.base} (merge-base)`;
-  const shown = { limit, extra: scenarios ? new Set(match.extra) : undefined, notStatements };
-  let text = v.json ? asJson(label, removed, changed, added, outFiles, moved, notStatements) : render(label, removed, changed, added, outFiles, moved, shown);
+  const shown = {
+    limit,
+    extra: scenarios ? new Set(match.extra) : undefined,
+    notStatements,
+  };
+  let text = v.json
+    ? asJson(label, removed, changed, added, outFiles, moved, notStatements)
+    : render(label, removed, changed, added, outFiles, moved, shown);
   if (v.json) {
     const j = JSON.parse(text);
     j.decisions = Object.fromEntries(
-      (["model", "exceptions", "checks"] as const).map((k) => [k, { removed: minus(decisionData.base[k], decisionData.head[k]), added: minus(decisionData.head[k], decisionData.base[k]) }]),
+      (["model", "exceptions", "checks"] as const).map((k) => [
+        k,
+        {
+          removed: minus(decisionData.base[k], decisionData.head[k]),
+          added: minus(decisionData.head[k], decisionData.base[k]),
+        },
+      ]),
     );
     text = JSON.stringify(j, null, 2) + "\n";
   } else if (decisions.length) {
@@ -1044,13 +1454,19 @@ export async function main(argv: string[]): Promise<number> {
           : match.found.map(({ scenario, tests, harness: h }) => ({
               scenario,
               tests: tests.map(testJson),
-              harness: h ? { folder: h.folder, describes: h.describes, checks: h.checks } : null,
+              harness: h
+                ? { folder: h.folder, describes: h.describes, checks: h.checks }
+                : null,
             }));
       j.extra_tests = match.extra.map(testJson);
       text = JSON.stringify(j, null, 2) + "\n";
     } else {
       const listed = !summarized(removed, changed, added, limit);
-      text = text.trimEnd() + "\n\n" + scenarioLines(scenarios, match, listed, limit).join("\n").trimEnd() + "\n";
+      text =
+        text.trimEnd() +
+        "\n\n" +
+        scenarioLines(scenarios, match, listed, limit).join("\n").trimEnd() +
+        "\n";
     }
   }
   process.stdout.write(text);

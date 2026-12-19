@@ -25,21 +25,47 @@ export interface Registry {
  * (elvesPackage) с версией в его package.json: bin пакета из реестра запускается — bunx и менеджером пакетов проекта;
  * без pkg — один package.json.
  */
-export async function npmRegistry(versions: string[], pkg?: string): Promise<Registry> {
+export async function npmRegistry(
+  versions: string[],
+  pkg?: string,
+): Promise<Registry> {
   const { dir, cleanup } = tmpDir();
   const files = path.join(dir, "files");
   mkdirSync(files);
   for (const version of versions) {
     const src = path.join(dir, "src", version);
     if (pkg) {
-      cpSync(pkg, path.join(src, "package"), { recursive: true, filter: (p) => path.basename(p) !== ".git" });
+      cpSync(pkg, path.join(src, "package"), {
+        recursive: true,
+        filter: (p) => path.basename(p) !== ".git",
+      });
       const json = path.join(src, "package/package.json");
-      writeFileSync(json, JSON.stringify({ ...JSON.parse(readFileSync(json, "utf8")), version }, null, 2) + "\n");
+      writeFileSync(
+        json,
+        JSON.stringify(
+          { ...JSON.parse(readFileSync(json, "utf8")), version },
+          null,
+          2,
+        ) + "\n",
+      );
       cpSync(json, path.join(files, `${version}.json`));
-    } else writeTree(src, { "package/package.json": JSON.stringify({ name: "@miroshnik/elves", version }, null, 2) + "\n" });
-    execFileSync("tar", ["-czf", path.join(files, `${version}.tgz`), "-C", src, "package"]);
+    } else
+      writeTree(src, {
+        "package/package.json":
+          JSON.stringify({ name: "@miroshnik/elves", version }, null, 2) + "\n",
+      });
+    execFileSync("tar", [
+      "-czf",
+      path.join(files, `${version}.tgz`),
+      "-C",
+      src,
+      "package",
+    ]);
   }
-  const proc = Bun.spawn([process.execPath, "--no-env-file", SERVER, files], { stdout: "pipe", stderr: "inherit" });
+  const proc = Bun.spawn([process.execPath, "--no-env-file", SERVER, files], {
+    stdout: "pipe",
+    stderr: "inherit",
+  });
   const reader = proc.stdout.getReader();
   let out = "";
   while (!out.includes("\n")) {

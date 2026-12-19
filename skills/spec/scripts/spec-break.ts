@@ -65,8 +65,12 @@ interface Journal {
 class Failure extends Error {}
 
 function journalPath(): string {
-  const r = spawnSync("git", ["rev-parse", "--git-path", "spec-break.json"], { encoding: "utf8" });
-  return r.status === 0 && r.stdout.trim() ? path.resolve(r.stdout.trim()) : path.resolve(".spec-break.json");
+  const r = spawnSync("git", ["rev-parse", "--git-path", "spec-break.json"], {
+    encoding: "utf8",
+  });
+  return r.status === 0 && r.stdout.trim()
+    ? path.resolve(r.stdout.trim())
+    : path.resolve(".spec-break.json");
 }
 
 /** Restore the file from the journal of an aborted run; no journal — nothing. The file was edited after the break — leave it. */
@@ -80,19 +84,30 @@ function restoreJournal(journal: string): void {
     return;
   }
   if (now !== j.broken) {
-    throw new Failure(`${rel} changed after the breakage «${j.name}» — journal ${journal} not applied: compare the file by hand and delete the journal`);
+    throw new Failure(
+      `${rel} changed after the breakage «${j.name}» — journal ${journal} not applied: compare the file by hand and delete the journal`,
+    );
   }
   writeFileSync(j.file, j.original);
   rmSync(journal);
-  console.log(`spec-break: restored ${rel} after an interrupted run (breakage «${j.name}»)`);
+  console.log(
+    `spec-break: restored ${rel} after an interrupted run (breakage «${j.name}»)`,
+  );
 }
 
 /** The break is applicable: the file exists, the fragment occurs in it exactly once. */
 function check(b: Break): void {
-  if (!existsSync(b.file)) throw new Failure(`breakage «${b.name}»: no file ${b.file}`);
+  if (!existsSync(b.file))
+    throw new Failure(`breakage «${b.name}»: no file ${b.file}`);
   const n = readFileSync(b.file, "utf8").split(b.find).length - 1;
-  if (n === 0) throw new Failure(`breakage «${b.name}»: «${b.find}» not found in ${b.file}`);
-  if (n > 1) throw new Failure(`breakage «${b.name}»: «${b.find}» occurs ${n} times in ${b.file} — make the fragment longer`);
+  if (n === 0)
+    throw new Failure(
+      `breakage «${b.name}»: «${b.find}» not found in ${b.file}`,
+    );
+  if (n > 1)
+    throw new Failure(
+      `breakage «${b.name}»: «${b.find}» occurs ${n} times in ${b.file} — make the fragment longer`,
+    );
 }
 
 let child: ReturnType<typeof spawn> | null = null;
@@ -110,7 +125,10 @@ function undo(): void {
 function run(cmd: Command): Promise<{ code: number; tail: string }> {
   return new Promise((resolve, reject) => {
     const out: string[] = [];
-    const p = spawn(cmd[0]!, cmd.slice(1), { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(cmd[0]!, cmd.slice(1), {
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     child = p;
     const keep = (d: Buffer) => {
       out.push(d.toString("utf8"));
@@ -120,11 +138,18 @@ function run(cmd: Command): Promise<{ code: number; tail: string }> {
     p.stderr!.on("data", keep);
     p.on("error", (e) => {
       child = null;
-      reject(new Failure(`the test command didn't start: ${cmd.join(" ")}: ${e.message}`));
+      reject(
+        new Failure(
+          `the test command didn't start: ${cmd.join(" ")}: ${e.message}`,
+        ),
+      );
     });
     p.on("close", (code, signal) => {
       child = null;
-      resolve({ code: code ?? (signal ? 128 : 1), tail: out.join("").split("\n").slice(-20).join("\n") });
+      resolve({
+        code: code ?? (signal ? 128 : 1),
+        tail: out.join("").split("\n").slice(-20).join("\n"),
+      });
     });
   });
 }
@@ -139,11 +164,14 @@ function onSignal(signal: NodeJS.Signals): void {
   }
   const file = applied && path.relative(process.cwd(), applied.j.file);
   undo();
-  console.error(`spec-break: interrupted (${signal})${file ? ` — ${file} restored` : ""}`);
+  console.error(
+    `spec-break: interrupted (${signal})${file ? ` — ${file} restored` : ""}`,
+  );
   process.exit(signal === "SIGINT" ? 130 : signal === "SIGHUP" ? 129 : 143);
 }
 
-const label = (cmd: Command) => (cmd[0] === "sh" && cmd[1] === "-c" ? cmd[2]! : cmd.join(" "));
+const label = (cmd: Command) =>
+  cmd[0] === "sh" && cmd[1] === "-c" ? cmd[2]! : cmd.join(" ");
 
 export async function main(argv: string[]): Promise<number> {
   let opts;
@@ -167,7 +195,7 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const v = opts.values;
-  if (v.help) return console.log(HELP), 0;
+  if (v.help) return (console.log(HELP), 0);
   const journal = journalPath();
   try {
     restoreJournal(journal);
@@ -177,32 +205,59 @@ export async function main(argv: string[]): Promise<number> {
     let breaks: Break[];
     if (v.plan) {
       breaks = JSON.parse(readFileSync(v.plan, "utf8")) as Break[];
-      if (!Array.isArray(breaks) || !breaks.length) throw new Failure(`plan ${v.plan} must be a non-empty array [{ name, file, find, replace, cmd? }]`);
+      if (!Array.isArray(breaks) || !breaks.length)
+        throw new Failure(
+          `plan ${v.plan} must be a non-empty array [{ name, file, find, replace, cmd? }]`,
+        );
     } else if (v.file && v.find !== undefined && v.replace !== undefined) {
-      breaks = [{ name: v.name ?? `${v.find} → ${v.replace}`, file: v.file, find: v.find, replace: v.replace }];
+      breaks = [
+        {
+          name: v.name ?? `${v.find} → ${v.replace}`,
+          file: v.file,
+          find: v.find,
+          replace: v.replace,
+        },
+      ];
     } else {
-      throw new Failure(`a breakage is needed: --file, --find and --replace, or --plan\n${USAGE}`);
+      throw new Failure(
+        `a breakage is needed: --file, --find and --replace, or --plan\n${USAGE}`,
+      );
     }
-    const cmdOf = (b: Break): Command => (b.cmd ? ["sh", "-c", b.cmd] : fallback);
+    const cmdOf = (b: Break): Command =>
+      b.cmd ? ["sh", "-c", b.cmd] : fallback;
     for (const b of breaks) {
-      if (!cmdOf(b).length) throw new Failure(`breakage «${b.name}»: no test command — after -- or in the plan's cmd`);
+      if (!cmdOf(b).length)
+        throw new Failure(
+          `breakage «${b.name}»: no test command — after -- or in the plan's cmd`,
+        );
       check(b);
     }
 
-    for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, onSignal);
+    for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+      process.on(s, onSignal);
 
     if (!v["no-baseline"]) {
-      const cmds = new Map(breaks.map((b) => [JSON.stringify(cmdOf(b)), cmdOf(b)]));
+      const cmds = new Map(
+        breaks.map((b) => [JSON.stringify(cmdOf(b)), cmdOf(b)]),
+      );
       for (const cmd of cmds.values()) {
         const r = await run(cmd);
-        if (r.code !== 0) throw new Failure(`the run is red even without a breakage — breakages not applied: ${label(cmd)} (code ${r.code})\n${r.tail}`);
+        if (r.code !== 0)
+          throw new Failure(
+            `the run is red even without a breakage — breakages not applied: ${label(cmd)} (code ${r.code})\n${r.tail}`,
+          );
       }
     }
 
     let caught = 0;
     for (const b of breaks) {
       const original = readFileSync(b.file, "utf8");
-      const j: Journal = { name: b.name, file: path.resolve(b.file), original, broken: original.replace(b.find, () => b.replace) };
+      const j: Journal = {
+        name: b.name,
+        file: path.resolve(b.file),
+        original,
+        broken: original.replace(b.find, () => b.replace),
+      };
       // the journal goes before the edit: if aborted after it, the next run finds what to restore
       writeFileSync(journal, JSON.stringify(j));
       applied = { journal, j };
@@ -217,10 +272,14 @@ export async function main(argv: string[]): Promise<number> {
         caught++;
         console.log(`✅ failed: ${b.name} (${b.file})`);
       } else {
-        console.log(`❌ didn't fail: ${b.name} (${b.file}) — the check doesn't catch this breakage`);
+        console.log(
+          `❌ didn't fail: ${b.name} (${b.file}) — the check doesn't catch this breakage`,
+        );
       }
     }
-    console.log(`total: ${caught} of ${breaks.length} breakages made the check fail; files are in their original state`);
+    console.log(
+      `total: ${caught} of ${breaks.length} breakages made the check fail; files are in their original state`,
+    );
     return caught === breaks.length ? 0 : 1;
   } catch (e) {
     if (!(e instanceof Failure)) throw e;

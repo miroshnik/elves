@@ -26,17 +26,34 @@ const FILES: Record<string, string> = {
     scripts: {
       // пара из готовой строки check (#442): стандарты — в test:spec, test их не повторяет
       test: "bun test --reporter=junit --reporter-outfile=.spec-report.xml --path-ignore-patterns='tests/standards/**'",
-      "test:spec": "bun test tests/standards --reporter=junit --reporter-outfile=.spec-standards.xml",
+      "test:spec":
+        "bun test tests/standards --reporter=junit --reporter-outfile=.spec-standards.xml",
       "test:e2e": "bun --bun playwright test",
-      "spec:claims": "bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts",
-      "spec:doc": "bun --no-env-file node_modules/.bin/elves spec-doc .spec-report.xml .spec-standards.xml .spec-playwright.json .spec-claims.xml --strict",
+      "spec:claims":
+        "bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts",
+      "spec:doc":
+        "bun --no-env-file node_modules/.bin/elves spec-doc .spec-report.xml .spec-standards.xml .spec-playwright.json .spec-claims.xml --strict",
       "spec:diff": "bun --no-env-file node_modules/.bin/elves spec-diff",
     },
     dependencies: { "@shop/prices": "workspace:*" },
-    devDependencies: { "@miroshnik/elves": PACK_VERSION, "@playwright/test": "^1.63.0", knip: "^6.41.0" },
+    devDependencies: {
+      "@miroshnik/elves": PACK_VERSION,
+      "@playwright/test": "^1.63.0",
+      knip: "^6.41.0",
+    },
   }),
   // личные заметки агента и каталоги инструментов прячут часто — флоу в них ничего не кладёт
-  ".gitignore": ["node_modules/", ".env*.local", "CLAUDE.md", ".claude/", "vendor/", "docs/spec/", ".spec-*", "test-results/", ""].join("\n"),
+  ".gitignore": [
+    "node_modules/",
+    ".env*.local",
+    "CLAUDE.md",
+    ".claude/",
+    "vendor/",
+    "docs/spec/",
+    ".spec-*",
+    "test-results/",
+    "",
+  ].join("\n"),
   // ключ из `vercel env pull`: проверки его не видят — CI, где файла нет, их не видит тоже
   ".env.local": "PAYMENTS_KEY=live-key\n",
   "bunfig.toml": '[test]\npreload = ["./tests/lib/journal.ts"]\n',
@@ -64,8 +81,14 @@ const FILES: Record<string, string> = {
     "});",
     "",
   ].join("\n"),
-  "packages/prices/package.json": json({ name: "@shop/prices", version: "0.0.0", private: true, main: "src/index.ts" }),
-  "packages/prices/src/index.ts": 'import { VAT } from "./vat.ts";\n\nexport const withVat = (net: number): number => Math.round(net * (1 + VAT));\n',
+  "packages/prices/package.json": json({
+    name: "@shop/prices",
+    version: "0.0.0",
+    private: true,
+    main: "src/index.ts",
+  }),
+  "packages/prices/src/index.ts":
+    'import { VAT } from "./vat.ts";\n\nexport const withVat = (net: number): number => Math.round(net * (1 + VAT));\n',
   "packages/prices/src/vat.ts": "export const VAT = 0.2;\n",
   "src/server.ts": [
     'import { withVat } from "@shop/prices";',
@@ -110,7 +133,8 @@ const FILES: Record<string, string> = {
     "}",
     "",
   ].join("\n"),
-  "tests/capabilities/orders/orders.md": "Заказы магазина: сумма с НДС, оплата, поиск по номеру.\n",
+  "tests/capabilities/orders/orders.md":
+    "Заказы магазина: сумма с НДС, оплата, поиск по номеру.\n",
   "tests/capabilities/orders/orders.test.ts": [
     'import { describe, expect, it } from "bun:test";',
     'import { call } from "../../lib/app.ts";',
@@ -138,9 +162,12 @@ const FILES: Record<string, string> = {
     "});",
     "",
   ].join("\n"),
-  "tests/standards/entry-points/entry-points.md": "Каждая точка входа вызывается тестом capability.\n",
-  "tests/standards/entry-points/entries.ts": 'import { routes } from "../../../src/server.ts";\n\nexport default () => Object.keys(routes);\n',
-  "tests/standards/dead-code/dead-code.md": "Файл, экспорт или зависимость, до которых не доходит ни одна точка входа, — мёртвый код.\n",
+  "tests/standards/entry-points/entry-points.md":
+    "Каждая точка входа вызывается тестом capability.\n",
+  "tests/standards/entry-points/entries.ts":
+    'import { routes } from "../../../src/server.ts";\n\nexport default () => Object.keys(routes);\n',
+  "tests/standards/dead-code/dead-code.md":
+    "Файл, экспорт или зависимость, до которых не доходит ни одна точка входа, — мёртвый код.\n",
   "tests/standards/dead-code/dead-code.test.ts": [
     'import { describe, it } from "bun:test";',
     'import { deadCode, exceptionsIn } from "@miroshnik/elves/spec/harness";',
@@ -152,7 +179,10 @@ const FILES: Record<string, string> = {
 
 export interface RealProject {
   /** `bun run <script> …args` в проекте: код, stdout и весь вывод (stdout и stderr — bun run печатает в него команду). */
-  run(script: string, ...args: string[]): { code: number | null; stdout: string; output: string };
+  run(
+    script: string,
+    ...args: string[]
+  ): { code: number | null; stdout: string; output: string };
   read(rel: string): string;
   write(files: Record<string, string>): void;
   /** Коммит всего, что в рабочем дереве. */
@@ -176,22 +206,46 @@ export function realProject(sb: Sandbox): RealProject {
   mkdirSync(path.join(modules, "@shop"));
   mkdirSync(path.join(modules, "@miroshnik"));
   execFileSync("tar", ["-xzf", npmTarball(), "-C", sb.tmp]);
-  renameSync(path.join(sb.tmp, "package"), path.join(modules, "@miroshnik/elves"));
-  symlinkSync("../@miroshnik/elves/bin/elves.ts", path.join(modules, ".bin/elves"));
-  const dep = (name: string) => path.dirname(createRequire(path.join(REPO, "package.json")).resolve(`${name}/package.json`));
+  renameSync(
+    path.join(sb.tmp, "package"),
+    path.join(modules, "@miroshnik/elves"),
+  );
+  symlinkSync(
+    "../@miroshnik/elves/bin/elves.ts",
+    path.join(modules, ".bin/elves"),
+  );
+  const dep = (name: string) =>
+    path.dirname(
+      createRequire(path.join(REPO, "package.json")).resolve(
+        `${name}/package.json`,
+      ),
+    );
   symlinkSync(dep("knip"), path.join(modules, "knip"));
   symlinkSync(dep("@playwright/test"), path.join(modules, "@playwright/test"));
-  symlinkSync(path.join(dep("knip"), "bin/knip.js"), path.join(modules, ".bin/knip"));
-  symlinkSync(path.join(dep("@playwright/test"), "cli.js"), path.join(modules, ".bin/playwright"));
+  symlinkSync(
+    path.join(dep("knip"), "bin/knip.js"),
+    path.join(modules, ".bin/knip"),
+  );
+  symlinkSync(
+    path.join(dep("@playwright/test"), "cli.js"),
+    path.join(modules, ".bin/playwright"),
+  );
   symlinkSync("../../packages/prices", path.join(modules, "@shop/prices"));
-  symlinkSync(execFileSync("sh", ["-c", "command -v node"], { encoding: "utf8" }).trim(), path.join(sb.bin, "node"));
+  symlinkSync(
+    execFileSync("sh", ["-c", "command -v node"], { encoding: "utf8" }).trim(),
+    path.join(sb.bin, "node"),
+  );
   // кэш трансформаций Playwright — свой: прогон не возьмёт модуль, разобранный прошлым запуском
   sb.env.PWTEST_CACHE_DIR = path.join(sb.tmp, "playwright-cache");
   const repo = gitRepo(proj, { init: false });
   repo.commit({}, "feat: магазин");
   return {
     run(script, ...args) {
-      const r = spawnSync(process.execPath, ["run", script, ...args], { cwd: proj, env: sb.env, encoding: "utf8" });
+      const r = spawnSync(process.execPath, ["run", script, ...args], {
+        cwd: proj,
+        env: sb.env,
+        encoding: "utf8",
+      });
       if (r.error) throw r.error;
       return { code: r.status, stdout: r.stdout, output: r.stdout + r.stderr };
     },

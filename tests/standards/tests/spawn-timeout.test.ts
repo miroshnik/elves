@@ -14,18 +14,23 @@ interface File {
 
 // импорт значений (не `import type`) с начала строки: пример кода в строке теста — не импорт
 const importsFrom = (text: string, source: RegExp) =>
-  [...text.matchAll(/^import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm)].some((m) => source.test(m[1]!));
+  [
+    ...text.matchAll(/^import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm),
+  ].some((m) => source.test(m[1]!));
 const CHILD_PROCESS = /^node:child_process$/;
 
 /** Модули tests/lib, которые запускают процессы: сами или через другой такой модуль. */
 function spawningLib(lib: File[]): Set<string> {
   const out = new Set<string>();
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const f of lib) {
       if (out.has(path.basename(f.path))) continue;
-      const viaLib = [...out].some((name) => importsFrom(f.text, new RegExp(`(^|/)${name.replace(".", "\\.")}$`)));
-      if (importsFrom(f.text, CHILD_PROCESS) || viaLib) out.add(path.basename(f.path)), (grew = true);
+      const viaLib = [...out].some((name) =>
+        importsFrom(f.text, new RegExp(`(^|/)${name.replace(".", "\\.")}$`)),
+      );
+      if (importsFrom(f.text, CHILD_PROCESS) || viaLib)
+        (out.add(path.basename(f.path)), (grew = true));
     }
   }
   return out;
@@ -34,11 +39,19 @@ function spawningLib(lib: File[]): Set<string> {
 /** Файлы тестов, которые запускают процессы: `node:child_process` или хелпер из такого модуля tests/lib. */
 function spawning(tests: File[], lib: File[]): File[] {
   const libs = [...spawningLib(lib)];
-  return tests.filter((f) => importsFrom(f.text, CHILD_PROCESS) || libs.some((name) => importsFrom(f.text, new RegExp(`/lib/${name.replace(".", "\\.")}$`))));
+  return tests.filter(
+    (f) =>
+      importsFrom(f.text, CHILD_PROCESS) ||
+      libs.some((name) =>
+        importsFrom(f.text, new RegExp(`/lib/${name.replace(".", "\\.")}$`)),
+      ),
+  );
 }
 
-const hasTimeout = (f: File) => /^setDefaultTimeout\(SPAWN_TIMEOUT\);$/m.test(f.text);
-const violation = (f: File) => `${f.path}: запускает процессы без setDefaultTimeout(SPAWN_TIMEOUT)`;
+const hasTimeout = (f: File) =>
+  /^setDefaultTimeout\(SPAWN_TIMEOUT\);$/m.test(f.text);
+const violation = (f: File) =>
+  `${f.path}: запускает процессы без setDefaultTimeout(SPAWN_TIMEOUT)`;
 
 /** Нарушения правила: файл запускает процессы, а таймаут на уровне файла не задан. */
 function violations(tests: File[], lib: File[]): string[] {
@@ -48,12 +61,21 @@ function violations(tests: File[], lib: File[]): string[] {
 }
 
 function read(dir: string, match: (name: string) => boolean): File[] {
-  return readdirSync(path.join(TESTS, dir), { recursive: true, encoding: "utf8" })
+  return readdirSync(path.join(TESTS, dir), {
+    recursive: true,
+    encoding: "utf8",
+  })
     .filter((rel) => match(rel))
-    .map((rel) => ({ path: path.join("tests", dir, rel), text: readFileSync(path.join(TESTS, dir, rel), "utf8") }));
+    .map((rel) => ({
+      path: path.join("tests", dir, rel),
+      text: readFileSync(path.join(TESTS, dir, rel), "utf8"),
+    }));
 }
 
-const tests = [...read("capabilities", (n) => n.endsWith(".test.ts")), ...read("standards", (n) => n.endsWith(".test.ts"))];
+const tests = [
+  ...read("capabilities", (n) => n.endsWith(".test.ts")),
+  ...read("standards", (n) => n.endsWith(".test.ts")),
+];
 const lib = read("lib", (n) => n.endsWith(".ts"));
 
 describe("Тест, который запускает процессы, не падает от нагрузки машины: таймаут SPAWN_TIMEOUT", () => {
@@ -64,7 +86,13 @@ describe("Тест, который запускает процессы, не п�
     check: (f) => {
       if (!hasTimeout(f)) throw new Error(violation(f));
     },
-    violator: { name: "файл с node:child_process без таймаута", item: { path: "a.test.ts", text: 'import { spawnSync } from "node:child_process";\n' } },
+    violator: {
+      name: "файл с node:child_process без таймаута",
+      item: {
+        path: "a.test.ts",
+        text: 'import { spawnSync } from "node:child_process";\n',
+      },
+    },
   });
 
   // сильнее, чем «реестр не пуст»: выборка находит известные файлы, а не случайный один
@@ -81,25 +109,65 @@ describe("Тест, который запускает процессы, не п�
   });
 
   describe("примеры", () => {
-    const guard = 'import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";\nsetDefaultTimeout(SPAWN_TIMEOUT);\n';
+    const guard =
+      'import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";\nsetDefaultTimeout(SPAWN_TIMEOUT);\n';
     const lib = [
-      { path: "tests/lib/git.ts", text: 'import { execFileSync } from "node:child_process";\nexport function gitRepo() {}\n' },
-      { path: "tests/lib/pkg.ts", text: 'import { gitRepo } from "./git.ts";\nexport function pkg() {}\n' },
+      {
+        path: "tests/lib/git.ts",
+        text: 'import { execFileSync } from "node:child_process";\nexport function gitRepo() {}\n',
+      },
+      {
+        path: "tests/lib/pkg.ts",
+        text: 'import { gitRepo } from "./git.ts";\nexport function pkg() {}\n',
+      },
       { path: "tests/lib/fake.ts", text: "export const fake = {};\n" },
     ];
 
     it("файл с node:child_process без таймаута — нарушение", () => {
-      const text = 'import { spawnSync } from "node:child_process";\nspawnSync("git", ["status"]);\n';
-      expect(violations([{ path: "a.test.ts", text }], lib)).toEqual(["a.test.ts: запускает процессы без setDefaultTimeout(SPAWN_TIMEOUT)"]);
+      const text =
+        'import { spawnSync } from "node:child_process";\nspawnSync("git", ["status"]);\n';
+      expect(violations([{ path: "a.test.ts", text }], lib)).toEqual([
+        "a.test.ts: запускает процессы без setDefaultTimeout(SPAWN_TIMEOUT)",
+      ]);
     });
 
     it("хелпер из модуля tests/lib, который запускает процессы сам или через другой модуль, — тоже нарушение", () => {
-      expect(violations([{ path: "a.test.ts", text: 'import { gitRepo } from "../../lib/git.ts";\n' }], lib)).toHaveLength(1);
-      expect(violations([{ path: "b.test.ts", text: 'import { pkg } from "../../lib/pkg.ts";\n' }], lib)).toHaveLength(1);
+      expect(
+        violations(
+          [
+            {
+              path: "a.test.ts",
+              text: 'import { gitRepo } from "../../lib/git.ts";\n',
+            },
+          ],
+          lib,
+        ),
+      ).toHaveLength(1);
+      expect(
+        violations(
+          [
+            {
+              path: "b.test.ts",
+              text: 'import { pkg } from "../../lib/pkg.ts";\n',
+            },
+          ],
+          lib,
+        ),
+      ).toHaveLength(1);
     });
 
     it("с setDefaultTimeout(SPAWN_TIMEOUT) — чисто", () => {
-      expect(violations([{ path: "a.test.ts", text: `import { gitRepo } from "../../lib/git.ts";\n${guard}` }], lib)).toEqual([]);
+      expect(
+        violations(
+          [
+            {
+              path: "a.test.ts",
+              text: `import { gitRepo } from "../../lib/git.ts";\n${guard}`,
+            },
+          ],
+          lib,
+        ),
+      ).toEqual([]);
     });
 
     it("без процессов — вне правила: свой модуль без процессов, import type, пример кода в строке", () => {

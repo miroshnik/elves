@@ -40,13 +40,19 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { GhError, inTempWorktree, packageManager, projectCommands } from "../../github/scripts/github.ts";
+import {
+  GhError,
+  inTempWorktree,
+  packageManager,
+  projectCommands,
+} from "../../github/scripts/github.ts";
 import type { Io } from "../../github/scripts/github.ts";
 import { addedTests } from "./spec-diff.ts";
 import * as L from "./speclib.ts";
 import type { Existing, Test } from "./speclib.ts";
 
-const USAGE = "spec-red [--base origin/main] [--also REF] [--head HEAD] [--root DIR]";
+const USAGE =
+  "spec-red [--base origin/main] [--also REF] [--head HEAD] [--root DIR]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -83,9 +89,14 @@ class Failure extends Error {}
 class Interrupted extends Error {}
 
 function git(args: string[], cwd: string): string {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (r.error) throw new Failure(`git ${args.join(" ")}: ${r.error.message}`);
-  if (r.status !== 0) throw new Failure(`git ${args.join(" ")}: ${r.stderr.trim()}`);
+  if (r.status !== 0)
+    throw new Failure(`git ${args.join(" ")}: ${r.stderr.trim()}`);
   return r.stdout;
 }
 
@@ -115,13 +126,19 @@ function removeStale(top: string): void {
     spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: top });
     rmSync(dir, { recursive: true, force: true });
     removed = true;
-    console.log(`spec-red: removed the worktree of an interrupted run — ${dir}`);
+    console.log(
+      `spec-red: removed the worktree of an interrupted run — ${dir}`,
+    );
   }
   if (removed) spawnSync("git", ["worktree", "prune"], { cwd: top });
 }
 
 /** The file's runner: its import, otherwise e2e by the name, bun test in a project on Bun (`bun`); none — null. */
-export function runnerOf(file: string, source: string, bun: boolean): Runner | null {
+export function runnerOf(
+  file: string,
+  source: string,
+  bun: boolean,
+): Runner | null {
   for (const [re, runner] of IMPORTS) if (re.test(source)) return runner;
   if (/\.e2e\.[cm]?[jt]sx?$/.test(file)) return "playwright";
   return bun ? "bun" : null;
@@ -134,31 +151,70 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
  * `--test-name-pattern` — whole, any of them.
  */
 export function namePattern(tests: Test[]): string {
-  const names = [...new Set(tests.map((t) => [...t.describes, t.name].join(" ")))];
+  const names = [
+    ...new Set(tests.map((t) => [...t.describes, t.name].join(" "))),
+  ];
   return `^(?:${names.map(escapeRe).join("|")})$`;
 }
 
 /** The run's command: bun test of only the files (`./` — the file's path, not a substring), filtered by the names, JUnit — into `report`. */
-export function commandOf(files: string[], pattern: string, report: string): string[] {
-  return ["bun", "test", ...files.map((f) => `./${f}`), "--test-name-pattern", pattern, "--reporter=junit", `--reporter-outfile=${report}`];
+export function commandOf(
+  files: string[],
+  pattern: string,
+  report: string,
+): string[] {
+  return [
+    "bun",
+    "test",
+    ...files.map((f) => `./${f}`),
+    "--test-name-pattern",
+    pattern,
+    "--reporter=junit",
+    `--reporter-outfile=${report}`,
+  ];
 }
 
 /** A process in the base's worktree; a signal of the group (the runner killed by it) — interrupted, a timeout — not finished. */
-function run(cmd: string[], cwd: string): { status: number | null; out: string } {
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, encoding: "utf8", timeout: RUN_TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024 });
+function run(
+  cmd: string[],
+  cwd: string,
+): { status: number | null; out: string } {
+  const r = spawnSync(cmd[0]!, cmd.slice(1), {
+    cwd,
+    encoding: "utf8",
+    timeout: RUN_TIMEOUT_MS,
+    maxBuffer: 256 * 1024 * 1024,
+  });
   if (r.signal && INTERRUPTS.has(r.signal)) throw new Interrupted(r.signal);
-  if (r.status !== null && INTERRUPTED_CODES.has(r.status)) throw new Interrupted(`code ${r.status}`);
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") throw new Failure(`${cmd.join(" ")} didn't finish in ${RUN_TIMEOUT_MS / 60_000} min`);
+  if (r.status !== null && INTERRUPTED_CODES.has(r.status))
+    throw new Interrupted(`code ${r.status}`);
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+    throw new Failure(
+      `${cmd.join(" ")} didn't finish in ${RUN_TIMEOUT_MS / 60_000} min`,
+    );
   if (r.error) throw new Failure(`${cmd[0]} didn't start: ${r.error.message}`);
   return { status: r.status, out: `${r.stdout ?? ""}\n${r.stderr ?? ""}` };
 }
 
-const tail = (out: string, n = 15) => out.split("\n").filter((l) => l.trim()).slice(-n).join("\n");
-const nameOf = (t: Test) => `${t.path}: ${[...t.describes, t.name].join(" › ")}`;
-const sameTest = (a: Test, b: Test) => a.path === b.path && a.name === b.name && a.describes.length === b.describes.length && a.describes.every((d, i) => d === b.describes[i]);
+const tail = (out: string, n = 15) =>
+  out
+    .split("\n")
+    .filter((l) => l.trim())
+    .slice(-n)
+    .join("\n");
+const nameOf = (t: Test) =>
+  `${t.path}: ${[...t.describes, t.name].join(" › ")}`;
+const sameTest = (a: Test, b: Test) =>
+  a.path === b.path &&
+  a.name === b.name &&
+  a.describes.length === b.describes.length &&
+  a.describes.every((d, i) => d === b.describes[i]);
 
 /** An added test's outcome on the base: red, green, or not checked (with why). */
-export type Outcome = { kind: "red"; loaded: boolean } | { kind: "green" } | { kind: "unchecked"; why: string };
+export type Outcome =
+  | { kind: "red"; loaded: boolean }
+  | { kind: "green" }
+  | { kind: "unchecked"; why: string };
 
 /** bun test's record of a file's error outside its tests (Bun 1.5): a failed testcase of this name at the file's top. */
 const UNHANDLED = "(unhandled error)";
@@ -169,9 +225,21 @@ const UNHANDLED = "(unhandled error)";
  * the file's failed record `(unhandled error)`, a file that doesn't parse — without records at all, and the run
  * failed; otherwise the test didn't run under its static name — not checked.
  */
-export function outcomesOf(tests: Test[], reported: Test[], status: number | null, where = "base"): Outcome[] {
+export function outcomesOf(
+  tests: Test[],
+  reported: Test[],
+  status: number | null,
+  where = "base",
+): Outcome[] {
   const files = new Set(reported.map((t) => t.path));
-  const broken = new Set(reported.filter((r) => r.name === UNHANDLED && !r.describes.length && r.status === "failed").map((r) => r.path));
+  const broken = new Set(
+    reported
+      .filter(
+        (r) =>
+          r.name === UNHANDLED && !r.describes.length && r.status === "failed",
+      )
+      .map((r) => r.path),
+  );
   return tests.map((t): Outcome => {
     const found = reported.filter((r) => sameTest(r, t));
     if (found.length) {
@@ -180,8 +248,12 @@ export function outcomesOf(tests: Test[], reported: Test[], status: number | nul
       if (s === "passed") return { kind: "green" };
       return { kind: "unchecked", why: `${s} on ${where}` };
     }
-    if (broken.has(t.path) || (!files.has(t.path) && status !== 0)) return { kind: "red", loaded: false };
-    return { kind: "unchecked", why: "not in the run under this name (computed at run time?)" };
+    if (broken.has(t.path) || (!files.has(t.path) && status !== 0))
+      return { kind: "red", loaded: false };
+    return {
+      kind: "unchecked",
+      why: "not in the run under this name (computed at run time?)",
+    };
   });
 }
 
@@ -198,7 +270,12 @@ interface Checkout {
  * The tests on the code of `base` with the head's `tests/`, in a temporary worktree: each run test's outcome and the ○
  * lines of the files not run. `where` — the base's name in the lines: «base» or the second base's ref.
  */
-function runOn(c: Checkout, base: string, tests: Test[], where: string): { results: Map<Test, Outcome>; unchecked: string[] } {
+function runOn(
+  c: Checkout,
+  base: string,
+  tests: Test[],
+  where: string,
+): { results: Map<Test, Outcome>; unchecked: string[] } {
   const files = [...new Set(tests.map((t) => t.path))].sort();
   const the = where === "base" ? "the base" : where;
   const results = new Map<Test, Outcome>();
@@ -213,7 +290,16 @@ function runOn(c: Checkout, base: string, tests: Test[], where: string): { resul
     cwd: c.top,
   };
   inTempWorktree(io, `${PREFIX}-${process.pid}`, base, (dir) => {
-    git(["restore", `--source=${c.head}`, "--worktree", "--", c.prefix ? `${c.prefix}/${L.TESTS}` : L.TESTS], dir);
+    git(
+      [
+        "restore",
+        `--source=${c.head}`,
+        "--worktree",
+        "--",
+        c.prefix ? `${c.prefix}/${L.TESTS}` : L.TESTS,
+      ],
+      dir,
+    );
     const root = path.join(dir, c.prefix);
     // dependencies by the lockfile of the root, in a workspace — of the git top
     const installIn = projectCommands(root).install ? root : dir;
@@ -224,13 +310,22 @@ function runOn(c: Checkout, base: string, tests: Test[], where: string): { resul
       const r = runnerOf(f, readFileSync(path.join(root, f), "utf8"), bun);
       byRunner.set(r, [...(byRunner.get(r) ?? []), f]);
     }
-    for (const f of byRunner.get("playwright") ?? []) unchecked.push(`○ ${f}: e2e — not checked on ${where} (the app runs from the task's stack, not from the base code)`);
-    for (const f of byRunner.get(null) ?? []) unchecked.push(`○ ${f}: not a bun test file (no bun:test import, the project isn't on Bun) — not checked`);
+    for (const f of byRunner.get("playwright") ?? [])
+      unchecked.push(
+        `○ ${f}: e2e — not checked on ${where} (the app runs from the task's stack, not from the base code)`,
+      );
+    for (const f of byRunner.get(null) ?? [])
+      unchecked.push(
+        `○ ${f}: not a bun test file (no bun:test import, the project isn't on Bun) — not checked`,
+      );
     const group = byRunner.get("bun") ?? [];
     if (!group.length) return;
     if (install) {
       const r = run(install, installIn);
-      if (r.status !== 0) throw new Failure(`installing dependencies on ${the} failed (${install.join(" ")}):\n${tail(r.out)}`);
+      if (r.status !== 0)
+        throw new Failure(
+          `installing dependencies on ${the} failed (${install.join(" ")}):\n${tail(r.out)}`,
+        );
     }
     const reports = mkdtempSync(path.join(os.tmpdir(), "elves-red-report-"));
     try {
@@ -238,8 +333,13 @@ function runOn(c: Checkout, base: string, tests: Test[], where: string): { resul
       const report = path.join(reports, "bun.xml");
       const r = run(commandOf(group, namePattern(ofGroup), report), root);
       // bun test writes the report whatever loaded — a file that didn't load is in it: no report — the run didn't finish
-      if (!existsSync(report)) throw new Failure(`bun test wrote no report — the run on ${the} didn't finish (code ${r.status}):\n${tail(r.out)}`);
-      outcomesOf(ofGroup, L.loadReport(report, root), r.status, where).forEach((o, i) => results.set(ofGroup[i]!, o));
+      if (!existsSync(report))
+        throw new Failure(
+          `bun test wrote no report — the run on ${the} didn't finish (code ${r.status}):\n${tail(r.out)}`,
+        );
+      outcomesOf(ofGroup, L.loadReport(report, root), r.status, where).forEach(
+        (o, i) => results.set(ofGroup[i]!, o),
+      );
     } finally {
       rmSync(reports, { recursive: true, force: true });
     }
@@ -265,7 +365,7 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const v = opts.values;
-  if (v.help) return console.log(HELP), 0;
+  if (v.help) return (console.log(HELP), 0);
   // a signal to the group stops the runner too: the handler only keeps spec-red alive till the worktree is removed
   const hold = () => {};
   for (const s of INTERRUPTS) process.on(s, hold);
@@ -274,7 +374,10 @@ export async function main(argv: string[]): Promise<number> {
     const top = git(["rev-parse", "--show-toplevel"], abs).trim();
     const prefix = path.relative(top, abs).split(path.sep).join("/");
     removeStale(top);
-    const head = git(["rev-parse", "--verify", `${v.head}^{commit}`], top).trim();
+    const head = git(
+      ["rev-parse", "--verify", `${v.head}^{commit}`],
+      top,
+    ).trim();
     const base = git(["merge-base", v.base!, head], top).trim();
     let added: Test[];
     try {
@@ -283,30 +386,48 @@ export async function main(argv: string[]): Promise<number> {
       throw new Failure(`the added tests: ${(e as Error).message}`);
     }
     if (!added.length) {
-      console.log(`○ spec-red: the head adds no tests to tests/ against ${v.base} (merge-base ${base.slice(0, 7)}) — nothing to run`);
+      console.log(
+        `○ spec-red: the head adds no tests to tests/ against ${v.base} (merge-base ${base.slice(0, 7)}) — nothing to run`,
+      );
       return 0;
     }
     const files = [...new Set(added.map((t) => t.path))].sort();
-    console.log(`spec-red: ${added.length} added ${added.length > 1 ? "tests" : "test"} in ${files.length} ${files.length > 1 ? "files" : "file"} — on the base code ${base.slice(0, 7)} (merge-base with ${v.base}) with the head's tests/`);
+    console.log(
+      `spec-red: ${added.length} added ${added.length > 1 ? "tests" : "test"} in ${files.length} ${files.length > 1 ? "files" : "file"} — on the base code ${base.slice(0, 7)} (merge-base with ${v.base}) with the head's tests/`,
+    );
 
     const bad: string[] = [];
     // the marks of the added tests' files: one without the number or the reason, or before no test, marks nothing
     const rel = (f: string) => (prefix ? `${prefix}/${f}` : f);
     for (const f of files) {
-      for (const m of L.scanJs(f, git(["show", `${head}:${rel(f)}`], top)).existing) {
-        if (m.issue === null || !m.reason) bad.push(`❌ ${f}:${m.line}: the spec-existing mark needs the task number and the reason — // spec-existing #N: reason`);
-        else if (!m.attached) bad.push(`❌ ${f}:${m.line}: the spec-existing mark isn't right before an it or a describe — it marks nothing`);
+      for (const m of L.scanJs(f, git(["show", `${head}:${rel(f)}`], top))
+        .existing) {
+        if (m.issue === null || !m.reason)
+          bad.push(
+            `❌ ${f}:${m.line}: the spec-existing mark needs the task number and the reason — // spec-existing #N: reason`,
+          );
+        else if (!m.attached)
+          bad.push(
+            `❌ ${f}:${m.line}: the spec-existing mark isn't right before an it or a describe — it marks nothing`,
+          );
       }
     }
 
     const checkout: Checkout = { top, prefix, head };
     const { results, unchecked } = runOn(checkout, base, added, "base");
     // the second base (#892): the tests green on the base run on its code too — a PR into a batch, the release's base
-    const green = [...results].filter(([, o]) => o.kind === "green").map(([t]) => t);
+    const green = [...results]
+      .filter(([, o]) => o.kind === "green")
+      .map(([t]) => t);
     let also = new Map<Test, Outcome>();
-    const second = v.also && green.length ? git(["merge-base", v.also, head], top).trim() : base;
+    const second =
+      v.also && green.length
+        ? git(["merge-base", v.also, head], top).trim()
+        : base;
     if (v.also && second !== base) {
-      console.log(`spec-red: ${green.length} added ${green.length > 1 ? "tests" : "test"} green on base — on the code of ${v.also} too, ${second.slice(0, 7)} (merge-base with ${v.also})`);
+      console.log(
+        `spec-red: ${green.length} added ${green.length > 1 ? "tests" : "test"} green on base — on the code of ${v.also} too, ${second.slice(0, 7)} (merge-base with ${v.also})`,
+      );
       const r = runOn(checkout, second, green, v.also);
       also = r.results;
       unchecked.push(...r.unchecked);
@@ -318,26 +439,48 @@ export async function main(argv: string[]): Promise<number> {
     for (const [t, o] of results) {
       const mark = t.existing;
       const there = also.get(t);
-      if (there?.kind === "unchecked") unchecked.push(`○ ${there.why} — not checked: ${nameOf(t)}`);
-      if (o.kind === "unchecked") unchecked.push(`○ ${o.why} — not checked: ${nameOf(t)}`);
+      if (there?.kind === "unchecked")
+        unchecked.push(`○ ${there.why} — not checked: ${nameOf(t)}`);
+      if (o.kind === "unchecked")
+        unchecked.push(`○ ${o.why} — not checked: ${nameOf(t)}`);
       else if (o.kind === "green" && there?.kind === "red" && mark)
-        bad.push(`❌ red on ${v.also}, yet marked existing behavior (${markAt(t, mark)}) — against ${v.also} the mark isn't needed: the release adds the behavior, remove it: ${nameOf(t)}`);
+        bad.push(
+          `❌ red on ${v.also}, yet marked existing behavior (${markAt(t, mark)}) — against ${v.also} the mark isn't needed: the release adds the behavior, remove it: ${nameOf(t)}`,
+        );
       else if (o.kind === "green" && there?.kind === "red") ahead++;
       else if (o.kind === "green" && mark) existing++;
       else if (o.kind === "green")
-        bad.push(`❌ green on base: ${nameOf(t)} — it doesn't check the PR's change: make it fail without the PR's code, or mark existing behavior right before its it or describe: // spec-existing #N: reason`);
-      else if (mark) bad.push(`❌ red on base, yet marked existing behavior (${markAt(t, mark)}) — the mark isn't needed, remove it: ${nameOf(t)}`);
+        bad.push(
+          `❌ green on base: ${nameOf(t)} — it doesn't check the PR's change: make it fail without the PR's code, or mark existing behavior right before its it or describe: // spec-existing #N: reason`,
+        );
+      else if (mark)
+        bad.push(
+          `❌ red on base, yet marked existing behavior (${markAt(t, mark)}) — the mark isn't needed, remove it: ${nameOf(t)}`,
+        );
       else red++;
     }
     for (const l of [...unchecked, ...bad]) console.log(l);
-    if (red) console.log(`✅ ${red} added ${red > 1 ? "tests are" : "test is"} red on base`);
-    if (ahead) console.log(`✅ ${ahead} added ${ahead > 1 ? "tests" : "test"} green on base ${ahead > 1 ? "are" : "is"} red on ${v.also} — ${ahead > 1 ? "they check" : "it checks"} what the base adds to ${v.also}`);
-    if (existing) console.log(`✅ ${existing} existing-behavior ${existing > 1 ? "tests are" : "test is"} green on base`);
-    console.log(`spec-red: ${bad.length ? `${bad.length} ❌` : "every checked test passes"}${unchecked.length ? `, ${unchecked.length} not checked` : ""}`);
+    if (red)
+      console.log(
+        `✅ ${red} added ${red > 1 ? "tests are" : "test is"} red on base`,
+      );
+    if (ahead)
+      console.log(
+        `✅ ${ahead} added ${ahead > 1 ? "tests" : "test"} green on base ${ahead > 1 ? "are" : "is"} red on ${v.also} — ${ahead > 1 ? "they check" : "it checks"} what the base adds to ${v.also}`,
+      );
+    if (existing)
+      console.log(
+        `✅ ${existing} existing-behavior ${existing > 1 ? "tests are" : "test is"} green on base`,
+      );
+    console.log(
+      `spec-red: ${bad.length ? `${bad.length} ❌` : "every checked test passes"}${unchecked.length ? `, ${unchecked.length} not checked` : ""}`,
+    );
     return bad.length ? 1 : 0;
   } catch (e) {
     if (e instanceof Interrupted) {
-      console.error(`spec-red: interrupted (${e.message}) — the worktree is removed`);
+      console.error(
+        `spec-red: interrupted (${e.message}) — the worktree is removed`,
+      );
       return 2;
     }
     if (!(e instanceof Failure) && !(e instanceof GhError)) throw e;

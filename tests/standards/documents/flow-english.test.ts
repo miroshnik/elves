@@ -1,11 +1,23 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import localeModule from "../../../skills/github/scripts/locale.ts";
-import { codeOnly, invariant, sources } from "../../../skills/spec/scripts/harness.ts";
+import {
+  codeOnly,
+  invariant,
+  sources,
+} from "../../../skills/spec/scripts/harness.ts";
 import { clis, commandsOf, isolated, mapLimit } from "../../lib/cli.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 
@@ -16,7 +28,9 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 const LOCALES = "skills/github/locales";
 /** Код скриптов скиллов и установщика без комментариев: названия словаря они читают по пути ключа. */
-const CODE = sources(ROOT, ["skills", "bin"]).map((f) => codeOnly(f.text, f.file)).join("\n");
+const CODE = sources(ROOT, ["skills", "bin"])
+  .map((f) => codeOnly(f.text, f.file))
+  .join("\n");
 
 /** Документ флоу: путь от корня и текст. */
 interface Doc {
@@ -26,33 +40,67 @@ interface Doc {
 
 /** Документы флоу — то, что ставит install (AGENTS.md, claude/, docs/*.md, *.md скиллов), README и package.json: его описание показывает реестр npm. */
 function flowDocs(): Doc[] {
-  const docs = readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`);
+  const docs = readdirSync(path.join(ROOT, "docs"))
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => `docs/${f}`);
   const skills = readdirSync(path.join(ROOT, "skills")).flatMap((s) => {
     const dir = path.join(ROOT, "skills", s);
-    return existsSync(path.join(dir, "SKILL.md")) ? readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => `skills/${s}/${f}`) : [];
+    return existsSync(path.join(dir, "SKILL.md"))
+      ? readdirSync(dir)
+          .filter((f) => f.endsWith(".md"))
+          .map((f) => `skills/${s}/${f}`)
+      : [];
   });
-  return ["AGENTS.md", "claude/CLAUDE.md", "README.md", "package.json", ...docs, ...skills].map((file) => ({ file, text: read(file) }));
+  return [
+    "AGENTS.md",
+    "claude/CLAUDE.md",
+    "README.md",
+    "package.json",
+    ...docs,
+    ...skills,
+  ].map((file) => ({ file, text: read(file) }));
 }
 
 /** Строки с кириллицей: «номер: строка». */
 export function cyrillicLines(text: string): string[] {
-  return text.split("\n").flatMap((line, i) => (CYRILLIC.test(line) ? [`${i + 1}: ${line.trim().slice(0, 100)}`] : []));
+  return text
+    .split("\n")
+    .flatMap((line, i) =>
+      CYRILLIC.test(line) ? [`${i + 1}: ${line.trim().slice(0, 100)}`] : [],
+    );
 }
 
 describe("Флоу написан по-английски: в его документах нет кириллицы", () => {
   invariant(it, {
-    registry: "документы флоу — AGENTS.md, claude/CLAUDE.md, README.md, package.json, docs/*.md, *.md скиллов",
+    registry:
+      "документы флоу — AGENTS.md, claude/CLAUDE.md, README.md, package.json, docs/*.md, *.md скиллов",
     items: flowDocs(),
     key: (d) => d.file,
     name: (d) => `в ${d.file} нет кириллицы`,
     check: (d) => {
       const lines = cyrillicLines(d.text);
       if (lines.length) {
-        throw new Error(`${d.file}: кириллица — флоу пишется по-английски, названия на языке проекта — в skills/github/locales (tests/standards/documents/flow-english):\n${lines.join("\n")}`);
+        throw new Error(
+          `${d.file}: кириллица — флоу пишется по-английски, названия на языке проекта — в skills/github/locales (tests/standards/documents/flow-english):\n${lines.join("\n")}`,
+        );
       }
     },
-    violator: { name: "справочник с русской цитатой вывода скрипта", item: { file: "docs/x.md", text: "# Rule\n\nThe script prints «○ актуализация не нужна».\n" } },
-    includes: ["AGENTS.md", "claude/CLAUDE.md", "README.md", "package.json", "docs/testing.md", "skills/spec/SKILL.md", "skills/github/reference.md"],
+    violator: {
+      name: "справочник с русской цитатой вывода скрипта",
+      item: {
+        file: "docs/x.md",
+        text: "# Rule\n\nThe script prints «○ актуализация не нужна».\n",
+      },
+    },
+    includes: [
+      "AGENTS.md",
+      "claude/CLAUDE.md",
+      "README.md",
+      "package.json",
+      "docs/testing.md",
+      "skills/spec/SKILL.md",
+      "skills/github/reference.md",
+    ],
   });
 });
 
@@ -62,7 +110,11 @@ const PLURAL = ["few", "many", "one", "other"];
 const isPlural = (v: Names) => Object.keys(v).sort().join() === PLURAL.join();
 function leaves(names: Names, prefix = "", plural = false): [string, string][] {
   return Object.entries(names).flatMap(([k, v]) =>
-    typeof v === "string" ? [[prefix + k, v] as [string, string]] : plural && isPlural(v) ? [[prefix + k, v.other as string] as [string, string]] : leaves(v, `${prefix}${k}.`, plural),
+    typeof v === "string"
+      ? [[prefix + k, v] as [string, string]]
+      : plural && isPlural(v)
+        ? [[prefix + k, v.other as string] as [string, string]]
+        : leaves(v, `${prefix}${k}.`, plural),
   );
 }
 
@@ -75,30 +127,70 @@ function leaves(names: Names, prefix = "", plural = false): [string, string][] {
 describe("Код установщика и скриптов скиллов — сообщения и комментарии — по-английски", () => {
   invariant(it, {
     registry: "код скриптов скиллов и установщика — skills/*/scripts и bin",
-    items: sources(ROOT, ["skills", "bin"]).map((f) => ({ file: f.file, text: f.text })),
+    items: sources(ROOT, ["skills", "bin"]).map((f) => ({
+      file: f.file,
+      text: f.text,
+    })),
     key: (f) => f.file,
     name: (f) => `в ${f.file} нет кириллицы`,
     check: (f) => {
       const lines = cyrillicLines(f.text);
       if (lines.length) {
-        throw new Error(`${f.file}: кириллица — сообщения и комментарии в коде флоу по-английски, названия на языке проекта — из skills/github/locales (tests/standards/documents/flow-english):\n${lines.join("\n")}`);
+        throw new Error(
+          `${f.file}: кириллица — сообщения и комментарии в коде флоу по-английски, названия на языке проекта — из skills/github/locales (tests/standards/documents/flow-english):\n${lines.join("\n")}`,
+        );
       }
     },
-    violator: { name: "комментарий по-русски", item: { file: "skills/x/scripts/x.ts", text: '// подсказка агенту\nconsole.log("Next: task close");\n' } },
-    includes: ["bin/elves.ts", "skills/github/scripts/github.ts", "skills/est/scripts/est.ts", "skills/spec/scripts/harness.ts"],
+    violator: {
+      name: "комментарий по-русски",
+      item: {
+        file: "skills/x/scripts/x.ts",
+        text: '// подсказка агенту\nconsole.log("Next: task close");\n',
+      },
+    },
+    includes: [
+      "bin/elves.ts",
+      "skills/github/scripts/github.ts",
+      "skills/est/scripts/est.ts",
+      "skills/spec/scripts/harness.ts",
+    ],
   });
 
   it("справка установщика и скриптов скиллов и их команд — на английском", async () => {
     const scripts = clis();
-    expect(scripts.map((c) => c.file)).toEqual(expect.arrayContaining(["bin/elves.ts", "skills/github/scripts/github.ts", "skills/est/scripts/est.ts", "skills/slot/scripts/slot.ts", "skills/spec/scripts/spec-doc.ts"]));
-    const overviews = await mapLimit(scripts, 8, async (cli) => ({ cli, text: (await isolated(cli, ["--help"])).stdout }));
-    const calls = overviews.flatMap(({ cli, text }) => [{ cli, args: [] as string[] }, ...commandsOf(cli.name, text).map((c) => ({ cli, args: c.split(" ") }))]);
+    expect(scripts.map((c) => c.file)).toEqual(
+      expect.arrayContaining([
+        "bin/elves.ts",
+        "skills/github/scripts/github.ts",
+        "skills/est/scripts/est.ts",
+        "skills/slot/scripts/slot.ts",
+        "skills/spec/scripts/spec-doc.ts",
+      ]),
+    );
+    const overviews = await mapLimit(scripts, 8, async (cli) => ({
+      cli,
+      text: (await isolated(cli, ["--help"])).stdout,
+    }));
+    const calls = overviews.flatMap(({ cli, text }) => [
+      { cli, args: [] as string[] },
+      ...commandsOf(cli.name, text).map((c) => ({ cli, args: c.split(" ") })),
+    ]);
     const help = await mapLimit(calls, 8, async ({ cli, args }) => {
       const r = await isolated(cli, [...args, "--help"]);
       const text = `${r.stdout}${r.stderr}`;
-      return { call: [cli.name, ...args].join(" "), printed: text.trim().length > 0, cyrillic: cyrillicLines(text) };
+      return {
+        call: [cli.name, ...args].join(" "),
+        printed: text.trim().length > 0,
+        cyrillic: cyrillicLines(text),
+      };
     });
-    expect(help).toEqual(calls.map(({ cli, args }) => ({ call: [cli.name, ...args].join(" "), printed: true, cyrillic: [] })));
+    expect(help).toEqual(
+      calls.map(({ cli, args }) => ({
+        call: [cli.name, ...args].join(" "),
+        printed: true,
+        cyrillic: [],
+      })),
+    );
   });
 });
 
@@ -115,7 +207,9 @@ interface Quote {
  */
 function quotes(docs: Doc[] = flowDocs()): Quote[] {
   const seen = new Map<string, Quote>();
-  for (const d of [...docs].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))) {
+  for (const d of [...docs].sort((a, b) =>
+    a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
+  )) {
     for (const m of d.text.matchAll(/«([^«»]+)»/g)) {
       const text = m[1]!.replace(/\s+/g, " ").trim();
       if (!seen.has(text)) seen.set(text, { file: d.file, text });
@@ -148,13 +242,33 @@ describe("Строки вывода, которые цитируют доки ф
     key: (q) => q.text,
     name: (q) => `цитату «${q.text}» из ${q.file} печатает или пишет скрипт`,
     check: (q) => {
-      const missing = q.text.split(PLACEHOLDER).map(literal).filter((s) => /\p{L}{2,}/u.test(s) && !PRINTED.includes(s));
-      if (missing.length) throw new Error(`${q.file}: «${q.text}» — в коде скриптов и в en.json нет: ${missing.map((s) => `«${s}»`).join(", ")} — поправь вывод скрипта или цитату (tests/standards/documents/flow-english)`);
+      const missing = q.text
+        .split(PLACEHOLDER)
+        .map(literal)
+        .filter((s) => /\p{L}{2,}/u.test(s) && !PRINTED.includes(s));
+      if (missing.length)
+        throw new Error(
+          `${q.file}: «${q.text}» — в коде скриптов и в en.json нет: ${missing.map((s) => `«${s}»`).join(", ")} — поправь вывод скрипта или цитату (tests/standards/documents/flow-english)`,
+        );
     },
-    violator: { name: "цитата вывода, которого нет", item: { file: "skills/x/SKILL.md", text: "nothing to refresh, all quiet" } },
+    violator: {
+      name: "цитата вывода, которого нет",
+      item: {
+        file: "skills/x/SKILL.md",
+        text: "nothing to refresh, all quiet",
+      },
+    },
     outside: [
-      { item: "api/DATABASE_URL is declared", reason: "пример названия с подставленным элементом: шаблон «{name} is declared» — в en.json" },
-      { item: "shared commit … (share 1/k)", reason: "строка собрана из двух ключей en.json: est.fact.shared и est.fact.commitUnit" },
+      {
+        item: "api/DATABASE_URL is declared",
+        reason:
+          "пример названия с подставленным элементом: шаблон «{name} is declared» — в en.json",
+      },
+      {
+        item: "shared commit … (share 1/k)",
+        reason:
+          "строка собрана из двух ключей en.json: est.fact.shared и est.fact.commitUnit",
+      },
     ],
     includes: ["+ manually: N h", "closed without an actual in <window>: N"],
   });
@@ -170,14 +284,17 @@ describe("Строки вывода, которые цитируют доки ф
   });
 });
 
-const dictionary = (lang: string) => JSON.parse(read(`${LOCALES}/${lang}.json`)) as Names;
+const dictionary = (lang: string) =>
+  JSON.parse(read(`${LOCALES}/${lang}.json`)) as Names;
 const locale = (lang: string) => leaves(dictionary(lang));
 
 describe("Названия, которые пишут и разбирают скрипты, — в locales скилла github, у каждого языка одни ключи", () => {
   it("у каждого языка те же ключи, что у en, и ни одного пустого названия", () => {
     const keys = locale("en").map(([k]) => k);
     expect(keys.length).toBeGreaterThan(0);
-    for (const lang of readdirSync(path.join(ROOT, LOCALES)).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5))) {
+    for (const lang of readdirSync(path.join(ROOT, LOCALES))
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => f.slice(0, -5))) {
       const names = locale(lang);
       expect({ lang, keys: names.map(([k]) => k) }).toEqual({ lang, keys });
       expect(names.filter(([, v]) => !v.trim())).toEqual([]);
@@ -193,11 +310,22 @@ describe("Названия, которые пишут и разбирают ск
    * читает: так tsc сверяет каждый словарь с типом. Файл языка, которого нет в карте, молча не подхватился бы ни скриптами, ни typecheck.
    */
   it("каждый файл skills/github/locales/*.json — язык модуля locale с этим словарём, en первым", () => {
-    const files = readdirSync(path.join(ROOT, LOCALES)).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
+    const files = readdirSync(path.join(ROOT, LOCALES))
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => f.slice(0, -5))
+      .sort();
     expect(files).toContain("en");
-    expect(localeModule.languages()).toEqual(["en", ...files.filter((l) => l !== "en")]);
-    const loaded = files.map((lang): { lang: string; names: unknown } => ({ lang, names: localeModule.names(lang) }));
-    expect(loaded).toEqual(files.map((lang) => ({ lang, names: dictionary(lang) })));
+    expect(localeModule.languages()).toEqual([
+      "en",
+      ...files.filter((l) => l !== "en"),
+    ]);
+    const loaded = files.map((lang): { lang: string; names: unknown } => ({
+      lang,
+      names: localeModule.names(lang),
+    }));
+    expect(loaded).toEqual(
+      files.map((lang) => ({ lang, names: dictionary(lang) })),
+    );
   });
 
   /**
@@ -211,14 +339,31 @@ describe("Названия, которые пишут и разбирают ск
     key: ([k]) => k,
     name: ([k]) => `название ${k} скрипты читают из словаря`,
     check: ([k]) => {
-      const path = new RegExp(`(?<![\\w$])${k.replace(/\./g, "\\??\\.")}(?![\\w$])`);
-      if (!path.test(CODE)) throw new Error(`${LOCALES}/en.json ${k}: ни один скрипт не читает это название по пути ключа — скрипт пишет его мимо словаря или ключ мёртвый (tests/standards/documents/flow-english)`);
+      const path = new RegExp(
+        `(?<![\\w$])${k.replace(/\./g, "\\??\\.")}(?![\\w$])`,
+      );
+      if (!path.test(CODE))
+        throw new Error(
+          `${LOCALES}/en.json ${k}: ни один скрипт не читает это название по пути ключа — скрипт пишет его мимо словаря или ключ мёртвый (tests/standards/documents/flow-english)`,
+        );
     },
-    violator: { name: "название, которого скрипты не читают", item: ["status.archived", "Archived"] },
+    violator: {
+      name: "название, которого скрипты не читают",
+      item: ["status.archived", "Archived"],
+    },
     outside: [
-      { item: "standardIssue", reason: "соглашение агента: issue «Standard · …» заводит он сам, скрипты название не разбирают" },
+      {
+        item: "standardIssue",
+        reason:
+          "соглашение агента: issue «Standard · …» заводит он сам, скрипты название не разбирают",
+      },
     ],
-    includes: ["status.backlog", "sections.questions", "subagentPrompt.task", "lastLine.done"],
+    includes: [
+      "status.backlog",
+      "sections.questions",
+      "subagentPrompt.task",
+      "lastLine.done",
+    ],
   });
 });
 
@@ -229,7 +374,9 @@ describe("Названия, которые пишут и разбирают ск
 describe("Язык проекта у скриптов скиллов и у установщика — один модуль", () => {
   it("установщик берёт язык и код языка модулем locale скилла github, своего правила у него нет", () => {
     const bin = codeOnly(read("bin/elves.ts"), "bin/elves.ts");
-    expect(bin).toContain('import locale from "../skills/github/scripts/locale.ts";');
+    expect(bin).toContain(
+      'import locale from "../skills/github/scripts/locale.ts";',
+    );
     expect(bin).not.toMatch(/const DEFAULT_LANGUAGE\b|\[a-z\]\{2,3\}/);
   });
 

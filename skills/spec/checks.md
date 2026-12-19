@@ -3,22 +3,21 @@
 How to wire a deterministic check into the project's tests. What to check —
 with what:
 
-| What to check | With what | Where in `tests/` |
-|---|---|---|
-| A convention on every item of a registry from the code ("every mutation writes an audit record") | `invariant` | `standards/<name>/` |
-| A lint rule: «not allowed», «allowed», «outside scope» | `examples`, `bunLinter` | `standards/<topic>/` + a rules fragment (`eslint.ts`, `<section>.eslint.ts`) |
-| A lint rule in a standard's folder | `elves spec-lint --write` → `[lint]` of `bunfig.toml`, `lintRules` | the tree's `eslint.ts` and `<section>.eslint.ts` fragments, `standards/<topic>/` |
-| Out of scope and an item's exception with its own file | `fileOf` in `invariant`; a mark `spec-outside(<decision>)` / `spec-exception(<decision>) #N` in the file (`marksIn`), in JSON — the value of the `"//"` key | the item's file (a route, a script, a migration, a workspace package's `package.json`) |
-| Exceptions with a ratchet | `exceptionsIn()` → `exceptions` in `invariant`; a disable `-- #N reason` + `lintExceptions` | the decision folder's `exceptions/<item>.json` |
-| Architecture model: module boundaries, directories, packages | `boundariesConfig`, `architecture` | `architecture/model.ts`, `architecture/<name>/` |
-| External systems: hosts, packages, keys and headers — only in adapters, a perimeter without an adapter, network in tests, CSP | `externals` in the model, `architecture`, `networkGuard`, `cspConnectSrc` | `architecture/model.ts`, test setup |
-| Containers: modules and libraries, links, deploy configs (compose, Supabase, Vercel, Terraform), storage clients | `containers` in the model, `architecture`, `deployUnits` | `architecture/model.ts` |
-| Monorepo workspace packages — in the model's roots; dev tools outside the model — out of scope with a reason | `architecture` (`outside`), `workspacePackages` | `architecture/model.ts`, a mark in the package's `package.json` |
-| Interaction order in a scenario, a sequence diagram | `trace` in boundary wrappers, `sequence` | a capability test |
-| Every entry point is called by a capability test | `journal` + `spec-claims` after the run | `standards/entry-points/` |
-| No code without a consumer (files, exports, dependencies, knip config; production mode) | `deadCode` from the knip report, the `knip-hints.cjs` reporter | `standards/dead-code/` |
-| Environment variables are declared and read (monorepo — per app) | `envVars`, `dotenvNames`, `configGet` in `readers` | `standards/env/` |
-
+| What to check                                                                                                                 | With what                                                                                                                                                   | Where in `tests/`                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| A convention on every item of a registry from the code ("every mutation writes an audit record")                              | `invariant`                                                                                                                                                 | `standards/<name>/`                                                                    |
+| A lint rule: «not allowed», «allowed», «outside scope»                                                                        | `examples`, `bunLinter`                                                                                                                                     | `standards/<topic>/` + a rules fragment (`eslint.ts`, `<section>.eslint.ts`)           |
+| A lint rule in a standard's folder                                                                                            | `elves spec-lint --write` → `[lint]` of `bunfig.toml`, `lintRules`                                                                                          | the tree's `eslint.ts` and `<section>.eslint.ts` fragments, `standards/<topic>/`       |
+| Out of scope and an item's exception with its own file                                                                        | `fileOf` in `invariant`; a mark `spec-outside(<decision>)` / `spec-exception(<decision>) #N` in the file (`marksIn`), in JSON — the value of the `"//"` key | the item's file (a route, a script, a migration, a workspace package's `package.json`) |
+| Exceptions with a ratchet                                                                                                     | `exceptionsIn()` → `exceptions` in `invariant`; a disable `-- #N reason` + `lintExceptions`                                                                 | the decision folder's `exceptions/<item>.json`                                         |
+| Architecture model: module boundaries, directories, packages                                                                  | `boundariesConfig`, `architecture`                                                                                                                          | `architecture/model.ts`, `architecture/<name>/`                                        |
+| External systems: hosts, packages, keys and headers — only in adapters, a perimeter without an adapter, network in tests, CSP | `externals` in the model, `architecture`, `networkGuard`, `cspConnectSrc`                                                                                   | `architecture/model.ts`, test setup                                                    |
+| Containers: modules and libraries, links, deploy configs (compose, Supabase, Vercel, Terraform), storage clients              | `containers` in the model, `architecture`, `deployUnits`                                                                                                    | `architecture/model.ts`                                                                |
+| Monorepo workspace packages — in the model's roots; dev tools outside the model — out of scope with a reason                  | `architecture` (`outside`), `workspacePackages`                                                                                                             | `architecture/model.ts`, a mark in the package's `package.json`                        |
+| Interaction order in a scenario, a sequence diagram                                                                           | `trace` in boundary wrappers, `sequence`                                                                                                                    | a capability test                                                                      |
+| Every entry point is called by a capability test                                                                              | `journal` + `spec-claims` after the run                                                                                                                     | `standards/entry-points/`                                                              |
+| No code without a consumer (files, exports, dependencies, knip config; production mode)                                       | `deadCode` from the knip report, the `knip-hints.cjs` reporter                                                                                              | `standards/dead-code/`                                                                 |
+| Environment variables are declared and read (monorepo — per app)                                                              | `envVars`, `dotenvNames`, `configGet` in `readers`                                                                                                          | `standards/env/`                                                                       |
 
 The harness registers ordinary runner tests and doesn't depend on the runner —
 you pass it the runner's `it` (bun test, Playwright `test`). Import it from the
@@ -30,7 +29,7 @@ below — what to write.
 
 - The type checker reads that source, and the harness imports `speclib.ts`
   and `architecture.ts` with the `.ts` extension: `allowImportingTsExtensions`
-  (together with `noEmit`) is needed in *every* tsconfig that checks the
+  (together with `noEmit`) is needed in _every_ tsconfig that checks the
   importing file: the root
   one, `tsconfig.spec.json`, the e2e package's config; otherwise `tsc` gives
   TS5097. A build config with emit (`tsconfig.build.json` for `nest build`)
@@ -57,7 +56,10 @@ describe("every mutation writes an audit record", () => {
     items: mutations,
     name: (m) => `${m.name} writes an audit record`,
     check: async (m) => expect(await auditRowsAfter(m)).toHaveLength(1),
-    violator: { name: "mutation without an audit record", item: fakeMutationWithoutAudit },
+    violator: {
+      name: "mutation without an audit record",
+      item: fakeMutationWithoutAudit,
+    },
   });
 });
 ```
@@ -70,18 +72,18 @@ registered: an async one — with a top-level `await` in the file.
 
 On real code:
 
-- *several conventions over one registry in a folder* — each has a `rule`
+- _several conventions over one registry in a folder_ — each has a `rule`
   ("audit", "cancel"): an exception in the folder's shared `exceptions/` names
   the same one, without `rule` it applies to all of them;
-- *outside scope* — `outside: [{ item, reason }]` (by `key`): the login form, a
+- _outside scope_ — `outside: [{ item, reason }]` (by `key`): the login form, a
   section that differs on purpose — a test of its own with the reason on the
   page, not a filter in the test code; an element that has a file takes a mark
   in it (below);
-- *required elements* — `includes: ["invoice", …]`: the not-empty test won't
+- _required elements_ — `includes: ["invoice", …]`: the not-empty test won't
   notice that the query lost half the registry;
-- *a check made of several halves* (client and server) — `violator` as a list:
+- _a check made of several halves_ (client and server) — `violator` as a list:
   a violator for each half;
-- *a registry over source files* — `sources(root, ["src"])`: the file list is
+- _a registry over source files_ — `sources(root, ["src"])`: the file list is
   cheap, the text is read in the element's check, not while collecting tests;
   the violator is `source("src/fake.ts", "…text…")`.
 
@@ -100,9 +102,27 @@ describe("the domain doesn't write to the console", () => {
   examples(it, {
     linter: bunLinter(),
     rule: "no-console",
-    bad: [{ name: "console.log in the domain", path: "src/domain/invoice.ts", code: "console.log(1);" }],
-    good: [{ name: "logger in the domain", path: "src/domain/invoice.ts", code: "log.info(1);" }],
-    outside: [{ name: "console.log in a build script", path: "scripts/build.ts", code: "console.log(1);" }],
+    bad: [
+      {
+        name: "console.log in the domain",
+        path: "src/domain/invoice.ts",
+        code: "console.log(1);",
+      },
+    ],
+    good: [
+      {
+        name: "logger in the domain",
+        path: "src/domain/invoice.ts",
+        code: "log.info(1);",
+      },
+    ],
+    outside: [
+      {
+        name: "console.log in a build script",
+        path: "scripts/build.ts",
+        code: "console.log(1);",
+      },
+    ],
   });
 });
 ```
@@ -169,7 +189,12 @@ plugin, so the restrictions of different standards on the same files all apply:
 
 ```ts
 import { restrict } from "@miroshnik/elves/spec/lint-config";
-export default restrict({ id: "no-alert", selectors: ["CallExpression[callee.name='alert']"], message: "alert — use notifications instead", files: ["src/**"] });
+export default restrict({
+  id: "no-alert",
+  selectors: ["CallExpression[callee.name='alert']"],
+  message: "alert — use notifications instead",
+  files: ["src/**"],
+});
 ```
 
 A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section's — the same under its prefix
@@ -178,7 +203,7 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
 
 **Exceptions are explicit, have a task, and go away when no longer needed.**
 
-- *Registry + invariant:* an element without a file — the `exceptions/`
+- _Registry + invariant:_ an element without a file — the `exceptions/`
   directory of the topic, one file per exception — `exceptions/importLegacy.json`:
   `{ "item": "importLegacy", "issue": 12, "reason": "…" }` (`rule` is
   optional); in the test, the harness's `const exceptions = exceptionsIn();`
@@ -189,7 +214,7 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   once it complies — red with the file to delete. So is an exception without a
   task or a reason, for an element outside the registry, with a `rule` the
   folder doesn't have, in a subfolder's `exceptions/` or not in `.json`.
-- *Mark on the element* — outside scope and an exception for an element that has
+- _Mark on the element_ — outside scope and an exception for an element that has
   a file (a route, a script, a migration): in `invariant` —
   `fileOf: (item) => path from the root` (the directory with `tests/`, whatever
   the runner's cwd), the record is a comment in that file, like `eslint-disable`
@@ -214,7 +239,8 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   one record — a mark or a line in `outside` or `exceptions/`. Existing
   registries aren't converted all at once — only new ones and the one you are
   editing.
-- *Lint rule:* an exception is a disable in the code, right where the violation
+
+- _Lint rule:_ an exception is a disable in the code, right where the violation
   is: `// eslint-disable-next-line no-console -- #12 reason`.
   `reportUnusedDisableDirectives = "error"` in `[lint]` (`spec-lint --write`) —
   a disable that no longer silences anything is a `lint` error. The format is checked by the project's
@@ -244,18 +270,23 @@ export default {
   aliases: { "@/": "src/" }, // an import by alias is local, not a package; in a monorepo — a list of paths
   modules: {
     domain: { path: "src/domain", purpose: "invoice rules, no I/O" },
-    infra: { path: "src/infra", purpose: "database and services", dependsOn: ["domain"], packages: ["pg"] },
+    infra: {
+      path: "src/infra",
+      purpose: "database and services",
+      dependsOn: ["domain"],
+      packages: ["pg"],
+    },
   },
 } satisfies Model;
 ```
 
-- *Module boundaries* — `tests/architecture/boundaries/eslint.ts`:
+- _Module boundaries_ — `tests/architecture/boundaries/eslint.ts`:
   `export default boundariesConfig(model)` (TypeScript aliases — by `paths` of
   the tsconfig; `{ ignores }` — files the boundaries don't bind). Importing a
   module not in `dependsOn` is an error of Bun's built-in
   `import/no-restricted-paths` in `lint`; in
   `boundaries.test.ts` — `examples` for that rule.
-- *Model against code* — `architecture(it, { root, model })` in
+- _Model against code_ — `architecture(it, { root, model })` in
   `tests/architecture/modules/modules.test.ts`: every code directory is in a
   module (paths nest — `src` and `src/lib`: the longest wins, in the lint rules
   too), an imported package is allowed for the module, an allowed one is
@@ -274,26 +305,26 @@ export default {
   `modules` for `tests/architecture/modules/`). Imports are parsed statically:
   relative ones, aliases, Node built-in modules and `import type` aren't
   packages.
-- *Documentation* — from the same model: `spec-doc` writes `architecture.md`,
+- _Documentation_ — from the same model: `spec-doc` writes `architecture.md`,
   there is no handwritten page to fall behind.
 
 **Entry points — `journal` and `spec-claims`.** That every entry point (a route,
 a page, a job, a command) has a capability test is seen by the log of calls.
 
-- *Log:* the test build wraps the router or the handlers —
+- _Log:_ the test build wraps the router or the handlers —
   `journal("POST /invoices")` from `harness.ts`. The test file is determined from
   the stack (including the `at async <path>` frame after `await`); where there is
   no test on the stack (e2e: the request arrives at the server) — explicitly:
   `journal(id, { test: test.info().file })` in Playwright. Records go to
   `.spec-journal/<process>.jsonl` (`SPEC_JOURNAL` sets another directory; it's
   in `.gitignore`).
-- *A call counts if the test made it:* the test is on the call's stack or is
+- _A call counts if the test made it:_ the test is on the call's stack or is
   passed along the causal chain (an e2e fixture that sends the request; a
-  request header — the NestJS recipe below). The test running *now* in a
+  request header — the NestJS recipe below). The test running _now_ in a
   wrapper is no substitute for the stack: it also gets credited with calls
   from a timer, a background job, cron or a queue that fired during the test —
   the entry point comes out "called" without claimed behavior.
-- *A directory per runner, reset at the start of a run:* logs pile up from run
+- _A directory per runner, reset at the start of a run:_ logs pile up from run
   to run, and a deleted test keeps "calling" the entry point. A runner writes to
   its own directory and wipes it before the tests — the harness's
   `resetJournal()` (bun test — in `preload`, Playwright — in `globalSetup`): it
@@ -319,7 +350,8 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   process.env.SPEC_JOURNAL ??= ".spec-journal/e2e";
   export default defineConfig({ globalSetup: "./tests/setup/journal-e2e.ts" }); // its default export calls resetJournal()
   ```
-- *Log in Next.js:* the entry points are `page.tsx` exports, `route.ts` methods
+
+- _Log in Next.js:_ the entry points are `page.tsx` exports, `route.ts` methods
   and the exports of `"use server"` modules.
   - bun test — a Bun plugin (`Bun.plugin` with `onLoad`) in `preload` wraps them
     with a `journal` call (a page — by file path, a route — `<method> <path>`,
@@ -332,7 +364,7 @@ a page, a job, a command) has a capability test is seen by the log of calls.
     `exportedName`); e2e tests import `test` only from this fixture — a
     `no-restricted-imports` rule on `@playwright/test`, otherwise the call won't
     get into the log.
-- *Log in NestJS:* the entry points are methods with Nest metadata: controller
+- _Log in NestJS:_ the entry points are methods with Nest metadata: controller
   handlers (`@Get()`…), GraphQL resolvers (`@Query()`, `@Mutation()`),
   `@nestjs/schedule` jobs (`@Cron()`, `@Interval()`).
   - The wrapper is on the method itself, not an interceptor: tests call a
@@ -347,18 +379,33 @@ a page, a job, a command) has a capability test is seen by the log of calls.
     `Reflect.decorate` (measured on Bun 1.4.5); esbuild doesn't call it.
 
     ```ts
-    const decorate = Reflect.decorate.bind(Reflect) as (...a: unknown[]) => PropertyDescriptor | undefined;
-    (Reflect as any).decorate = (decorators: unknown, target: any, key?: string | symbol, desc?: PropertyDescriptor) => {
+    const decorate = Reflect.decorate.bind(Reflect) as (
+      ...a: unknown[]
+    ) => PropertyDescriptor | undefined;
+    (Reflect as any).decorate = (
+      decorators: unknown,
+      target: any,
+      key?: string | symbol,
+      desc?: PropertyDescriptor,
+    ) => {
       const result = decorate(decorators, target, key, desc);
       const original = result?.value;
-      if (key === undefined || typeof original !== "function" || !entryId(target.constructor, key, original)) return result;
+      if (
+        key === undefined ||
+        typeof original !== "function" ||
+        !entryId(target.constructor, key, original)
+      )
+        return result;
       const wrapped = function (this: unknown, ...args: unknown[]) {
         // id at call time: the controller path is class metadata, and the class decorator runs after the methods'
-        journal(entryId(target.constructor, key, original)!, { test: requestTest.getStore() }); // no request — the stack
+        journal(entryId(target.constructor, key, original)!, {
+          test: requestTest.getStore(),
+        }); // no request — the stack
         return original.apply(this, args);
       };
       // Nest metadata lives on the method function: without copying it the route and the resolver are lost
-      for (const k of Reflect.getOwnMetadataKeys(original)) Reflect.defineMetadata(k, Reflect.getOwnMetadata(k, original), wrapped);
+      for (const k of Reflect.getOwnMetadataKeys(original))
+        Reflect.defineMetadata(k, Reflect.getOwnMetadata(k, original), wrapped);
       return { ...result, value: wrapped };
     };
     ```
@@ -379,7 +426,7 @@ a page, a job, a command) has a capability test is seen by the log of calls.
     format diverges: the test build, after importing the app module, walks
     the wrapped methods and writes JSON, which `spec-claims --entries` reads —
     Node without a build won't load Nest decorators.
-- *Log of an SPA with a client-side router* (TanStack Router, React Router on
+- _Log of an SPA with a client-side router_ (TanStack Router, React Router on
   Vite): the server doesn't see link navigation — the entry point is the
   router's route in the page, not a request.
   - An e2e fixture listens to the router in the page and records the route
@@ -397,10 +444,10 @@ a page, a job, a command) has a capability test is seen by the log of calls.
     page → `journal(id, { test: testInfo.file })`) and `context.addInitScript` —
     otherwise a popup and a new tab (`target="_blank"`, `window.open`) go
     unlogged.
-- *Registry:* entry points from the code — a JSON array or a project module
+- _Registry:_ entry points from the code — a JSON array or a project module
   (`export default async () => [...]`: routes from the router files, jobs from a
   registry). A handwritten list won't do: a new entry point would slip through.
-- *Reconciliation — after all tests and shards have run* (shard logs go into one
+- _Reconciliation — after all tests and shards have run_ (shard logs go into one
   directory as artifacts):
 
   ```bash
@@ -417,7 +464,7 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   of a topic keep the registry in
   `tests/standards/<topic>/<section>.entries.ts`.
 
-- *Before the push* `elves precommit` runs the project's `spec:claims` for the
+- _Before the push_ `elves precommit` runs the project's `spec:claims` for the
   entry points the branch adds, with a journal directory of its own: that's why
   the setup takes `SPEC_JOURNAL` from the environment (`??=`, as above). An e2e
   spec run by hand counts by the local `.spec-journal`.
@@ -425,20 +472,20 @@ a page, a job, a command) has a capability test is seen by the log of calls.
 **Scenarios — `sequence` and `trace`.** How the parts of the system interact in
 a scenario is a sequence diagram from a capability test's trace, not a drawing.
 
-- *Trace:* the test build wraps the model's boundaries — the entry point (next to
+- _Trace:_ the test build wraps the model's boundaries — the entry point (next to
   `journal`), an external system's adapter, a storage client, a call to another
   container — and calls `trace(from, to, message)` with the names of model
   elements. Outside a scenario and inside a participant (`from === to`) the call
   isn't recorded: rearranging things inside a module doesn't change the
   diagram.
-- *Scenario:*
+- _Scenario:_
   `sequence(it, "the order gets paid", async () => { … }, { id: "payment", order: ["app → db: reserve", "app → stripe: charge"], model })`
   — a test whose trace goes into the run metadata (`.spec-meta`). `order` — when
   the order is itself a decision: the steps must come in this sequence (anything
   in between), otherwise the test is red; `model` — participants only from the
   model. Without `order` the diagram is documentation. A file's scenarios run
   one at a time (`test.concurrent` would mix the traces).
-- *Diagram:* `spec-doc` draws a `sequenceDiagram` under the scenario's test; the
+- _Diagram:_ `spec-doc` draws a `sequenceDiagram` under the scenario's test; the
   marker `<!-- spec: sequence-payment -->` in `<folder>.md` puts it into the
   story (then it isn't under the test); a marker without a scenario among the
   folder's tests — `--strict` exit code 1.
@@ -452,9 +499,11 @@ import { describe, it } from "bun:test";
 import { deadCode, exceptionsIn } from "@miroshnik/elves/spec/harness";
 
 const exceptions = exceptionsIn(); // the folder's exceptions/<finding>.json: { "item": "export:src/math.ts#factorial", … }
-describe("no code without a consumer", () => deadCode(it, { root: process.cwd(), exceptions }));
+describe("no code without a consumer", () =>
+  deadCode(it, { root: process.cwd(), exceptions }));
 // code that only tests reach: knip --production, tests tagged " (production)"
-describe("product code is needed by the product", () => deadCode(it, { root: process.cwd(), exceptions, production: true }));
+describe("product code is needed by the product", () =>
+  deadCode(it, { root: process.cwd(), exceptions, production: true }));
 // knip arguments: deadCode(it, { root, args: ["--tsConfig", "tsconfig.test.json"] }) — tests outside the main tsconfig
 ```
 
@@ -509,8 +558,16 @@ project's schema (zod schema keys, t3-env) or `.env.example` —
 variable with a default in the code; prose in a comment isn't a declaration:
 
 ```ts
-envVars(it, { root: process.cwd(), dirs: ["src"], declared: Object.keys(envSchema.shape) });
-envVars(it, { root: process.cwd(), dirs: ["src", "vite.config.ts"], declared: dotenvNames(readFileSync(".env.example", "utf8")) });
+envVars(it, {
+  root: process.cwd(),
+  dirs: ["src"],
+  declared: Object.keys(envSchema.shape),
+});
+envVars(it, {
+  root: process.cwd(),
+  dirs: ["src", "vite.config.ts"],
+  declared: dotenvNames(readFileSync(".env.example", "utf8")),
+});
 ```
 
 `dirs` — code directories and individual files (a config at the package root);
@@ -524,7 +581,11 @@ ready-made `configGet`; it isn't built in — `.get('X')` also exists on a Map a
 a cache:
 
 ```ts
-envVars(it, { root: process.cwd(), declared, readers: [configGet, /\bsecret\(\s*"(?<name>[A-Z_]+)"/] });
+envVars(it, {
+  root: process.cwd(),
+  declared,
+  readers: [configGet, /\bsecret\(\s*"(?<name>[A-Z_]+)"/],
+});
 ```
 
 **Monorepo — `apps` instead of `declared`.** A workspace package reads the
@@ -543,7 +604,10 @@ envVars(it, {
   dirs: ["src", "vite.config.ts"],
   readers: [configGet],
   apps: {
-    api: { dir: "apps/api", declared: dotenvNames(readFileSync("apps/api/.env.example", "utf8")) },
+    api: {
+      dir: "apps/api",
+      declared: dotenvNames(readFileSync("apps/api/.env.example", "utf8")),
+    },
     web: { dir: "apps/web", declared: Object.keys(webEnv.shape) },
   },
 });

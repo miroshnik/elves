@@ -1,17 +1,46 @@
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  execFileSync,
+  spawn,
+  spawnSync,
+  type ChildProcess,
+} from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 
 import { elves, sandbox } from "../../lib/elves.ts";
-import { exitOf, NO_LOAD_WAIT, SPAWN_TIMEOUT, unprivileged, unprivilegedOwns } from "../../lib/spawn.ts";
+import {
+  exitOf,
+  NO_LOAD_WAIT,
+  SPAWN_TIMEOUT,
+  unprivileged,
+  unprivilegedOwns,
+} from "../../lib/spawn.ts";
 import { tmpDir } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
-const SLOT = fileURLToPath(new URL("../../../skills/slot/scripts/slot.ts", import.meta.url));
+const SLOT = fileURLToPath(
+  new URL("../../../skills/slot/scripts/slot.ts", import.meta.url),
+);
 /** Установщик Elves — бинарь `elves` пакета. */
 const ELVES = fileURLToPath(new URL("../../../bin/elves.ts", import.meta.url));
 /** Шим очереди тонкого проекта: скрипт package.json подключает его перед командой. */
@@ -55,7 +84,10 @@ beforeEach(() => {
   mkdirSync(tmp);
   // два слота — как у машины до 24 ядер: тесты очереди не зависят от ядер машины, на которой идут (capacity.test.ts)
   mkdirSync(config);
-  writeFileSync(path.join(config, "machine.json"), JSON.stringify({ slots: 2 }));
+  writeFileSync(
+    path.join(config, "machine.json"),
+    JSON.stringify({ slots: 2 }),
+  );
   running = [];
   locked = [];
   // тонкий проект: шим установщика и elves пакета из devDependencies — slot.ts этого клона
@@ -74,7 +106,8 @@ afterEach(() => {
     } catch (e) {
       // отпущенная команда уже вышла, а событие exit до теста ещё не дошло: группы нет — убирать нечего; macOS на группу
       // из одних неубранных зомби отвечает EPERM, а не ESRCH
-      if (!["ESRCH", "EPERM"].includes((e as NodeJS.ErrnoException).code!)) throw e;
+      if (!["ESRCH", "EPERM"].includes((e as NodeJS.ErrnoException).code!))
+        throw e;
     }
   }
   cleanup();
@@ -85,8 +118,22 @@ afterEach(() => {
  * очередь машины; прогон самого теста может идти в CI, внутри слота, в Claude Code или скриптом `bun run` — не в счёт.
  */
 function envOf(extra: Record<string, string> = {}) {
-  const env: Record<string, string | undefined> = { ...process.env, ELVES_CONFIG_DIR: config, TMPDIR: tmp, ...NO_LOAD_WAIT, ...extra };
-  for (const k of ["CI", "ELVES_SLOT", "ELVES_SLOT_CPUS", "CLAUDE_TMPDIR", "npm_lifecycle_script", "npm_lifecycle_event"]) if (!(k in extra)) delete env[k];
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    ELVES_CONFIG_DIR: config,
+    TMPDIR: tmp,
+    ...NO_LOAD_WAIT,
+    ...extra,
+  };
+  for (const k of [
+    "CI",
+    "ELVES_SLOT",
+    "ELVES_SLOT_CPUS",
+    "CLAUDE_TMPDIR",
+    "npm_lifecycle_script",
+    "npm_lifecycle_event",
+  ])
+    if (!(k in extra)) delete env[k];
   return env;
 }
 
@@ -112,13 +159,23 @@ interface Queued {
 }
 
 /** `bun slot.ts …args` — от непривилегированного пользователя в тестах песочницы (`sandboxed`). */
-const slot = (args: string[]): [string, string[]] => (sandboxed ? unprivileged("bun", [SLOT, ...args]) : ["bun", [SLOT, ...args]]);
+const slot = (args: string[]): [string, string[]] =>
+  sandboxed ? unprivileged("bun", [SLOT, ...args]) : ["bun", [SLOT, ...args]];
 /** `slot` фоном: своя группа процессов — тест убивает её целиком. */
-const start = (args: string[], extra: Record<string, string> = {}) => track(spawn(...slot(args), { cwd: dir, env: envOf(extra), detached: true }));
+const start = (args: string[], extra: Record<string, string> = {}) =>
+  track(spawn(...slot(args), { cwd: dir, env: envOf(extra), detached: true }));
 /** Окружение скрипта package.json: `node_modules/.bin` проекта первым на PATH, как у `bun run`. */
-const scriptEnv = (extra: Record<string, string> = {}) => envOf({ PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...extra });
+const scriptEnv = (extra: Record<string, string> = {}) =>
+  envOf({ PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...extra });
 /** Скрипт package.json фоном: shell, как у `bun run`, подключает шим и идёт командой. */
-const startScript = (cmd: string, extra: Record<string, string> = {}) => track(spawn("sh", ["-c", SCRIPT + cmd], { cwd: dir, env: scriptEnv(extra), detached: true }));
+const startScript = (cmd: string, extra: Record<string, string> = {}) =>
+  track(
+    spawn("sh", ["-c", SCRIPT + cmd], {
+      cwd: dir,
+      env: scriptEnv(extra),
+      detached: true,
+    }),
+  );
 
 function track(proc: ChildProcess): Queued {
   running.push(proc);
@@ -126,42 +183,66 @@ function track(proc: ChildProcess): Queued {
   let err = "";
   proc.stdout!.on("data", (d) => (out += d));
   proc.stderr!.on("data", (d) => (err += d));
-  const done = new Promise<number | string>((resolve) => proc.on("exit", (code, signal) => resolve(code ?? `сигнал ${signal}`)));
+  const done = new Promise<number | string>((resolve) =>
+    proc.on("exit", (code, signal) => resolve(code ?? `сигнал ${signal}`)),
+  );
   let closed = false;
   proc.on("close", () => (closed = true));
   return { out: () => out, err: () => err, proc, done, closed: () => closed };
 }
 
 /** Команда, которая идёт, пока тест её не отпустит: `started-<имя>` — началась, `release-<имя>` — закончить. */
-const holding = (name: string) => `touch started-${name}; while [ ! -f release-${name} ]; do sleep 0.02; done`;
+const holding = (name: string) =>
+  `touch started-${name}; while [ ! -f release-${name} ]; do sleep 0.02; done`;
 /** Команда в слоте до отпускания. */
-const hold = (name: string, extra: Record<string, string> = {}) => start([holding(name)], extra);
+const hold = (name: string, extra: Record<string, string> = {}) =>
+  start([holding(name)], extra);
 /** Скрипт package.json в слоте до отпускания. */
-const holdScript = (name: string, extra: Record<string, string> = {}) => startScript(holding(name), extra);
+const holdScript = (name: string, extra: Record<string, string> = {}) =>
+  startScript(holding(name), extra);
 const started = (name: string) => existsSync(path.join(dir, `started-${name}`));
-const release = (name: string) => writeFileSync(path.join(dir, `release-${name}`), "");
+const release = (name: string) =>
+  writeFileSync(path.join(dir, `release-${name}`), "");
 
 async function until(cond: () => boolean, what: string) {
-  for (const t0 = Date.now(); !cond(); await Bun.sleep(10)) if (Date.now() - t0 > PATIENCE) throw new Error(`не дождался: ${what}`);
+  for (const t0 = Date.now(); !cond(); await Bun.sleep(10))
+    if (Date.now() - t0 > PATIENCE) throw new Error(`не дождался: ${what}`);
 }
 
 /** Ждёт в очереди: напечатал, что ждёт. */
-const waiting = (q: Queued, name: string) => until(() => q.err().includes("slot: waiting for the machine queue"), `${name} ждёт в очереди; stderr: ${q.err()}`);
+const waiting = (q: Queued, name: string) =>
+  until(
+    () => q.err().includes("slot: waiting for the machine queue"),
+    `${name} ждёт в очереди; stderr: ${q.err()}`,
+  );
 
 /** Синхронный `slot`; таймаут — чтобы зависание в очереди упало с объяснением, а не таймаутом теста. */
 function run(args: string[], extra: Record<string, string> = {}) {
-  return spawnSync(...slot(args), { cwd: dir, env: envOf(extra), encoding: "utf8", timeout: PATIENCE });
+  return spawnSync(...slot(args), {
+    cwd: dir,
+    env: envOf(extra),
+    encoding: "utf8",
+    timeout: PATIENCE,
+  });
 }
 
 /** Синхронный скрипт package.json: `sh -c` с шимом перед командой. */
 function runScript(cmd: string, extra: Record<string, string> = {}) {
-  return spawnSync("sh", ["-c", SCRIPT + cmd], { cwd: dir, env: scriptEnv(extra), encoding: "utf8", timeout: PATIENCE });
+  return spawnSync("sh", ["-c", SCRIPT + cmd], {
+    cwd: dir,
+    env: scriptEnv(extra),
+    encoding: "utf8",
+    timeout: PATIENCE,
+  });
 }
 
 describe("Тяжёлые прогоны машины идут очередью: два одновременно, остальные — по порядку прихода", () => {
   it("третья команда ждёт, пока идут две, и стартует, когда одна закончилась", async () => {
     const [a, b] = [hold("a"), hold("b")];
-    await until(() => started("a") && started("b"), "две первые команды стартовали");
+    await until(
+      () => started("a") && started("b"),
+      "две первые команды стартовали",
+    );
     const c = hold("c");
     await waiting(c, "третья");
     expect(started("c")).toBe(false);
@@ -176,25 +257,37 @@ describe("Тяжёлые прогоны машины идут очередью: 
   it("очередь — по порядку прихода", async () => {
     hold("a");
     const b = hold("b");
-    await until(() => started("a") && started("b"), "две первые команды стартовали");
+    await until(
+      () => started("a") && started("b"),
+      "две первые команды стартовали",
+    );
     const c = hold("c");
     await waiting(c, "третья");
     const d = hold("d");
     await waiting(d, "четвёртая");
     release("b");
     await b.done;
-    await until(() => started("c") || started("d"), "освободившийся слот занят");
+    await until(
+      () => started("c") || started("d"),
+      "освободившийся слот занят",
+    );
     expect(started("c")).toBe(true);
     expect(started("d")).toBe(false);
     release("a");
-    await until(() => started("d"), "четвёртая стартовала после второго освободившегося слота");
+    await until(
+      () => started("d"),
+      "четвёртая стартовала после второго освободившегося слота",
+    );
     for (const n of ["c", "d"]) release(n);
     expect(await d.done).toBe(0);
   });
 
   it("слот процесса, убитого без уборки, освобождается", async () => {
     const [a, b] = [hold("a"), hold("b")];
-    await until(() => started("a") && started("b"), "две первые команды стартовали");
+    await until(
+      () => started("a") && started("b"),
+      "две первые команды стартовали",
+    );
     const c = hold("c");
     await waiting(c, "третья");
     process.kill(-a.proc.pid!, "SIGKILL");
@@ -208,7 +301,10 @@ describe("Тяжёлые прогоны машины идут очередью: 
   it("ожидающая команда печатает, кого ждёт", async () => {
     hold("a");
     hold("b");
-    await until(() => started("a") && started("b"), "две первые команды стартовали");
+    await until(
+      () => started("a") && started("b"),
+      "две первые команды стартовали",
+    );
     const c = hold("c");
     await waiting(c, "третья");
     expect(c.err()).toContain("started-a");
@@ -224,7 +320,9 @@ describe("Команда в слоте — как без него, с долей
   it("команда получает четверть ядер в ELVES_SLOT_CPUS", () => {
     const r = run(['echo "$ELVES_SLOT_CPUS"']);
     expect(exitOf(r)).toBe(0);
-    expect(r.stdout.trim()).toBe(String(Math.max(1, Math.floor(os.availableParallelism() / 4))));
+    expect(r.stdout.trim()).toBe(
+      String(Math.max(1, Math.floor(os.availableParallelism() / 4))),
+    );
   });
 
   it("аргументы дописываются в конец команды, как у bun run", () => {
@@ -248,9 +346,24 @@ describe("Команда в слоте — как без него, с долей
     const probe = `echo "[$ELVES_DOTENV|$ELVES_LEAK]"`;
     // без NODE_ENV, как в терминале: под bun test он `test`, и `.env.local` Bun не берёт
     const bare = (env: NodeJS.ProcessEnv) => (delete env.NODE_ENV, env);
-    const direct = spawnSync(path.join(bin, "elves"), ["slot", probe], { cwd: dir, env: bare(envOf()), encoding: "utf8", timeout: PATIENCE });
-    const script = spawnSync("sh", ["-c", `elves slot '${probe}'`], { cwd: dir, env: bare(scriptEnv()), encoding: "utf8", timeout: PATIENCE });
-    for (const r of [direct, script]) expect({ code: exitOf(r), stdout: r.stdout, stderr: r.stderr }).toEqual({ code: 0, stdout: "[|]\n", stderr: "" });
+    const direct = spawnSync(path.join(bin, "elves"), ["slot", probe], {
+      cwd: dir,
+      env: bare(envOf()),
+      encoding: "utf8",
+      timeout: PATIENCE,
+    });
+    const script = spawnSync("sh", ["-c", `elves slot '${probe}'`], {
+      cwd: dir,
+      env: bare(scriptEnv()),
+      encoding: "utf8",
+      timeout: PATIENCE,
+    });
+    for (const r of [direct, script])
+      expect({ code: exitOf(r), stdout: r.stdout, stderr: r.stderr }).toEqual({
+        code: 0,
+        stdout: "[|]\n",
+        stderr: "",
+      });
   });
 });
 
@@ -278,10 +391,14 @@ describe("Скрипт package.json берёт слот своим shell, ком
     hold("a");
     await until(() => started("a"), "один слот занят");
     // скрипт занимает второй слот: вложенный без отметки «уже в слоте» ждал бы его вечно
-    const r = runScript(`echo "$ELVES_SLOT_CPUS|$ELVES_SLOT|$$" && sh -c '${SCRIPT}echo inner'`);
+    const r = runScript(
+      `echo "$ELVES_SLOT_CPUS|$ELVES_SLOT|$$" && sh -c '${SCRIPT}echo inner'`,
+    );
     expect(exitOf(r)).toBe(0);
     const [cpus, slot, shell] = r.stdout.split("\n")[0]!.split("|");
-    expect(cpus).toBe(String(Math.max(1, Math.floor(os.availableParallelism() / 4))));
+    expect(cpus).toBe(
+      String(Math.max(1, Math.floor(os.availableParallelism() / 4))),
+    );
     expect(slot).toMatch(new RegExp(`^\\d+-${shell}$`));
     expect(r.stdout.split("\n")[1]).toBe("inner");
     release("a");
@@ -311,8 +428,15 @@ describe("Скрипт package.json берёт слот своим shell, ком
 
   // elves пакета на PATH, а bun его шебанга — нет: elves падает с кодом 127
   it("elves не запустился — скрипт падает с его кодом, команда не идёт", () => {
-    const sh = execFileSync("sh", ["-c", "command -v sh"], { encoding: "utf8" }).trim();
-    const r = spawnSync(sh, ["-c", `${SCRIPT}echo ran`], { cwd: dir, env: envOf({ PATH: bin }), encoding: "utf8", timeout: PATIENCE });
+    const sh = execFileSync("sh", ["-c", "command -v sh"], {
+      encoding: "utf8",
+    }).trim();
+    const r = spawnSync(sh, ["-c", `${SCRIPT}echo ran`], {
+      cwd: dir,
+      env: envOf({ PATH: bin }),
+      encoding: "utf8",
+      timeout: PATIENCE,
+    });
     expect(exitOf(r)).toBe(127);
     expect(r.stdout).toBe("");
   });
@@ -337,15 +461,28 @@ describe("Скрипт package.json берёт слот своим shell, ком
    * $$` — тот же slot.ts пакета, та же очередь и те же переменные (#556).
    */
   it("elves slot --for печатает экспорт очереди, как slot.ts", () => {
-    const shells = [spawn("sleep", ["60"], { detached: true }), spawn("sleep", ["60"], { detached: true })] as const;
+    const shells = [
+      spawn("sleep", ["60"], { detached: true }),
+      spawn("sleep", ["60"], { detached: true }),
+    ] as const;
     running.push(...shells);
     const [a, b] = shells.map((s) => s.pid!);
-    const viaElves = spawnSync("bun", ["--no-env-file", ELVES, "slot", "--for", String(a)], { cwd: dir, env: envOf(), encoding: "utf8", timeout: PATIENCE });
+    const viaElves = spawnSync(
+      "bun",
+      ["--no-env-file", ELVES, "slot", "--for", String(a)],
+      { cwd: dir, env: envOf(), encoding: "utf8", timeout: PATIENCE },
+    );
     const viaSlot = run(["--for", String(b)]);
-    expect({ code: exitOf(viaElves), stderr: viaElves.stderr }).toEqual({ code: 0, stderr: "" });
+    expect({ code: exitOf(viaElves), stderr: viaElves.stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
     expect(exitOf(viaSlot)).toBe(0);
-    expect(viaElves.stdout).toMatch(new RegExp(`^export ELVES_SLOT=\\d+-${a} ELVES_SLOT_CPUS=\\d+\n`));
-    const shape = (out: string, pid: number) => out.replaceAll(`-${pid}`, "-<shell>").replace(/=\d{15}-/g, "=<time>-");
+    expect(viaElves.stdout).toMatch(
+      new RegExp(`^export ELVES_SLOT=\\d+-${a} ELVES_SLOT_CPUS=\\d+\n`),
+    );
+    const shape = (out: string, pid: number) =>
+      out.replaceAll(`-${pid}`, "-<shell>").replace(/=\d{15}-/g, "=<time>-");
     expect(shape(viaElves.stdout, a!)).toBe(shape(viaSlot.stdout, b!));
   });
 
@@ -386,7 +523,10 @@ describe("Песочница агента не роняет очередь", () 
   it("без записи в каталог конфигурации очередь идёт через временный каталог", async () => {
     lock(path.join(config, "slots"));
     const [a, b] = [hold("a"), hold("b")];
-    await until(() => started("a") && started("b"), "две первые команды стартовали");
+    await until(
+      () => started("a") && started("b"),
+      "две первые команды стартовали",
+    );
     const c = hold("c");
     await waiting(c, "третья");
     expect(readdirSync(path.join(tmp, "elves", "slots"))).toHaveLength(3);
@@ -399,7 +539,10 @@ describe("Песочница агента не роняет очередь", () 
 
   it("прогон в песочнице ждёт прогоны вне её, мёртвый билет вне песочницы ему не мешает", async () => {
     const [a, b] = [hold("a"), hold("b")];
-    await until(() => started("a") && started("b"), "две первые команды стартовали");
+    await until(
+      () => started("a") && started("b"),
+      "две первые команды стартовали",
+    );
     lock(path.join(config, "slots"));
     const c = hold("c");
     await waiting(c, "третья в песочнице");
@@ -415,7 +558,10 @@ describe("Песочница агента не роняет очередь", () 
   it("прогон Claude Code вне песочницы ждёт прогоны в ней", async () => {
     lock(path.join(config, "slots"));
     const [a, b] = [hold("a"), hold("b")];
-    await until(() => started("a") && started("b"), "две первые команды в песочнице стартовали");
+    await until(
+      () => started("a") && started("b"),
+      "две первые команды в песочнице стартовали",
+    );
     unlock(path.join(config, "slots"));
     // вне песочницы временный каталог свой, а временный каталог Claude Code — тот же, что у песочницы
     const outside = path.join(dir, "outside");

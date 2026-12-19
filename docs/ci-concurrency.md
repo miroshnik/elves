@@ -36,17 +36,17 @@ concurrency:
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ["v*"]
   workflow_dispatch:
 concurrency:
   group: cd-${{ github.ref }}
   queue: max
 jobs:
   deploy-dev:
-    timeout-minutes: 30          # a hung deploy step doesn't hold the queue for 6 hours
+    timeout-minutes: 30 # a hung deploy step doesn't hold the queue for 6 hours
     concurrency:
-      group: deploy-dev          # environment = queue, shared by all workflows
-      queue: max                 # the next deploy doesn't evict a pending one
+      group: deploy-dev # environment = queue, shared by all workflows
+      queue: max # the next deploy doesn't evict a pending one
 ```
 
 If CI and deploy are in one workflow (they can't be split right now):

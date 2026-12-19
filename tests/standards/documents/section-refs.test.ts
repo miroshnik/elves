@@ -23,12 +23,20 @@ interface Source {
   text: string;
 }
 
-const SKILLS = readdirSync(path.join(ROOT, "skills")).filter((n) => existsSync(path.join(ROOT, "skills", n, "SKILL.md")));
+const SKILLS = readdirSync(path.join(ROOT, "skills")).filter((n) =>
+  existsSync(path.join(ROOT, "skills", n, "SKILL.md")),
+);
 
 /** Документы флоу — то, что ставит install (AGENTS.md, claude/, docs/*.md, *.md скиллов), и README. */
 function flowDocs(): string[] {
-  const docs = readdirSync(path.join(ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`);
-  const skills = SKILLS.flatMap((s) => readdirSync(path.join(ROOT, "skills", s)).filter((f) => f.endsWith(".md")).map((f) => `skills/${s}/${f}`));
+  const docs = readdirSync(path.join(ROOT, "docs"))
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => `docs/${f}`);
+  const skills = SKILLS.flatMap((s) =>
+    readdirSync(path.join(ROOT, "skills", s))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => `skills/${s}/${f}`),
+  );
   return ["AGENTS.md", "claude/CLAUDE.md", "README.md", ...docs, ...skills];
 }
 
@@ -46,8 +54,13 @@ const decisionDocs = (): string[] =>
 
 /** Где ищут ссылки: документы флоу, решения спеки и код — установщик и скрипты скиллов (комментарии, JSDoc, строки вывода). */
 const sourcesOfRefs = (): Source[] => [
-  ...[...flowDocs(), ...decisionDocs()].map((file) => ({ file, text: read(file) })),
-  ...sources(ROOT, ["bin", "skills"]).filter((f) => !f.file.includes("/vendor/")),
+  ...[...flowDocs(), ...decisionDocs()].map((file) => ({
+    file,
+    text: read(file),
+  })),
+  ...sources(ROOT, ["bin", "skills"]).filter(
+    (f) => !f.file.includes("/vendor/"),
+  ),
 ];
 
 const QUOTE = `[«"“]([^«»"”]{2,100}?)[»"”]`;
@@ -73,21 +86,31 @@ const FORMS = new RegExp(
 );
 
 /** Перенос строки с отступом и маркером комментария (`//`, `*` JSDoc) — пробелы той же длины: ссылка переносится. */
-const flatten = (text: string) => text.replace(/\n[ \t]*(?:\/\/|\*(?!\/))?/g, (m) => " ".repeat(m.length));
+const flatten = (text: string) =>
+  text.replace(/\n[ \t]*(?:\/\/|\*(?!\/))?/g, (m) => " ".repeat(m.length));
 
 /**
  * Код в строке документа с кавычкой внутри (`` `ФАЙЛ, "Раздел"` ``) — пример формы, не ссылка: пробелы той же длины.
  * Имя файла в коде (`` `AGENTS.md`, "…" ``) остаётся. В коде скриптов обратные кавычки — шаблонные строки вывода.
  */
-const examplesOut = (md: string) => md.replace(/(`+)(?!`)([^\n]*?[^`])\1(?!`)/g, (m, _, body: string) => (/[«"“]/.test(body) ? m.replace(/[^\n]/g, " ") : m));
+const examplesOut = (md: string) =>
+  md.replace(/(`+)(?!`)([^\n]*?[^`])\1(?!`)/g, (m, _, body: string) =>
+    /[«"“]/.test(body) ? m.replace(/[^\n]/g, " ") : m,
+  );
 
 /** Файл, на который ведёт ссылка: `SKILL.md`/`reference.md` без имени скилла — того же скилла, что и ссылка. */
-export function resolve(from: string, file: string, skill: string | undefined): string {
+export function resolve(
+  from: string,
+  file: string,
+  skill: string | undefined,
+): string {
   if (file === "README") return "README.md";
   if (file === "CLAUDE.md") return "claude/CLAUDE.md";
   if (file.includes("/")) return file.replace(/^\.agents\/(?:elves\/)?/, "");
   if (skill) return `skills/${skill}/${file}`;
-  const own = /^(skills\/[^/]+)\//.exec(from)?.[1] ?? (from.startsWith("docs/") ? "docs" : null);
+  const own =
+    /^(skills\/[^/]+)\//.exec(from)?.[1] ??
+    (from.startsWith("docs/") ? "docs" : null);
   if (own && existsSync(path.join(ROOT, own, file))) return `${own}/${file}`;
   return file;
 }
@@ -96,13 +119,36 @@ export function resolve(from: string, file: string, skill: string | undefined): 
 export function refsIn(src: Source): Ref[] {
   const doc = src.file.endsWith(".md");
   const out: Ref[] = [];
-  for (const m of flatten(doc ? examplesOut(src.text) : src.text).matchAll(FORMS)) {
-    const [, rName, rFile, fFile, fSkill, fName, kSkill, kName, sName1, sName2] = m;
+  for (const m of flatten(doc ? examplesOut(src.text) : src.text).matchAll(
+    FORMS,
+  )) {
+    const [
+      ,
+      rName,
+      rFile,
+      fFile,
+      fSkill,
+      fName,
+      kSkill,
+      kName,
+      sName1,
+      sName2,
+    ] = m;
     const own = sName1 ?? sName2;
     if (own !== undefined && !doc) continue;
     const name = (rName ?? fName ?? kName ?? own)!.replace(/\s+/g, " ").trim();
-    const target = own !== undefined ? src.file : kSkill ? `skills/${kSkill}/SKILL.md` : resolve(src.file, (rFile ?? fFile)!, fSkill);
-    out.push({ file: src.file, line: src.text.slice(0, m.index).split("\n").length, target, name });
+    const target =
+      own !== undefined
+        ? src.file
+        : kSkill
+          ? `skills/${kSkill}/SKILL.md`
+          : resolve(src.file, (rFile ?? fFile)!, fSkill);
+    out.push({
+      file: src.file,
+      line: src.text.slice(0, m.index).split("\n").length,
+      target,
+      name,
+    });
   }
   return out;
 }
@@ -117,7 +163,9 @@ export function headings(md: string): string[] {
   for (const line of md.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     else if (!fenced) {
-      const h = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1] ?? /^\s*[-*]\s+\*\*(.+?)\*\*/.exec(line)?.[1];
+      const h =
+        /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1] ??
+        /^\s*[-*]\s+\*\*(.+?)\*\*/.exec(line)?.[1];
       if (h) out.push(h);
     }
   }
@@ -128,12 +176,18 @@ export function headings(md: string): string[] {
  * Заголовок — это название, за ним конец или знак препинания: «Task tracking» → `## Task tracking — structure`, но
  * «Task» — не `## Task tracking`.
  */
-export const titles = (heading: string, name: string): boolean => heading.startsWith(name) && /^(?:\s*[—–:(,.;]|$)/.test(heading.slice(name.length));
+export const titles = (heading: string, name: string): boolean =>
+  heading.startsWith(name) &&
+  /^(?:\s*[—–:(,.;]|$)/.test(heading.slice(name.length));
 
 /** Битая ссылка — текст ошибки, целая — null. `file` — текст файла флоу или null, если его нет. */
-export function broken(ref: Ref, file: (rel: string) => string | null): string | null {
+export function broken(
+  ref: Ref,
+  file: (rel: string) => string | null,
+): string | null {
   const text = file(ref.target);
-  if (text === null) return `${ref.file}:${ref.line}: «${ref.name}» — нет файла ${ref.target}`;
+  if (text === null)
+    return `${ref.file}:${ref.line}: «${ref.name}» — нет файла ${ref.target}`;
   if (headings(text).some((h) => titles(h, ref.name))) return null;
   return `${ref.file}:${ref.line}: в ${ref.target} нет раздела «${ref.name}» — раздел переименован? поправь ссылку (tests/standards/documents/section-refs)`;
 }
@@ -149,22 +203,37 @@ interface FileRef {
  * пути — свой или названного рядом скилла (`reference.md of the github skill`). Скиллы примеров (`skills/x/…`) — не в счёт.
  */
 export function skillFilesIn(src: Source): FileRef[] {
-  const targets = [...src.text.matchAll(new RegExp(`(?<![\\w./-])skills/(?:${NAMES})/[\\w-]+\\.md\\b`, "g"))].map((m) => m[0]);
+  const targets = [
+    ...src.text.matchAll(
+      new RegExp(`(?<![\\w./-])skills/(?:${NAMES})/[\\w-]+\\.md\\b`, "g"),
+    ),
+  ].map((m) => m[0]);
   const own = /^skills\/([^/]+)\//.exec(src.file)?.[1];
   if (own) {
-    const bare = new RegExp(`(?<![\\w./-])reference\\.md\\b(?:\`?\\s+(?:of\\s+the\\s+)?\`?(?:elves:)?(${NAMES})\`?\\s+skill)?`, "g");
-    targets.push(...[...flatten(src.text).matchAll(bare)].map((m) => `skills/${m[1] ?? own}/reference.md`));
+    const bare = new RegExp(
+      `(?<![\\w./-])reference\\.md\\b(?:\`?\\s+(?:of\\s+the\\s+)?\`?(?:elves:)?(${NAMES})\`?\\s+skill)?`,
+      "g",
+    );
+    targets.push(
+      ...[...flatten(src.text).matchAll(bare)].map(
+        (m) => `skills/${m[1] ?? own}/reference.md`,
+      ),
+    );
   }
   return [...new Set(targets)].map((target) => ({ file: src.file, target }));
 }
 
-const repoFile = (rel: string) => (existsSync(path.join(ROOT, rel)) ? read(rel) : null);
+const repoFile = (rel: string) =>
+  existsSync(path.join(ROOT, rel)) ? read(rel) : null;
 const keyOf = (r: Ref) => `${r.file} → ${r.target}, «${r.name}»`;
-const unique = (refs: Ref[]) => [...new Map(refs.map((r) => [keyOf(r), r])).values()];
+const unique = (refs: Ref[]) => [
+  ...new Map(refs.map((r) => [keyOf(r), r])).values(),
+];
 
 describe("Ссылка на раздел документа флоу по названию ведёт на существующий заголовок", () => {
   invariant(it, {
-    registry: "ссылки «файл + название раздела» в документах флоу и решений спеки, установщике и скриптах скиллов",
+    registry:
+      "ссылки «файл + название раздела» в документах флоу и решений спеки, установщике и скриптах скиллов",
     items: unique(sourcesOfRefs().flatMap(refsIn)),
     key: keyOf,
     name: (r) => `${r.file}: ${r.target}, «${r.name}» — есть такой раздел`,
@@ -172,7 +241,15 @@ describe("Ссылка на раздел документа флоу по наз
       const err = broken(r, repoFile);
       if (err) throw new Error(err);
     },
-    violator: { name: "ссылка на переименованный раздел AGENTS.md", item: { file: "bin/elves.ts", line: 1, target: "AGENTS.md", name: "First step of the session" } },
+    violator: {
+      name: "ссылка на переименованный раздел AGENTS.md",
+      item: {
+        file: "bin/elves.ts",
+        line: 1,
+        target: "AGENTS.md",
+        name: "First step of the session",
+      },
+    },
     includes: [
       "bin/elves.ts → AGENTS.md, «First step of a session»",
       "skills/task-env/scripts/task-env.ts → skills/task-env/SKILL.md, «Docker and the sandbox»",
@@ -184,59 +261,128 @@ describe("Ссылка на раздел документа флоу по наз
   });
 
   invariant(it, {
-    registry: "md-файлы скиллов, которые называют документы флоу, решения спеки, установщик и скрипты скиллов",
+    registry:
+      "md-файлы скиллов, которые называют документы флоу, решения спеки, установщик и скрипты скиллов",
     items: sourcesOfRefs().flatMap(skillFilesIn),
     key: (r) => `${r.file} → ${r.target}`,
     name: (r) => `${r.file}: ${r.target} есть в репозитории`,
     check: (r) => {
-      if (repoFile(r.target) === null) throw new Error(`${r.file}: нет файла ${r.target} — справка удалена? убери ссылку (tests/standards/documents/section-refs)`);
+      if (repoFile(r.target) === null)
+        throw new Error(
+          `${r.file}: нет файла ${r.target} — справка удалена? убери ссылку (tests/standards/documents/section-refs)`,
+        );
     },
-    violator: { name: "ссылка на удалённую справку скилла", item: { file: "docs/prompt-cache.md", target: "skills/ci-wait/reference.md" } },
-    includes: ["docs/prompt-cache.md → skills/ci-wait/SKILL.md", "skills/github/SKILL.md → skills/github/reference.md", "skills/spec/SKILL.md → skills/spec/reference.md"],
+    violator: {
+      name: "ссылка на удалённую справку скилла",
+      item: {
+        file: "docs/prompt-cache.md",
+        target: "skills/ci-wait/reference.md",
+      },
+    },
+    includes: [
+      "docs/prompt-cache.md → skills/ci-wait/SKILL.md",
+      "skills/github/SKILL.md → skills/github/reference.md",
+      "skills/spec/SKILL.md → skills/spec/reference.md",
+    ],
   });
 
   describe("примеры", () => {
     const files: Record<string, string> = {
-      "AGENTS.md": "# Rules\n\n## First step of a session — an up-to-date flow\n\n## Task tracking\n\n```\n## Not a heading\n```\n",
+      "AGENTS.md":
+        "# Rules\n\n## First step of a session — an up-to-date flow\n\n## Task tracking\n\n```\n## Not a heading\n```\n",
       "skills/task-env/SKILL.md": "# task-env\n\n## Docker and the sandbox\n",
-      "skills/github/SKILL.md": "# github\n\n## Git, PRs and merging — mechanics\n",
+      "skills/github/SKILL.md":
+        "# github\n\n## Git, PRs and merging — mechanics\n",
     };
     const file = (rel: string) => files[rel] ?? null;
     const check = (src: Source) => refsIn(src).map((r) => broken(r, file));
 
     it("ссылка скрипта на раздел AGENTS.md по названию ведёт на существующий заголовок", () => {
-      const src = { file: "bin/elves.ts", text: 'note("Elves flow (AGENTS.md, «First step of a session»):");\n' };
-      expect(refsIn(src)).toEqual([{ file: "bin/elves.ts", line: 1, target: "AGENTS.md", name: "First step of a session" }]);
+      const src = {
+        file: "bin/elves.ts",
+        text: 'note("Elves flow (AGENTS.md, «First step of a session»):");\n',
+      };
+      expect(refsIn(src)).toEqual([
+        {
+          file: "bin/elves.ts",
+          line: 1,
+          target: "AGENTS.md",
+          name: "First step of a session",
+        },
+      ]);
       expect(check(src)).toEqual([null]);
     });
 
     it("ссылка на переименованный раздел роняет проверку", () => {
-      const src = { file: "skills/slot/scripts/slot.ts", text: '// the canon (AGENTS.md, "Epic refresh on task close")\n' };
-      expect(check(src)).toEqual(["skills/slot/scripts/slot.ts:1: в AGENTS.md нет раздела «Epic refresh on task close» — раздел переименован? поправь ссылку (tests/standards/documents/section-refs)"]);
+      const src = {
+        file: "skills/slot/scripts/slot.ts",
+        text: '// the canon (AGENTS.md, "Epic refresh on task close")\n',
+      };
+      expect(check(src)).toEqual([
+        "skills/slot/scripts/slot.ts:1: в AGENTS.md нет раздела «Epic refresh on task close» — раздел переименован? поправь ссылку (tests/standards/documents/section-refs)",
+      ]);
     });
 
     it("ссылка на SKILL.md без имени скилла ищет раздел в SKILL.md того же скилла", () => {
-      expect(refsIn({ file: "skills/task-env/scripts/task-env.ts", text: "return ` — run it outside the sandbox (SKILL.md, «Docker and the sandbox»)`;" })).toEqual([
-        { file: "skills/task-env/scripts/task-env.ts", line: 1, target: "skills/task-env/SKILL.md", name: "Docker and the sandbox" },
+      expect(
+        refsIn({
+          file: "skills/task-env/scripts/task-env.ts",
+          text: "return ` — run it outside the sandbox (SKILL.md, «Docker and the sandbox»)`;",
+        }),
+      ).toEqual([
+        {
+          file: "skills/task-env/scripts/task-env.ts",
+          line: 1,
+          target: "skills/task-env/SKILL.md",
+          name: "Docker and the sandbox",
+        },
       ]);
-      expect(refsIn({ file: "bin/elves.ts", text: "// see SKILL.md task-env, «Docker and the sandbox»" })[0]?.target).toBe("skills/task-env/SKILL.md");
-      expect(check({ file: "skills/github/scripts/github.ts", text: '// (SKILL.md, "Docker and the sandbox")' })[0]).toContain("в skills/github/SKILL.md нет раздела «Docker and the sandbox»");
+      expect(
+        refsIn({
+          file: "bin/elves.ts",
+          text: "// see SKILL.md task-env, «Docker and the sandbox»",
+        })[0]?.target,
+      ).toBe("skills/task-env/SKILL.md");
+      expect(
+        check({
+          file: "skills/github/scripts/github.ts",
+          text: '// (SKILL.md, "Docker and the sandbox")',
+        })[0],
+      ).toContain(
+        "в skills/github/SKILL.md нет раздела «Docker and the sandbox»",
+      );
     });
 
     // spec-existing #961: пример разбора самого стандарта — разбор лежит в tests/, его spec-red берёт из головы
     it("md-файл скилла без раздела — тоже ссылка: полный путь — везде, `reference.md` — в файлах скилла, свой или названного скилла", () => {
-      expect(skillFilesIn({ file: "docs/x.md", text: "Waits — `skills/ci-wait/reference.md`; `reference.md`; `skills/x/SKILL.md`." }).map((r) => r.target)).toEqual(["skills/ci-wait/reference.md"]);
-      expect(skillFilesIn({ file: "skills/est/SKILL.md", text: "Tokens (reference.md); the board — `reference.md` of the\n`elves:github` skill; `spec/reference.md`." }).map((r) => r.target)).toEqual(["skills/est/reference.md", "skills/github/reference.md"]);
+      expect(
+        skillFilesIn({
+          file: "docs/x.md",
+          text: "Waits — `skills/ci-wait/reference.md`; `reference.md`; `skills/x/SKILL.md`.",
+        }).map((r) => r.target),
+      ).toEqual(["skills/ci-wait/reference.md"]);
+      expect(
+        skillFilesIn({
+          file: "skills/est/SKILL.md",
+          text: "Tokens (reference.md); the board — `reference.md` of the\n`elves:github` skill; `spec/reference.md`.",
+        }).map((r) => r.target),
+      ).toEqual(["skills/est/reference.md", "skills/github/reference.md"]);
     });
 
     it("формы ссылки: файл и раздел через запятую, «section» в скобках, раздел перед файлом; перенос строки комментария — не помеха", () => {
       const text = [
-        "Principles — `AGENTS.md`, section \"Task tracking\"; mechanics — `AGENTS.md`",
+        'Principles — `AGENTS.md`, section "Task tracking"; mechanics — `AGENTS.md`',
         '  (section "First step of a session"); the "Task tracking" section of `AGENTS.md`.',
-        " * the canon (AGENTS.md, \"First step of a",
+        ' * the canon (AGENTS.md, "First step of a',
         ' * session").',
       ].join("\n");
-      expect(refsIn({ file: "docs/x.md", text }).map((r) => [r.line, r.target, r.name])).toEqual([
+      expect(
+        refsIn({ file: "docs/x.md", text }).map((r) => [
+          r.line,
+          r.target,
+          r.name,
+        ]),
+      ).toEqual([
         [1, "AGENTS.md", "Task tracking"],
         [1, "AGENTS.md", "First step of a session"],
         [2, "AGENTS.md", "Task tracking"],
@@ -244,33 +390,69 @@ describe("Ссылка на раздел документа флоу по наз
       ]);
     });
 
-    it("раздел того же документа — `section \"…\"` в документе; в коде и в «…» — не ссылка", () => {
-      const md = 'The rule — section "Docker and the sandbox" below; the generated «Outside the tree» section.\n';
-      expect(refsIn({ file: "skills/task-env/SKILL.md", text: md })).toEqual([{ file: "skills/task-env/SKILL.md", line: 1, target: "skills/task-env/SKILL.md", name: "Docker and the sandbox" }]);
-      expect(refsIn({ file: "skills/task-env/scripts/task-env.ts", text: md })).toEqual([]);
+    it('раздел того же документа — `section "…"` в документе; в коде и в «…» — не ссылка', () => {
+      const md =
+        'The rule — section "Docker and the sandbox" below; the generated «Outside the tree» section.\n';
+      expect(refsIn({ file: "skills/task-env/SKILL.md", text: md })).toEqual([
+        {
+          file: "skills/task-env/SKILL.md",
+          line: 1,
+          target: "skills/task-env/SKILL.md",
+          name: "Docker and the sandbox",
+        },
+      ]);
+      expect(
+        refsIn({ file: "skills/task-env/scripts/task-env.ts", text: md }),
+      ).toEqual([]);
     });
 
     it("пример формы в `…` документа — не ссылка; имя файла в `…` перед названием — ссылка", () => {
-      const md = 'Forms: `ФАЙЛ, "Раздел"`, ``the `github` skill, section "Раздел"``; see `AGENTS.md`, "Task tracking".\n';
-      expect(refsIn({ file: "docs/x.md", text: md }).map((r) => [r.target, r.name])).toEqual([["AGENTS.md", "Task tracking"]]);
+      const md =
+        'Forms: `ФАЙЛ, "Раздел"`, ``the `github` skill, section "Раздел"``; see `AGENTS.md`, "Task tracking".\n';
+      expect(
+        refsIn({ file: "docs/x.md", text: md }).map((r) => [r.target, r.name]),
+      ).toEqual([["AGENTS.md", "Task tracking"]]);
     });
 
     it("строки путей в коде и заголовок в блоке кода — не ссылка и не раздел", () => {
-      expect(refsIn({ file: "bin/elves.ts", text: 'const FLOW = ["AGENTS.md", "claude/CLAUDE.md", ":(glob)docs/*.md"];' })).toEqual([]);
-      expect(check({ file: "docs/x.md", text: '`AGENTS.md`, "Not a heading"' })[0]).toContain("нет раздела «Not a heading»");
+      expect(
+        refsIn({
+          file: "bin/elves.ts",
+          text: 'const FLOW = ["AGENTS.md", "claude/CLAUDE.md", ":(glob)docs/*.md"];',
+        }),
+      ).toEqual([]);
+      expect(
+        check({ file: "docs/x.md", text: '`AGENTS.md`, "Not a heading"' })[0],
+      ).toContain("нет раздела «Not a heading»");
     });
 
     it("заголовок — название, за ним конец или знак препинания: «Task» не находит `## Task tracking`", () => {
       expect(titles("Task tracking — structure", "Task tracking")).toBe(true);
-      expect(titles("Actual — the `est` skill", "Actual — the `est` skill")).toBe(true);
+      expect(
+        titles("Actual — the `est` skill", "Actual — the `est` skill"),
+      ).toBe(true);
       expect(titles("Task tracking", "Task")).toBe(false);
       expect(titles("Tasks", "Task")).toBe(false);
     });
 
     it("раздел — и жирное начало пункта списка; ссылка на скилл по имени ведёт в его SKILL.md", () => {
-      expect(headings("# Canon\n\n- **A decision is the unit of the spec.** One anatomy\n- plain item\n")).toEqual(["Canon", "A decision is the unit of the spec."]);
-      expect(refsIn({ file: "skills/ci-wait/reference.md", text: 'Rebase — the `github` skill,\nsection "Git, PRs and merging — mechanics".' })).toEqual([
-        { file: "skills/ci-wait/reference.md", line: 1, target: "skills/github/SKILL.md", name: "Git, PRs and merging — mechanics" },
+      expect(
+        headings(
+          "# Canon\n\n- **A decision is the unit of the spec.** One anatomy\n- plain item\n",
+        ),
+      ).toEqual(["Canon", "A decision is the unit of the spec."]);
+      expect(
+        refsIn({
+          file: "skills/ci-wait/reference.md",
+          text: 'Rebase — the `github` skill,\nsection "Git, PRs and merging — mechanics".',
+        }),
+      ).toEqual([
+        {
+          file: "skills/ci-wait/reference.md",
+          line: 1,
+          target: "skills/github/SKILL.md",
+          name: "Git, PRs and merging — mechanics",
+        },
       ]);
     });
   });

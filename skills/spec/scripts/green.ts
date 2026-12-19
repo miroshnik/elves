@@ -12,7 +12,16 @@
  * A library of `precommit`, not a command.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -33,14 +42,28 @@ interface Mark {
 const MARKS = "elves-precommit.json";
 
 /** git's output, or null — it failed: no repository, no such revision. */
-export function git(root: string, args: string[], env: Record<string, string> = {}): string | null {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, env: { ...process.env, ...env } });
+export function git(
+  root: string,
+  args: string[],
+  env: Record<string, string> = {},
+): string | null {
+  const r = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+    env: { ...process.env, ...env },
+  });
   return r.status === 0 ? r.stdout : null;
 }
 
 /** The working tree as a commit: HEAD when nothing differs from it, otherwise a commit no ref holds; git failed — null. */
 function snapshotOf(root: string): string | null {
-  const index = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "index"])?.trim();
+  const index = git(root, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "index",
+  ])?.trim();
   const head = git(root, ["rev-parse", "--verify", "HEAD"])?.trim();
   if (!index || !head) return null;
   const dir = mkdtempSync(path.join(os.tmpdir(), "elves-index-"));
@@ -58,8 +81,23 @@ function snapshotOf(root: string): string | null {
     const tree = git(root, ["write-tree"], own)?.trim();
     if (!tree) return null;
     if (tree === git(root, ["rev-parse", "HEAD^{tree}"])?.trim()) return head;
-    const author = ["-c", "user.name=elves", "-c", "user.email=elves@localhost"];
-    return git(root, [...author, "commit-tree", tree, "-p", head, "-m", "elves precommit: the working tree"])?.trim() ?? null;
+    const author = [
+      "-c",
+      "user.name=elves",
+      "-c",
+      "user.email=elves@localhost",
+    ];
+    return (
+      git(root, [
+        ...author,
+        "commit-tree",
+        tree,
+        "-p",
+        head,
+        "-m",
+        "elves precommit: the working tree",
+      ])?.trim() ?? null
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -70,7 +108,9 @@ export interface Marks {
   /** The merge-base with the base. */
   base: string;
   /** The last green run of the check that still counts: its snapshot, the files changed since, the calls it kept. */
-  of(check: string): { snapshot: string; changed: string[]; calls: Call[] } | null;
+  of(
+    check: string,
+  ): { snapshot: string; changed: string[]; calls: Call[] } | null;
   /** The check is green on the tree of this run's start. */
   set(check: string, calls?: Call[]): void;
 }
@@ -78,7 +118,12 @@ export interface Marks {
 /** The marks for a base, or null — there is nothing to compare: no git, no commit, no such base. */
 export function marksOf(root: string, baseRef: string): Marks | null {
   const base = git(root, ["merge-base", baseRef, "HEAD"])?.trim();
-  const file = git(root, ["rev-parse", "--path-format=absolute", "--git-path", MARKS])?.trim();
+  const file = git(root, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    MARKS,
+  ])?.trim();
   const snapshot = base && file ? snapshotOf(root) : null;
   if (!base || !file || !snapshot) return null;
   let marks: Record<string, Mark> = {};
@@ -94,8 +139,21 @@ export function marksOf(root: string, baseRef: string): Marks | null {
       const m = marks[check];
       // another base — other affected tests; another Bun — another runner: the mark says nothing about them
       if (!m || m.base !== base || m.bun !== bun) return null;
-      const changed = git(root, ["diff", "--name-only", "--no-renames", "-z", m.snapshot, snapshot]);
-      return changed === null ? null : { snapshot: m.snapshot, changed: changed.split("\0").filter(Boolean), calls: m.calls ?? [] };
+      const changed = git(root, [
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        m.snapshot,
+        snapshot,
+      ]);
+      return changed === null
+        ? null
+        : {
+            snapshot: m.snapshot,
+            changed: changed.split("\0").filter(Boolean),
+            calls: m.calls ?? [],
+          };
     },
     set(check, calls) {
       marks[check] = { snapshot, base, bun, ...(calls ? { calls } : {}) };

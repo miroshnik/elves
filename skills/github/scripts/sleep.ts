@@ -10,10 +10,16 @@
 import { spawnSync } from "node:child_process";
 
 /** A subprocess: the command and its arguments → its code and stdout; an external edge, replaced in tests. */
-export type SleepRun = (cmd: string, args: string[]) => { status: number | null; stdout: string };
+export type SleepRun = (
+  cmd: string,
+  args: string[],
+) => { status: number | null; stdout: string };
 
 const spawnRun: SleepRun = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync(cmd, args, {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
   return { status: r.error ? null : r.status, stdout: r.stdout ?? "" };
 };
 
@@ -39,11 +45,19 @@ export function sleepsOf(log: string): Sleep[] {
   for (const line of log.split("\n")) {
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
-    const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d)(\d\d) +(\S.*?)\s*$/.exec(line.slice(0, tab));
+    const m =
+      /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d)(\d\d) +(\S.*?)\s*$/.exec(
+        line.slice(0, tab),
+      );
     if (!m) continue;
     const at = Date.parse(`${m[1]}T${m[2]}${m[3]}:${m[4]}`);
     const kind = m[5]!;
-    if (kind === "Sleep" && !asleep) asleep = { from: at, since: `${m[1]} ${m[2]}`, reason: /due to '([^']+)'/.exec(line)?.[1] ?? "Sleep" };
+    if (kind === "Sleep" && !asleep)
+      asleep = {
+        from: at,
+        since: `${m[1]} ${m[2]}`,
+        reason: /due to '([^']+)'/.exec(line)?.[1] ?? "Sleep",
+      };
     else if (WAKES.has(kind) && asleep) {
       out.push({ ...asleep, to: at, until: m[2]! });
       asleep = null;
@@ -56,7 +70,8 @@ export function sleepsOf(log: string): Sleep[] {
 const SECOND = 1000;
 
 /** The sleeps that overlap the window from `start` to `end`, ms. */
-export const sleepsDuring = (start: number, end: number, log: string) => sleepsOf(log).filter((s) => s.from < end && s.to > start - SECOND);
+export const sleepsDuring = (start: number, end: number, log: string) =>
+  sleepsOf(log).filter((s) => s.from < end && s.to > start - SECOND);
 
 /** `kern.waketime` — «{ sec = 1797235866, usec = 124050 } Mon Dec 14 09:11:06 2026»: the last wake, ms; unread — null. */
 function lastWake(run: SleepRun): number | null {
@@ -69,14 +84,22 @@ function lastWake(run: SleepRun): number | null {
  * The line about the machine's sleep during a failed check that ran from `start` to `end` (ms), or null — it didn't
  * sleep, or the system keeps no `pmset -g log`.
  */
-export function sleepLine(start: number, end: number, run: SleepRun = spawnRun): string | null {
+export function sleepLine(
+  start: number,
+  end: number,
+  run: SleepRun = spawnRun,
+): string | null {
   const wake = lastWake(run);
   if (wake === null || wake < start - SECOND) return null;
   const log = run("pmset", ["-g", "log"]);
   if (log.status !== 0) return null;
   const sleeps = sleepsDuring(start, end, log.stdout);
   if (!sleeps.length) return null;
-  const total = Math.round(sleeps.reduce((n, s) => n + s.to - s.from, 0) / 1000);
-  const each = sleeps.map((s) => `${s.since}–${s.until} ${s.reason}`).join(", ");
+  const total = Math.round(
+    sleeps.reduce((n, s) => n + s.to - s.from, 0) / 1000,
+  );
+  const each = sleeps
+    .map((s) => `${s.since}–${s.until} ${s.reason}`)
+    .join(", ");
   return `the machine slept ${total} s during the run (pmset -g log: ${each}) — the tests failed by timeout are the sleep, not a defect of the code: run the same check again`;
 }
