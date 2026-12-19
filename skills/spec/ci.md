@@ -2,8 +2,8 @@
 
 The "Wiring into a repository" section of `SKILL.md`, item 4: a project on
 Bun, standards and architecture in one `test-spec` job, the rest of
-`bun test` in 3 shards, Playwright in 2 — the shard's files by the last green
-run's durations (`spec-shard`, section "Shards by durations");
+`bun test` in 3 shards, Playwright in 2 — a shard's files by the last green
+run's durations (section "Shards by durations");
 concurrency — per `docs/ci-concurrency.md`. Bun is every job's environment:
 `oven-sh/setup-bun@v2`, the install — `bun install --frozen-lockfile`, the
 project's scripts — `bun run <script>`, Playwright's runner — `bun --bun
@@ -12,10 +12,9 @@ playwright test` (`docs/bun.md`), its other commands — `bunx playwright`.
 browsers: standards and architecture are static checks over the code
 (`checks.md`); `unit` runs `test`, which excludes them, `e2e` — only the
 browser tests. The jobs call the project's scripts, not the runner directly:
-the split between `test` and `test:spec` is in one place (only the shard
-listing repeats `test`'s exclusions), and locally the same scripts run what
-CI runs. The scripts are wrapped in `slot` (the `slot` skill; no queue in
-CI). `bun test` writes a JUnit report per job, Playwright — blob reports; the
+the split between `test` and `test:spec` is in one place, and locally the
+same scripts run what CI runs. The scripts are wrapped in `slot` (the `slot`
+skill; no queue in CI). `bun test` writes a JUnit report per job, Playwright — blob reports; the
 `spec` job merges Playwright's with its own tool, takes the JUnit reports as
 they are, builds `docs/spec` with `--strict` — the check of the tree and the
 names — and uploads it as the run's artifact `docs-spec`: the flow builds
@@ -74,16 +73,18 @@ jobs:
         run: |
           run=$(bun --no-env-file node_modules/.bin/elves spec-run --artifact spec-reports)
           [ -z "$run" ] || gh run download "$run" --name spec-reports --dir .spec-last
-      # the test script's files from git (the same exclusions: standards and architecture — test-spec) by the durations, not --shard
+      # bun test splits the script's files itself by the last run's times; this shard's go to the first file, absent in every shard
       - run: |
-          git ls-files -- '*.test.ts' ':!:tests/standards/**' ':!:tests/architecture/**' > .spec-files.txt
-          reports=(); for r in .spec-last/.spec-report-*.xml; do reports+=(--report "$r"); done
-          files=$(bun --no-env-file node_modules/.bin/elves spec-shard --shard ${{ matrix.shard }}/${{ strategy.job-total }} --runner bun --list .spec-files.txt "${reports[@]}")
-          [ -n "$files" ] || { echo "shard ${{ matrix.shard }}: no files"; exit 0; } # without filters the runner would run everything
-          list=(); while IFS= read -r f; do list+=("$f"); done <<< "$files"
-          bun run test "${list[@]}" --reporter=junit --reporter-outfile=.spec-report-${{ matrix.shard }}.xml
+          timings=(--timings=.spec-timings-${{ matrix.shard }}.json); for t in .spec-last/.spec-timings-*.json; do timings+=("--timings=$t"); done
+          bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }} "${timings[@]}" --update-timings --reporter=junit --reporter-outfile=.spec-report-${{ matrix.shard }}.xml
       - uses: actions/upload-artifact@v7
-        with: { name: 'spec-junit-${{ matrix.shard }}', path: '.spec-report-*.xml', retention-days: 1, include-hidden-files: true }
+        with:
+          name: spec-junit-${{ matrix.shard }}
+          path: |
+            .spec-report-*.xml
+            .spec-timings-*.json
+          retention-days: 1
+          include-hidden-files: true
       - uses: actions/upload-artifact@v7 # entry-point log — for spec-claims
         with: { name: 'spec-journal-unit-${{ matrix.shard }}', path: .spec-journal/, retention-days: 1, include-hidden-files: true }
       - uses: actions/upload-artifact@v7 # example code and exception reasons — for spec-doc
@@ -129,7 +130,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
         timeout-minutes: 10
-      - uses: actions/download-artifact@v8 # the bun test reports .spec-report-*.xml — into the root, as they are
+      - uses: actions/download-artifact@v8 # the bun test reports and times — into the root, as they are
         with: { pattern: spec-junit-*, merge-multiple: true }
       - uses: actions/download-artifact@v8
         with: { pattern: playwright-blob-*, path: playwright-blob, merge-multiple: true }
@@ -148,8 +149,8 @@ jobs:
         with:
           name: spec-reports
           path: |
-            .spec-*.json
-            .spec-*.xml
+            .spec-playwright.json
+            .spec-timings-*.json
           retention-days: 1
           include-hidden-files: true
 
@@ -183,8 +184,8 @@ visible in a minute.
 Elves' own `.github/workflows/ci.yml` is on Bun too, but no model: Elves is
 the package itself — it runs the scripts from its tree, not
 `node_modules/.bin/elves` — and one job runs the whole suite in
-`bun test --parallel` workers ordered by `--timings`, without shards,
-`spec-shard` and an `e2e` job.
+`bun test --parallel` workers ordered by `--timings`, without shards
+and an `e2e` job.
 
 The `main` run is in its own group (`github.run_id`): the tests need no shared
 resource, and `queue: max` doesn't combine with cancelling PR runs in one
@@ -193,20 +194,25 @@ workflow. A deploy needs merge order — a separate workflow
 
 ## Shards by durations
 
-A runner's `--shard` doesn't look at time: Playwright cuts the suite in a row
-by the count of tests; the heavy tests of one folder land in one shard, the PR
-waits for it. The shard step lists the run's files (`git ls-files` for bun
-test, which lists nothing without a run; `playwright test --list`),
-`spec-shard` lays them out greedily — the longest into the lightest shard — by
-the durations of the last green run and prints the shard's filters, the
-runner gets them as positional arguments. The `spec` job doesn't change.
+`bun test --shard=k/n --timings=<file>…` splits the files between shards by
+their durations itself, `--update-timings` writes the run's. Playwright's
+`--shard` doesn't look at time: it cuts the suite in a row by the count of
+tests, the heavy tests of one folder land in one shard, the PR waits for it —
+its step lists the files (`playwright test --list`), `spec-shard` lays them
+out greedily — the longest into the lightest shard — and prints the shard's
+filters, the runner gets them as positional arguments.
 
-- Durations — the `spec-reports` artifact of the `spec` job (the shards'
-  `.spec-report-<k>.xml` and the merged `.spec-playwright.json`): `spec-run --artifact`
-  finds the newest green run with it, `gh run download` fetches it — hence
-  `actions: read`. It is uploaded on PRs and lives a day: no artifact (the
-  first run, a day without PRs) — the files split equally by count, a new
-  file gets the mean.
+- Durations — the `spec-reports` artifact of the `spec` job (the bun test
+  shards' `.spec-timings-<k>.json` and the merged `.spec-playwright.json`):
+  `spec-run --artifact` finds the newest green run with it, `gh run download`
+  fetches it — hence `actions: read`. It is uploaded on PRs and lives a day:
+  no artifact (the first run, a day without PRs) — the files split by count:
+  both bun test and `spec-shard` skip a missing file.
+- bun test's times — a file per shard. All `--timings` files are read
+  together, `--update-timings` writes the first one and, under `--shard`,
+  only this shard's files: the first is the shard's own new file, then come
+  the last run's. A shard that had another shard's times among its inputs, or
+  its own from before, would split differently from the others.
 - One source for all shards of a run. "The newest green run" changes while
   the shards reach the step: a run that finished between two shards'
   requests gave them different layouts — files ran in two shards or in
@@ -219,27 +225,19 @@ runner gets them as positional arguments. The `spec` job doesn't change.
   split by durations loses files the same way — a `gh` failure is a red
   shard, re-run it. Re-running failed jobs a day later, when the reports
   have expired, — re-run all jobs.
-- The bun test list is git's: keep its patterns and exclusions equal to the
-  `test` script's (bun test's name patterns, its `--path-ignore-patterns`) —
-  `--path-ignore-patterns` drops an excluded file even by its exact path, and
-  the shard's share of time goes with it; standards in the list would land
-  in the unit shards' layout and `test` would drop them.
-- An empty shard (more shards than files) doesn't start the runner: without
-  filters it would run everything.
-- A filter is what the runner understands: bun test — `./<path>`, it takes a
-  filter with `./` as the file's path — only that file (without `./` it is a
-  substring of the path: `tests/a.test.ts` takes
-  `packages/web/tests/a.test.ts`); Playwright — an escaped regular expression
-  anchored at the end of the path. A Playwright filter that also takes
-  another file (`e2e/a.spec.ts` ends `e2e/sub/e2e/a.spec.ts`) — both go into
-  one shard, a stderr line says so.
+- The files bun test splits are the `test` script's: its
+  `--path-ignore-patterns` apply before `--shard`, no list repeats them.
+- An empty Playwright shard (more shards than files) doesn't start the runner:
+  without filters it would run everything; an empty `bun test --shard` runs
+  nothing, code 0.
+- A Playwright filter — an escaped regular expression anchored at the end of
+  the path. One that also takes another file (`e2e/a.spec.ts` ends
+  `e2e/sub/e2e/a.spec.ts`) — both go into one shard, a stderr line says so.
 - A Playwright dependency project (login before the tests) runs in every
   shard: the runner adds dependencies without the filters.
-- A JUnit report per shard: `spec-shard` doesn't split a file, so the `spec`
-  job passes the shards' reports to `spec-doc` as they are (`spec-doc` puts
-  files by path, a file's tests — in the report's order), and `spec-reports`
-  takes them (`.spec-*.xml` in its `path`): the next run's durations are
-  every shard's report.
+- A JUnit report per shard: `bun test --shard` doesn't split a file, so the
+  `spec` job passes the shards' reports to `spec-doc` as they are
+  (`spec-doc` puts files by path, a file's tests — in the report's order).
 - The unit is a file: a file longer than a shard's share stays the bound —
   split the file.
 

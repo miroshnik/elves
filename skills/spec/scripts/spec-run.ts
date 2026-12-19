@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * spec-run — the newest green run of this repository with an unexpired artifact of a name, for spec-shard (the `spec`
- * job's reports — durations of the last green run): the run id goes to stdout, `gh run download` downloads the artifact
+ * spec-run — the newest green run of this repository with an unexpired artifact of a name, for CI shards (the `spec`
+ * job's artifact — durations of the last green run): the run id goes to stdout, `gh run download` downloads the artifact
  * from it. Without waiting: a run in progress isn't green yet, the previous green one does. In Actions
  * (`GITHUB_RUN_ID`) — green by the start of the current run's first attempt: every shard of the run gets one answer
  * whenever it reaches the step, a re-run of failed shards too. None — code 0, stdout empty, the reason in stderr: the
@@ -25,7 +25,7 @@ const USAGE = "spec-run --artifact <name>";
 export const HELP = `${USAGE}
 
 The newest green run of this repository with an unexpired artifact of that name, without waiting: its id to stdout, for
-gh run download (spec-shard takes the durations from its reports); none — code 0, stdout empty, the reason in stderr.
+gh run download (CI shards take their durations from it); none — code 0, stdout empty, the reason in stderr.
 In Actions (GITHUB_RUN_ID) — green by the start of this run's first attempt: one answer for all of its shards. Code 2 —
 a call error.
 
