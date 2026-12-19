@@ -115,8 +115,21 @@ against the Playwright, Next.js, Vite, SvelteKit and Nuxt documentation.
   only (their output without the passed tests, the whole output — a file);
   a test check's result is the runner's summary (below). In a batch —
   `--base origin/<batch>`. The other tests the import graph doesn't see,
-  e2e and `test:slow` — separate runs, as above; a round of
-  fixes — the command again, not each check by hand.
+  e2e and `test:slow` — separate runs, as above.
+
+  **After a small edit — `precommit` again, it is incremental; the full run
+  is CI's.** A check whose inputs didn't change since it was green is a line
+  «already green on <sha>», and `test` runs only what the edit affects since
+  then: a round of fixes costs what the edit costs, so neither each check by
+  hand nor a full `test` replaces it. The tree is all it compares: after a
+  change outside it (`.env`, reinstalled dependencies, the database) — delete
+  `elves-precommit.json` in the git directory (`git rev-parse --git-path
+  elves-precommit.json`) and run again. A project with `spec:claims` — an entry point the
+  branch adds that no capability test calls (a mock isn't a call) is a ❌
+  with its name; one only e2e calls — run that spec, its log counts. No last
+  line `precommit: …` with the result — the run was cut off: it names the
+  checks without a result when a signal or `timeout` stopped it, and the next
+  run repeats only them.
 
   The full run is CI's; `github pr premerge` stays as it is: `typecheck` and
   `test:spec` on the merge with a fresh `main` (`github task finish` runs it). In a

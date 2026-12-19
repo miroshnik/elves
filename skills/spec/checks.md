@@ -472,6 +472,15 @@ claimed behavior").
   `<topic>/<section>.test.ts` by that path (explicit `--standard`, `--section`
   win), the description — `<section>.md`.
 
+- *Before the push — the entry points the branch adds:* `elves precommit` runs
+  the project's `spec:claims` with `--since <merge-base>` after green affected
+  tests: an entry point that isn't in the merge-base's registry and that no
+  capability test calls is a ❌ with its name. The calls — this run's, the
+  branch's earlier green runs' and the local `.spec-journal` (an e2e spec run
+  by hand), so the setup takes `SPEC_JOURNAL` from the environment (`??=`, as
+  above). No registry at the merge-base to compare with — an ○ line; the
+  whole registry is CI's.
+
 **Scenarios — `sequence` and `trace`.** How the parts of the system interact in
 a scenario is a sequence diagram from a capability test's trace, not a drawing.
 
