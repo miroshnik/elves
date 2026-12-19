@@ -56,6 +56,11 @@ against the Playwright and Next.js documentation.
   `playwright test` refuses to run under it: a `preload` in `bunfig.toml`
   deletes it (`delete process.env.JEST_WORKER_ID`).
 
+  CI shards go by durations: `bun test --shard=k/n --timings=<a shard's
+  file>… --update-timings`, the files of times — the last green run's
+  artifact; Playwright's `--shard` goes by the count of tests — its files
+  come from `spec-shard` (`skills/spec/ci.md`, "Shards by durations").
+
   A monorepo on turbo 2 — `"globalPassThroughEnv": ["ELVES_SLOT",
   "ELVES_SLOT_CPUS"]` in `turbo.json`: otherwise strict env mode won't pass
   them to tasks, and `env`/`globalEnv` would add them to the cache hash.

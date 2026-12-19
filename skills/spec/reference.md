@@ -290,9 +290,9 @@ new commits with tests — regenerate it and replace it.
 
 ## spec-run — the last green run's reports
 
-`spec-run --artifact <name>` — for `spec-shard`: the id of the newest green
-run of this repository with an unexpired artifact of that name
-(`spec-reports` — the merged reports of the `spec` job), to stdout for
+`spec-run --artifact <name>` — for CI shards, bun test's and Playwright's:
+the id of the newest green run of this repository with an unexpired artifact of that name
+(`spec-reports` — the `spec` job's: bun test's times and Playwright's report), to stdout for
 `gh run download`. Runs are asked newest first, up to the
 first `success`; one in progress isn't waited for — its outcome is unknown,
 the previous green one does. None — code 0, stdout empty, in stderr «no green
@@ -309,23 +309,26 @@ split by durations.
 
 ## spec-shard — CI shards by durations
 
-A runner's `--shard` doesn't look at time: Playwright cuts the suite in a row
+bun test's shards need no script: `bun test --shard=k/n --timings=<file>…
+--update-timings` splits the files by their durations and writes the run's;
+the files of times are the last green run's artifact (`ci.md`, "Shards by
+durations").
+
+Playwright's `--shard` doesn't look at time: it cuts the suite in a row
 by the count of tests in path order. The heavy tests of one folder land in one
 shard, the PR waits for it, the others stand idle. `spec-shard --shard k/n
---runner bun|playwright --list <file> --report <file>…` prints shard k's
-filters, one per line; the CI step (`ci.md`, "Shards by durations") passes
-them to the runner instead of `--shard`. The runners are the project's —
-`bun` (bun test) and `playwright` (e2e); another one (`vitest`, `jest`) — a
-call error, code 2, the line names bun test.
+--runner playwright --list <file> --report <file>…` prints shard k's
+filters, one per line; the CI step passes them to the runner instead of
+`--shard`. Another `--runner` (`bun`, `vitest`) — a call error, code 2, the
+line names the bun test command.
 
 - **The list** — `playwright test --list --reporter=json` (file suites
-  relative to `config.rootDir`) or one path per line — bun test lists
-  nothing without a run, its list is `git ls-files` (`ci.md`, "Shards by
-  durations"). Absolute paths become relative to the root (`--root`,
-  default — the current directory: the runner reads the filters from it).
-- **Durations** — the reports `spec-doc` reads: `bun test` JUnit — the file
-  suite's `time`; Playwright — the sum of all results of the file's tests
-  (each project and retry takes a worker's time). A report's path goes to the listed file it ends with: a
+  relative to `config.rootDir`). Absolute paths become relative to the root
+  (`--root`, default — the current directory: the runner reads the filters
+  from it).
+- **Durations** — the Playwright JSON `spec-doc` reads: the sum of all
+  results of the file's tests (each project and retry takes a worker's time).
+  A report's path goes to the listed file it ends with: a
   report from another machine (the CI artifact) works without a common
   root. A file in several reports — the longest. A missing report file isn't
   an error (the artifact may be gone); no durations — every file weighs the
@@ -337,13 +340,11 @@ call error, code 2, the line names bun test.
   its own shard, and the shards must agree.
 - **Filters.** Playwright tests a regular expression against the absolute
   path — the filter is `/(^|\/)<escaped path>$/`: a dot stays a dot, and the
-  path ends where the file does. bun test takes a file whose path from the
-  current directory contains the filter, case-sensitively, but a filter
-  with `./` — as the file's path, only that file: the filter is
-  `./<path>`. A Playwright filter that still takes another file
+  path ends where the file does. A filter that still takes another file
   (`e2e/a.spec.ts` ends `e2e/sub/e2e/a.spec.ts`) — both go into one shard, a
-  stderr line names them: the shard's filters take exactly its files. The guard — a real Playwright run over the shards'
-  filters: every file once, in its shard.
+  stderr line names them: the shard's filters take exactly its files. The
+  guard — a real Playwright run over the shards' filters: every file once, in
+  its shard.
 - **Playwright dependencies** (a login project before the tests) aren't cut
   by filters: the runner adds dependency projects without them — the login
   runs in every shard. Its file in the list adds its time to one shard only.
@@ -354,9 +355,9 @@ call error, code 2, the line names bun test.
   (`fullyParallel`); with filters the file's tests spread over the shard's
   workers.
 - Rejected: a durations file in the repository — it goes stale and needs
-  commits; a runner's sharding hook — Playwright has none; Playwright's `--test-list` (an
-  exact list) and bun test's `--shard` with `--timings` (its own durations
-  file) — one mechanism and one source of durations for all runners.
+  commits; a runner's sharding hook — Playwright has none; Playwright's
+  `--test-list` (an exact list) — the filters already take exactly the
+  shard's files; one script for bun test too — bun test does it itself (#832).
 - Codes: 0 — the shard is printed, 2 — a call error (arguments, the list or
   a report unreadable).
 
@@ -497,9 +498,10 @@ the project's CI" below.
    its own tool (`playwright merge-reports` — all Playwright projects in one
    report), takes the JUnit reports as they are and builds `docs/spec` with
    `--strict` and uploads it as the run's artifact `docs-spec` — what
-   happens to the pages next is the project's own step (`ci.md`). A
-   shard's files — from `spec-shard` by the last green run's durations
-   (section "spec-shard — CI shards by durations"). A
+   happens to the pages next is the project's own step (`ci.md`). Shards —
+   by the last green run's durations: `bun test --shard --timings`,
+   Playwright's files — from `spec-shard` (section "spec-shard — CI shards
+   by durations"). A
    test failed — `spec` doesn't run: there is no point building documentation
    from a red run. `spec-diff` is its own light job: it needs git history and
    Bun, not tests, so the section is in the summary even with red tests. A
@@ -741,7 +743,7 @@ the project's CI" below.
   depend on the order of reports on the command line (`shard-10` before
   `shard-2` in a glob) — the built `docs/spec` would change without a test
   edit. Blob reports → `merge-reports` → one JSON in declaration order.
-  bun test writes no blob report, and it needs none: `spec-shard` gives a file
+  bun test writes no blob report, and it needs none: `--shard` gives a file
   to one shard, the shards' JUnit reports go to `spec-doc` as they are, a
   file's tests — in its report's order.
 - **`spec` after the tests, `spec-diff` separately.** Building

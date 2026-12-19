@@ -1,25 +1,22 @@
 #!/usr/bin/env bun
 /**
- * spec-shard — a CI shard's test files by the durations of the last green run, not by the count of tests. Playwright's
- * `--shard` doesn't look at time: it cuts the suite in a row by the count of tests in path order; the heavy tests of one
- * folder go to one shard, the PR waits for it, the others stand idle. The script lays out the files greedily — the
- * longest into the lightest shard — and prints the shard's filters for the runner, one per line; CI passes them to the
- * runner instead of `--shard`. The runners are the project's: `bun` — bun test, `playwright` — e2e (epic #906: no
- * Vitest or Jest — another `--runner` is a call error that names bun test).
+ * spec-shard — a CI shard's Playwright files by the durations of the last green run, not by the count of tests.
+ * Playwright's `--shard` doesn't look at time: it cuts the suite in a row by the count of tests in path order; the heavy
+ * tests of one folder go to one shard, the PR waits for it, the others stand idle. The script lays out the files
+ * greedily — the longest into the lightest shard — and prints the shard's filters, one per line; CI passes them to the
+ * runner instead of `--shard`. bun test does it itself — `bun test --shard=<k>/<n> --timings=<file>… --update-timings`
+ * (#832), any `--runner` but `playwright` is a call error that names it.
  *
- *   bun spec-shard.ts --shard <k>/<n> --runner bun|playwright --list <file|-> [--report <file>]… [--root DIR]
+ *   bun spec-shard.ts --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]
  *
- * - `--list` — the run's test files: `playwright test --list --reporter=json` or one path per line (bun test lists
- *   nothing without a run — `git ls-files`); absolute paths — relative to the root (`--root`, default — the current
- *   directory: the runner reads the filters from it).
- * - `--report` — the last green run's reports, the same formats as for spec-doc (JUnit from `bun test`, Playwright
- *   JSON); a report's path is matched to the listed file it ends with — a report from another machine works. A missing
- *   report file isn't an error: the reports are an artifact of the previous run, and it may be gone. No durations — the
- *   files are split equally by count; a file without a measurement gets the mean.
- * - A filter is what the runner understands: Playwright — an escaped regular expression anchored at the end of the
- *   path, bun test — the path with `./` (such a filter is the file's path, not a substring). A Playwright filter that
- *   also takes another file (a path that ends another path) — both go into one shard: the shard's filters take exactly
- *   its files.
+ * - `--list` — the run's test files: `playwright test --list --reporter=json`; its absolute paths become relative to the
+ *   root (`--root`, default — the current directory: the runner reads the filters from it).
+ * - `--report` — the last green run's reports, Playwright JSON as for spec-doc; a report's path is matched to the listed
+ *   file it ends with — a report from another machine works. A missing report file isn't an error: the reports are an
+ *   artifact of the previous run, and it may be gone. No durations — the files are split equally by count; a file
+ *   without a measurement gets the mean.
+ * - A filter — an escaped regular expression anchored at the end of the path. A filter that also takes another file (a
+ *   path that ends another path) — both go into one shard: the shard's filters take exactly its files.
  * - The same inputs give the same shards: files and ties — by path, without time or randomness.
  *
  * Codes: 0 — the shard is printed (an empty one too: more shards than files — stdout is empty, CI doesn't start the
@@ -35,23 +32,18 @@ import { loadDurations } from "./speclib.ts";
 
 const posix = path.posix;
 
-const USAGE = "spec-shard --shard <k>/<n> --runner bun|playwright --list <file|-> [--report <file>]… [--root DIR]";
+const USAGE = "spec-shard --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-A CI shard's test files by the durations of the last green run, not by the count of tests: greedily — the longest file
-into the lightest shard; the shard's filters for the runner go to stdout, one per line (an empty shard — nothing).
---runner — bun (the project's tests are bun test) or playwright (e2e); --list — playwright test --list --reporter=json
-or one path per line (bun test — git ls-files); --report — the last green run's reports (JUnit from bun test,
-Playwright JSON), a missing one is skipped; no durations — the files are split equally by count, a file without a
-measurement gets the mean. A filter: bun — ./<path>, playwright — a regular expression. Code 2 — a call error.
+A CI shard's Playwright files by the durations of the last green run, not by the count of tests: greedily — the longest
+file into the lightest shard; the shard's filters (regular expressions) go to stdout, one per line (an empty shard —
+nothing). --list — playwright test --list --reporter=json; --report — the last green run's Playwright JSON, a missing
+one is skipped; no durations — the files are split equally by count, a file without a measurement gets the mean.
+bun test splits its files itself: bun test --shard=<k>/<n> --timings=<file>… --update-timings. Code 2 — a call error.
 
 Examples:
-  spec-shard --shard 1/3 --runner bun --list .spec-files.txt --report .spec-last/.spec-report-1.xml --report .spec-last/.spec-report-2.xml
   spec-shard --shard 1/2 --runner playwright --list .spec-files.json --report .spec-last/.spec-playwright.json`;
-
-const RUNNERS = ["bun", "playwright"] as const;
-type Runner = (typeof RUNNERS)[number];
 
 class Fail extends Error {
   code: number;
@@ -76,27 +68,18 @@ function listed(file: string, roots: string[]): string[] {
   try {
     data = JSON.parse(text);
   } catch {
-    data = undefined; // not JSON — one path per line
+    data = undefined; // not JSON — the same error as another JSON
   }
-  let paths: string[];
-  if (data && typeof data === "object" && "suites" in data && "config" in data) {
-    // playwright test --list --reporter=json: a file's suite — the path relative to config.rootDir
-    const d = data as Json;
-    const rootDir = str((d.config as Json | null)?.rootDir).replace(/\\/g, "/");
-    paths = (Array.isArray(d.suites) ? (d.suites as Json[]) : []).map((s) => {
-      const f = (str(s.file) || str(s.title)).replace(/\\/g, "/");
-      return rootDir ? posix.join(rootDir, f) : f;
-    });
-  } else if (data !== undefined) {
-    throw new Fail(`--list ${file}: unknown format (expected playwright test --list --reporter=json or one path per line)`, 2);
-  } else {
-    paths = text.split("\n");
-  }
+  if (!data || typeof data !== "object" || !("suites" in data && "config" in data)) throw new Fail(`--list ${file}: unknown format (expected playwright test --list --reporter=json)`, 2);
+  // a file's suite — the path relative to config.rootDir
+  const d = data as Json;
+  const rootDir = str((d.config as Json | null)?.rootDir).replace(/\\/g, "/");
+  const paths = (Array.isArray(d.suites) ? (d.suites as Json[]) : []).map((s) => {
+    const f = (str(s.file) || str(s.title)).replace(/\\/g, "/");
+    return rootDir ? posix.join(rootDir, f) : f;
+  });
   const out = new Set<string>();
-  for (const raw of paths) {
-    const p = raw.trim().replace(/\\/g, "/");
-    if (p) out.add(relative(p, roots));
-  }
+  for (const p of paths) if (p) out.add(relative(p, roots));
   return [...out].sort();
 }
 
@@ -143,30 +126,22 @@ function durations(files: string[], reports: string[]): Map<string, number> {
 }
 
 /**
- * Does the filter of file `a` also take file `b` — by the runner's matching of a filter against a path.
- *
- * - bun test takes a filter starting with `./` as the file's path — only that file; without `./` it would take a file
- *   whose path from the current directory contains the filter, case-sensitively.
- * - Playwright tests the regular expression against the absolute path: `(^|/)<a>$` takes a file whose path ends with
- *   `/<a>`.
+ * Does the filter of file `a` also take file `b`: Playwright tests the regular expression against the absolute path, and
+ * `(^|/)<a>$` takes a file whose path ends with `/<a>`.
  */
-function takes(runner: Runner, a: string, b: string, root: string): boolean {
-  return runner === "playwright" && `${root}/${b}`.endsWith(`/${a}`);
-}
+const takes = (a: string, b: string, root: string): boolean => `${root}/${b}`.endsWith(`/${a}`);
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
-/** The runner's filter of a file: it takes the file and at most files of its group (`groupsOf`). */
-function filterOf(runner: Runner, file: string): string {
-  return runner === "bun" ? `./${file}` : `/(^|\\/)${escapeRe(file)}$/`;
-}
+/** The filter of a file: it takes the file and at most files of its group (`groupsOf`). */
+const filterOf = (file: string): string => `/(^|\\/)${escapeRe(file)}$/`;
 
 /** Files whose filters take one another — groups (a union of the "takes" relation), each by path. */
-function groupsOf(runner: Runner, files: string[], root: string): string[][] {
+function groupsOf(files: string[], root: string): string[][] {
   const parent = files.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
   for (let i = 0; i < files.length; i++)
-    for (let j = 0; j < files.length; j++) if (i !== j && takes(runner, files[i]!, files[j]!, root)) parent[find(j)] = find(i);
+    for (let j = 0; j < files.length; j++) if (i !== j && takes(files[i]!, files[j]!, root)) parent[find(j)] = find(i);
   const groups = new Map<number, string[]>();
   files.forEach((f, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), f]));
   return [...groups.values()];
@@ -212,9 +187,8 @@ export function main(argv: string[]): number {
     const m = /^(\d+)\/(\d+)$/.exec(v.shard ?? "");
     const [k, n] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
     if (!m || k < 1 || k > n) throw new Fail(`--shard: <k>/<n> with 1 ≤ k ≤ n is needed, not «${v.shard ?? ""}»\n${USAGE}`, 2);
-    if (!RUNNERS.includes(v.runner as Runner))
-      throw new Fail(`--runner «${v.runner ?? ""}»: the project's test runner is bun test, e2e — Playwright: the runners are bun and playwright\n${USAGE}`, 2);
-    const runner = v.runner as Runner;
+    if (v.runner !== "playwright")
+      throw new Fail(`--runner «${v.runner ?? ""}»: only playwright — bun test splits its files by durations itself: bun test --shard=${k}/${n} --timings=<file>… --update-timings\n${USAGE}`, 2);
     if (!v.list) throw new Fail(`--list <file|-> is required\n${USAGE}`, 2);
     const root = path.resolve(v.root ?? process.cwd()).replace(/\\/g, "/");
     if (!existsSync(root)) throw new Fail(`--root ${root}: no such directory`, 2);
@@ -226,7 +200,7 @@ export function main(argv: string[]): number {
     // no durations at all — every file weighs the same: the split is by count
     const mean = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1;
     const weight = (f: string): number => measured.get(f) ?? mean;
-    const groups = groupsOf(runner, files, real).map((g) => ({ files: g, weight: g.reduce((s, f) => s + weight(f), 0) }));
+    const groups = groupsOf(files, real).map((g) => ({ files: g, weight: g.reduce((s, f) => s + weight(f), 0) }));
     for (const g of groups)
       if (g.files.length > 1) console.error(`spec-shard: one shard for ${g.files.join(", ")} — the filter of one also takes another`);
     const shards = layout(groups, n);
@@ -238,7 +212,7 @@ export function main(argv: string[]): number {
       const unknown = files.filter((f) => !measured.has(f)).length;
       console.error(`spec-shard: ${count}, ${sec(mine.load)} of ${sec(total)} by the last green run${unknown ? `; ${unknown} without a measurement — the mean, ${sec(mean)}` : ""}`);
     }
-    const out = [...mine.files].sort().map((f) => filterOf(runner, f));
+    const out = [...mine.files].sort().map((f) => filterOf(f));
     if (out.length) process.stdout.write(out.join("\n") + "\n");
     return 0;
   } catch (e) {

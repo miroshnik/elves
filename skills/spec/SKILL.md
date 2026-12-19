@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Specification from tests — the spec canon (canon.md), deterministic scripts and a checks harness. spec-doc builds docs/spec from runner reports (bun test JUnit, Playwright) along tests/capabilities, tests/architecture and tests/standards, with prose from JSDoc; spec-diff prints removed, changed and added test names for the PR body; spec-shard splits CI shards by the last green run's durations, spec-run finds that run; spec-claims checks entry points against the call log; spec-break proves a check can fail; harness.ts — deterministic checks (registry + invariant). When — before creating a PR; in CI on a PR; reading a project's spec; wiring spec into a project's CI; a convention must hold for every item, not an example; proving a test catches a breakage; asked what the system does or which requirements a PR removes — even if "specification" wasn't said.
+description: Specification from tests — the spec canon (canon.md), deterministic scripts and a checks harness. spec-doc builds docs/spec from runner reports (bun test JUnit, Playwright) along tests/capabilities, tests/architecture and tests/standards, with prose from JSDoc; spec-diff prints removed, changed and added test names for the PR body; spec-shard splits Playwright's CI shards by the last green run's durations, spec-run finds that run; spec-claims checks entry points against the call log; spec-break proves a check can fail; harness.ts — deterministic checks (registry + invariant). When — before creating a PR; in CI on a PR; reading a project's spec; wiring spec into a project's CI; a convention must hold for every item, not an example; proving a test catches a breakage; asked what the system does or which requirements a PR removes — even if "specification" wasn't said.
 allowed-tools: Bash(bun *skills/spec/scripts/spec-doc.ts *) Bash(bun *skills/spec/scripts/spec-diff.ts *) Bash(bun run spec:*) Bash(bun *skills/spec/scripts/spec-claims.ts *) Bash(bun *skills/spec/scripts/spec-break.ts *) Bash(bun *skills/spec/scripts/spec-lint.ts *) Bash(git status *) Bash(git diff *)
 ---
 
@@ -19,12 +19,14 @@ per-repository configuration:
   document to stdout);
 - `spec-diff.ts` — test names on the base branch and in HEAD → three lists for
   the PR body: removed, changed, added;
-- `spec-run.ts` — the last green run with the `spec` job's reports, for
-  `spec-shard`: one for all shards of a run (green by its start);
-- `spec-shard.ts` — a CI shard's test files by the last green run's
+- `spec-run.ts` — the last green run with the `spec` job's durations, for
+  CI shards: one for all shards of a run (green by its start);
+- `spec-shard.ts` — a CI shard's Playwright files by the last green run's
   durations, not by the count of tests: greedily, the longest into the
-  lightest shard; the runner gets them as filters instead of `--shard`
-  (`ci.md`, "Shards by durations");
+  lightest shard; the runner gets them as filters instead of `--shard`;
+  bun test splits by durations itself — `bun test --shard=k/n
+  --timings=<a shard's file>… --update-timings` (`ci.md`, "Shards by
+  durations");
 - `spec-claims.ts` — after a run: every entry point is called by a capability
   test (the harness's `journal`, `resetJournal` at the start of the run),
   registry ids don't repeat, journal ids come from the registry; the JUnit
@@ -54,7 +56,7 @@ skill directory: the project's package version is pinned for CI.
 | Moment | Action |
 |---|---|
 | Before a PR | 1. a test run with a report (`bun test` — JUnit; don't run e2e: for the names `bun --bun playwright test --list --reporter=json > .spec-playwright.json` is enough); 2. `spec-doc --strict` with both reports — the tree and the main files are in order (`docs/spec` is in `.gitignore`, not committed); 3. `spec-diff --scenarios <task body>` → the `## Spec (tests)` section (in the project language) with the scenario check, into the PR body |
-| In CI on a PR | shards — `spec-shard` (`ci.md`); run → `spec-doc --strict` (section "spec-doc"); `spec-diff` into the summary |
+| In CI on a PR | shards — `bun test --shard --timings`, Playwright — `spec-shard` (`ci.md`); run → `spec-doc --strict` (section "spec-doc"); `spec-diff` into the summary |
 | Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports (in CI — the run's `docs-spec` artifact) |
 | Asked for documentation, "what does the system do" | `spec-doc <report> --stdout` — one document, files aren't touched |
 | Asked which requirements a PR removed | `spec-diff` — the «Removed» list comes first |
@@ -203,8 +205,8 @@ step with its details — `reference.md`, "Wiring into a repository".
 3. **`docs/spec/` isn't committed**: it is built from a run's reports, CI
    hands it over as the run's artifact (`ci.md`); where it goes next is the
    project's own step.
-4. **CI** — a shard's files from `spec-shard` by the last green run's
-   durations, bun test shards write JUnit reports and Playwright's — blob
+4. **CI** — shards by the last green run's durations (`bun test --shard
+   --timings`, Playwright — `spec-shard`), bun test shards write JUnit reports and Playwright's — blob
    reports, a `spec` job merges Playwright's, builds `docs/spec` with
    `--strict` and uploads it as an artifact, `spec-diff` is a light job of its own: the workflow fragment — `ci.md`;
    with batches — no run on a PR into a batch branch (`ci.md`,
