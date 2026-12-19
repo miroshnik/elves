@@ -78,7 +78,7 @@ export async function collectLint(root: string): Promise<LintFragment[]> {
         [...f.files, ...(f.ignores ?? [])].some((x) => typeof x !== "string")
       )
         throw new Error(
-          `${at}: files — a list of patterns from the project root; a rule for all files goes to [lint.rules] in bunfig.toml`,
+          `${at}: files — a list of patterns from the project root; a standard's rule for all files goes to [lint.rules] in bunfig.toml`,
         );
       out.push(f);
     }
@@ -199,7 +199,7 @@ export async function lintProblems(root: string): Promise<string[]> {
     .sort()
     .map(
       (f) =>
-        `${f}: next to it bun lint applies that config without Bun's default rules — move its rules to [lint] in bunfig.toml and delete it`,
+        `${f}: next to it bun lint applies that config without Bun's default rules — move only the standards' rules to [lint] in bunfig.toml and delete it`,
     );
   const text = bunfigOf(root);
   const lint = lintOf(text);

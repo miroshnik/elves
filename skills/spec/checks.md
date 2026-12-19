@@ -163,15 +163,15 @@ import { lintRules } from "@miroshnik/elves/spec/harness";
 lintRules(it);
 ```
 
-It is red, too, when an `eslint.config.*`, `.eslintrc*` or `.oxlintrc.json` lies
+It is also red when an `eslint.config.*`, `.eslintrc*` or `.oxlintrc.json` lies
 next to `bunfig.toml`: Bun then applies that config without its default rules.
-A rule for all files goes to `[lint.rules]` by hand, an ESLint plugin from npm —
-to `plugins`.
+Only a standard's rule for all files goes to `[lint.rules]`, by hand, its ESLint
+plugin from npm — to `plugins`; otherwise Bun's defaults apply.
 
 Moving from `eslint.config.*`:
 
-1. `bun lint --doctor` names the rules Bun runs itself; the project's base rules
-   go to `[lint.rules]`, the plugins still needed — to `plugins` of `[lint]`.
+1. The project's base rules aren't moved, only those with a spec decision;
+   `bun lint --doctor` lists Bun's own.
 2. In the fragments, `restrict` is imported from
    `@miroshnik/elves/spec/lint-config`; `plugins` and `languageOptions` leave
    them; `boundariesConfig(model)` takes neither a plugin nor `settings`.
