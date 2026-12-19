@@ -44,7 +44,7 @@ function project(scripts: Record<string, string>) {
   writeTree(dir, {
     "package.json": JSON.stringify({
       name: "app",
-      packageManager: "bun@1.4.4",
+      packageManager: "bun@1.5.0",
       scripts,
     }),
   });
@@ -162,7 +162,7 @@ describe("Проверки перед коммитом — одним вызов
     repo.commit({
       "package.json": JSON.stringify({
         name: "app",
-        packageManager: "bun@1.4.4",
+        packageManager: "bun@1.5.0",
         scripts: { test: `${BUN_SUMMARY(1, 0)}; echo >>args.txt` },
       }),
       ".gitignore": "args.txt\n",
@@ -191,7 +191,7 @@ describe("Проверки перед коммитом — одним вызов
     expect(r.stdout).toContain(
       "✅ test <2 test files naming a changed non-module file> — 1 passed",
     );
-    expect(r.stdout.trim().split("\n").at(-1)).toBe("precommit: all 2 green");
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("precommit: all 3 green");
     expect(
       readFileSync(`${dir}/args.txt`, "utf8").trim().split("\n").sort(),
     ).toEqual([
@@ -206,7 +206,7 @@ describe("Проверки перед коммитом — одним вызов
     repo.commit({
       "package.json": JSON.stringify({
         name: "app",
-        packageManager: "bun@1.4.4",
+        packageManager: "bun@1.5.0",
         scripts: { test: "sh test.sh" },
       }),
       ".gitignore": "journal/\n*.started\n",
@@ -238,7 +238,7 @@ describe("Проверки перед коммитом — одним вызов
     ).toEqual([
       "✅ test --changed=main — 1 passed",
       "✅ test <1 test file naming a changed non-module file> — 1 passed",
-      "precommit: all 2 green",
+      "precommit: all 3 green",
     ]);
     expect(r.code).toBe(0);
   });
@@ -248,7 +248,7 @@ describe("Проверки перед коммитом — одним вызов
     repo.commit({
       "package.json": JSON.stringify({
         name: "app",
-        packageManager: "bun@1.4.4",
+        packageManager: "bun@1.5.0",
         scripts: { test: "sh test.sh" },
       }),
       "test.sh": `case "$1" in --changed*) echo 'output of changed';; *) echo 'output of readers';; esac; ${BUN_SUMMARY(0, 1)}; exit 1\n`,
@@ -275,7 +275,7 @@ describe("Проверки перед коммитом — одним вызов
       // bun run дописывает аргументы в конец команды: ветвление по ним — в файле скрипта
       "package.json": JSON.stringify({
         name: "app",
-        packageManager: "bun@1.4.4",
+        packageManager: "bun@1.5.0",
         scripts: { test: "sh test.sh" },
       }),
       "test.sh": `case "$1" in --changed*) ${BUN_SUMMARY(0, 0)};; *) ${unmatched};; esac\n`,
@@ -288,6 +288,51 @@ describe("Проверки перед коммитом — одним вызов
       "✅ test <1 test file naming a changed non-module file> — none of them the test script runs",
     );
     expect(r.code).toBe(0);
+  });
+
+  it("`elves precommit` проверяет и формат — `bun fmt --check` по файлам, изменённым от базы: неотформатированный файл — красная строка с его именем", () => {
+    const repo = gitRepo(dir, { init: false });
+    repo.commit({
+      // скрипт fmt проекта пишет файлы — проверка идёт мимо него
+      "package.json": JSON.stringify({
+        name: "app",
+        scripts: { lint: "true", fmt: "touch written" },
+      }),
+      "src/old.ts": "export const old = 'долг базы'\n",
+      "src/a.ts": "export const a = 1;\n",
+    });
+    repo.git("checkout", "-q", "-b", "feat");
+    repo.commit({ "src/a.ts": "export const a = {b:1}\n" });
+    const untracked = "export const b  = 2;\n";
+    writeTree(dir, { "src/b.ts": untracked, "docs/c.md": "*  пункт\n" });
+    let r = precommit();
+    expect(r.code).toBe(1);
+    expect(stripTime(r.stdout)).toContain(
+      "❌ bun fmt --check — not formatted: docs/c.md, src/a.ts, src/b.ts",
+    );
+    expect(r.stdout).not.toContain("src/old.ts");
+    expect(stripTime(r.stdout).at(-1)).toBe("precommit: 1 of 2 failed — fmt");
+    // проверка, а не правка
+    expect(readFileSync(`${dir}/src/b.ts`, "utf8")).toBe(untracked);
+    expect(existsSync(`${dir}/written`)).toBe(false);
+
+    writeTree(dir, {
+      "src/a.ts": "export const a = { b: 1 };\n",
+      "src/b.ts": "export const b = 2;\n",
+      "docs/c.md": "- пункт\n",
+    });
+    r = precommit();
+    expect(stripTime(r.stdout)).toContain("✅ bun fmt --check — ok");
+    expect(r.code).toBe(0);
+  });
+
+  it("базы нет — формат не проверен: строка ○, а не провал", () => {
+    project({ lint: "true" });
+    const r = runScript("precommit", [], dir);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(
+      "○ bun fmt --check — not checked: no common commit with origin/main",
+    );
   });
 
   it("без package.json — ошибка вызова, код 2", () => {
@@ -371,10 +416,14 @@ describe("Повтор после зелёного прогона стоит с�
     expect(on).toBeDefined();
     expect(repo.git("diff", "--name-only", on!, sha)).toBe("");
     expect(stripTime(r.stdout)).toEqual([
-      ...["lint", "typecheck", "test:spec", "test --changed=main"].map(
-        (n) => `✅ ${n} — already green on ${on}`,
-      ),
-      "precommit: all 4 green",
+      ...[
+        "lint",
+        "bun fmt --check",
+        "typecheck",
+        "test:spec",
+        "test --changed=main",
+      ].map((n) => `✅ ${n} — already green on ${on}`),
+      "precommit: all 5 green",
     ]);
 
     // правка документа — не вход проверки типов; test — от зелёного снимка, а не от базы
@@ -410,13 +459,17 @@ describe("Повтор после зелёного прогона стоит с�
   it("упавшая проверка пометки не получает: повтор запускает её снова, зелёные соседи — нет", () => {
     const repo = branch();
     writeTree(dir, {
-      "package.json": JSON.stringify({
-        name: "app",
-        scripts: {
-          lint: recorded("lint"),
-          typecheck: `${recorded("typecheck")}; exit 1`,
+      "package.json": `${JSON.stringify(
+        {
+          name: "app",
+          scripts: {
+            lint: recorded("lint"),
+            typecheck: `${recorded("typecheck")}; exit 1`,
+          },
         },
-      }),
+        null,
+        2,
+      )}\n`,
     });
     repo.commit({}, "red typecheck");
     expect(precommit().code).toBe(1);
@@ -425,7 +478,7 @@ describe("Повтор после зелёного прогона стоит с�
     expect(r.code).toBe(1);
     expect(ran()).toEqual({ lint: [], typecheck: [""], spec: [], test: [] });
     expect(stripTime(r.stdout).at(-1)).toBe(
-      "precommit: 1 of 2 failed — typecheck",
+      "precommit: 1 of 3 failed — typecheck",
     );
   });
 
@@ -517,7 +570,7 @@ describe("Оборванный прогон виден сразу", () => {
       ["SIGHUP", 129],
     ] as const) {
       rmSync(`${dir}/.git/elves-precommit.json`, { force: true });
-      const r = await interrupt(signal, ["✅ lint"]);
+      const r = await interrupt(signal, ["✅ lint", "✅ bun fmt --check"]);
       expect({
         signal,
         code: r.code,
@@ -551,7 +604,7 @@ describe("Новая точка входа без теста capability — до
   /** Проект с настоящими bun test, журналом и реестром: действие `src/actions/<имя>.ts` пишет вызов в журнал. */
   const HARNESS = JSON.stringify(path.join(SCRIPTS, "harness.ts"));
   const action = (name: string) =>
-    `import { journal } from ${HARNESS};\nexport const ${name} = () => { journal("${name}"); return 1; };\n`;
+    `import { journal } from ${HARNESS};\nexport const ${name} = () => {\n  journal("${name}");\n  return 1;\n};\n`;
   const testSource = (name: string, mock = false) =>
     [
       `import { expect, it${mock ? ", mock" : ""} } from "bun:test";`,
@@ -561,11 +614,13 @@ describe("Новая точка входа без теста capability — до
           ]
         : []),
       `const { ${name} } = await import("../../../src/actions/${name}.ts");`,
-      `it("${name}", () => { expect(${name}()).toBe(1); });`,
+      `it("${name}", () => {`,
+      `  expect(${name}()).toBe(1);`,
+      "});",
       "",
     ].join("\n");
   const ENTRIES =
-    'import { readdirSync } from "node:fs";\nexport default () => readdirSync("src/actions").map((f) => f.replace(".ts", ""));\n';
+    'import { readdirSync } from "node:fs";\nexport default () =>\n  readdirSync("src/actions").map((f) => f.replace(".ts", ""));\n';
   function app(files: Record<string, string> = {}) {
     const repo = gitRepo(dir, { init: false });
     repo.commit({
@@ -606,7 +661,7 @@ describe("Новая точка входа без теста capability — до
     );
     expect(r.stdout).not.toContain("old is not called");
     expect(stripTime(r.stdout).at(-1)).toBe(
-      "precommit: 1 of 2 failed — spec:claims",
+      "precommit: 1 of 3 failed — spec:claims",
     );
     // временного worktree базы не осталось, отчёта о части реестра — тоже
     expect(repo.git("worktree", "list").split("\n")).toHaveLength(1);
@@ -672,7 +727,7 @@ describe("Новая точка входа без теста capability — до
     expect(r.stdout).toMatch(
       /^○ spec:claims — no registry tests\/standards\/entry-points\/entries\.ts on [0-9a-f]{7}/m,
     );
-    expect(stripTime(r.stdout).at(-1)).toBe("precommit: all 1 green");
+    expect(stripTime(r.stdout).at(-1)).toBe("precommit: all 2 green");
     expect(r.code).toBe(0);
   });
 });
