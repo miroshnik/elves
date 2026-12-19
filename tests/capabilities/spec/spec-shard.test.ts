@@ -16,92 +16,91 @@ let cleanup: () => void;
 beforeEach(() => ({ dir, cleanup } = tmpDir()));
 afterEach(() => cleanup());
 
-/** Файлы прогона — список по строке на путь; возвращает имя файла списка. */
-function list(files: string[], name = "list.txt"): string {
-  writeTree(dir, { [name]: files.join("\n") + "\n" });
+/** Файлы прогона — листинг Playwright (`playwright test --list --reporter=json`); возвращает имя файла листинга. */
+function list(files: string[], name = "list.json", rootDir = ""): string {
+  writeTree(dir, { [name]: JSON.stringify({ config: { rootDir }, suites: files.map((file) => ({ title: file, file, specs: [] })) }) });
   return name;
 }
 
 // пути в отчёте — абсолютные чужой машины: артефакт прошлого прогона CI
 const CI = "/home/runner/work/app/app";
 
-/** JUnit bun test прошлого прогона: файл → длительность, с; пути — от корня проекта, как их пишет bun test. */
-function bunReport(seconds: Record<string, number>, name = "report.xml"): string {
-  const suites = Object.entries(seconds).map(
-    ([file, s]) => `  <testsuite name="${file}" file="${file}" tests="1" time="${s}">\n    <testcase name="работает" time="${s}" file="${file}" line="3" />\n  </testsuite>\n`,
-  );
-  writeTree(dir, { [name]: `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test">\n${suites.join("")}</testsuites>\n` });
+/** JSON Playwright прошлого прогона: файл → длительность, с. */
+function lastReport(seconds: Record<string, number>, name = "report.json"): string {
+  const suites = Object.entries(seconds).map(([file, s]) => ({ title: file, file, specs: [{ title: "работает", tests: [{ projectName: "app", results: [{ duration: s * 1000 }] }] }] }));
+  writeTree(dir, { [name]: JSON.stringify({ config: { rootDir: CI }, suites }) });
   return name;
 }
 
 /** Шард k из n: код, фильтры из stdout, stderr. */
 function shard(k: number, n: number, ...args: string[]) {
-  const r = runScript("spec-shard", ["--shard", `${k}/${n}`, ...args], dir);
+  const r = runScript("spec-shard", ["--shard", `${k}/${n}`, "--runner", "playwright", ...args], dir);
   return { ...r, filters: r.stdout.split("\n").filter(Boolean) };
 }
 const shards = (n: number, ...args: string[]) => Array.from({ length: n }, (_, i) => shard(i + 1, n, ...args));
-/** Фильтр bun test файла — его путь с `./`. */
-const bun = (file: string) => `./${file}`;
+/** Фильтр файла: регулярное выражение Playwright до конца пути. */
+const pw = (file: string) => `/(^|\\/)${file.replace(/[./]/g, "\\$&")}$/`;
 
 const HEAVY = "tests/capabilities/video";
 const LIGHT = "tests/capabilities/login";
 
 // подряд по пути: первый шард — a, b, c (60 с), второй — d и оба тяжёлых (210 с)
 const SECONDS = {
-  [`${HEAVY}/encode.test.ts`]: 100,
-  [`${HEAVY}/transcode.test.ts`]: 90,
-  [`${LIGHT}/a.test.ts`]: 20,
-  [`${LIGHT}/b.test.ts`]: 20,
-  [`${LIGHT}/c.test.ts`]: 20,
-  [`${LIGHT}/d.test.ts`]: 20,
+  [`${HEAVY}/encode.e2e.ts`]: 100,
+  [`${HEAVY}/transcode.e2e.ts`]: 90,
+  [`${LIGHT}/a.e2e.ts`]: 20,
+  [`${LIGHT}/b.e2e.ts`]: 20,
+  [`${LIGHT}/c.e2e.ts`]: 20,
+  [`${LIGHT}/d.e2e.ts`]: 20,
 };
 
 /**
- * Флаг раннера `--shard` на время не смотрит: Playwright делит сьют подряд по числу тестов, и тяжёлые тесты одной
- * папки достаются одному шарду. Раскладка `spec-shard` жадная: файлы от самого долгого — в самый лёгкий шард, по
+ * Флаг Playwright `--shard` на время не смотрит: он делит сьют подряд по числу тестов, и тяжёлые тесты одной
+ * папки достаются одному шарду. `bun test` делит файлы по временам сам (`--shard` с `--timings`). Раскладка `spec-shard` жадная: файлы от самого долгого — в самый лёгкий шард, по
  * длительностям из отчётов прошлого зелёного прогона.
  */
 describe("Шард CI получает файлы по длительностям прошлого прогона, а не по числу тестов", () => {
   it("шард получает файлы по длительностям прошлого прогона, а не подряд по пути", () => {
-    const [one, two] = shards(2, "--runner", "bun", "--list", list(Object.keys(SECONDS)), "--report", bunReport(SECONDS));
-    expect(one!.filters).toEqual([`${LIGHT}/b.test.ts`, `${LIGHT}/d.test.ts`, `${HEAVY}/encode.test.ts`].map(bun));
-    expect(two!.filters).toEqual([`${LIGHT}/a.test.ts`, `${LIGHT}/c.test.ts`, `${HEAVY}/transcode.test.ts`].map(bun));
+    const [one, two] = shards(2, "--list", list(Object.keys(SECONDS)), "--report", lastReport(SECONDS));
+    expect(one!.filters).toEqual([`${LIGHT}/b.e2e.ts`, `${LIGHT}/d.e2e.ts`, `${HEAVY}/encode.e2e.ts`].map(pw));
+    expect(two!.filters).toEqual([`${LIGHT}/a.e2e.ts`, `${LIGHT}/c.e2e.ts`, `${HEAVY}/transcode.e2e.ts`].map(pw));
     expect([one!.code, one!.stderr]).toEqual([0, "spec-shard: shard 1/2 — 3 of 6 files, 140 s of 270 s by the last green run\n"]);
     expect([two!.code, two!.stderr]).toEqual([0, "spec-shard: shard 2/2 — 3 of 6 files, 130 s of 270 s by the last green run\n"]);
   });
 
   it("каждый тестовый файл попадает ровно в один шард", () => {
-    const files = Array.from({ length: 25 }, (_, i) => `tests/capabilities/f${String(i).padStart(2, "0")}/f.test.ts`);
+    const files = Array.from({ length: 25 }, (_, i) => `tests/capabilities/f${String(i).padStart(2, "0")}/f.e2e.ts`);
     // пять файлов без замера — новые
     const seconds = Object.fromEntries(files.slice(5).map((f, i) => [f, ((i * 7) % 13) + 1]));
-    const got = shards(4, "--runner", "bun", "--list", list(files), "--report", bunReport(seconds)).flatMap((s) => s.filters);
-    expect(got.sort()).toEqual(files.map(bun));
+    const got = shards(4, "--list", list(files), "--report", lastReport(seconds)).flatMap((s) => s.filters);
+    expect(got.sort()).toEqual(files.map(pw));
   });
 
   it("файл без замера получает среднюю длительность и попадает в шард", () => {
-    const report = bunReport({ [`${LIGHT}/a.test.ts`]: 40, [`${LIGHT}/b.test.ts`]: 20, [`${LIGHT}/c.test.ts`]: 20 });
+    const report = lastReport({ [`${LIGHT}/a.e2e.ts`]: 40, [`${LIGHT}/b.e2e.ts`]: 20, [`${LIGHT}/c.e2e.ts`]: 20 });
     // new — новый, весит среднее ≈27 с: a (40) — в первый шард, new — во второй, b — к new, c — к a; без веса new ушёл бы к a
-    const files = [`${LIGHT}/a.test.ts`, `${LIGHT}/b.test.ts`, `${LIGHT}/c.test.ts`, `${LIGHT}/new.test.ts`];
-    const [one, two] = shards(2, "--runner", "bun", "--list", list(files), "--report", report);
-    expect(one!.filters).toEqual([`${LIGHT}/a.test.ts`, `${LIGHT}/c.test.ts`].map(bun));
-    expect(two!.filters).toEqual([`${LIGHT}/b.test.ts`, `${LIGHT}/new.test.ts`].map(bun));
+    const files = [`${LIGHT}/a.e2e.ts`, `${LIGHT}/b.e2e.ts`, `${LIGHT}/c.e2e.ts`, `${LIGHT}/new.e2e.ts`];
+    const [one, two] = shards(2, "--list", list(files), "--report", report);
+    expect(one!.filters).toEqual([`${LIGHT}/a.e2e.ts`, `${LIGHT}/c.e2e.ts`].map(pw));
+    expect(two!.filters).toEqual([`${LIGHT}/b.e2e.ts`, `${LIGHT}/new.e2e.ts`].map(pw));
     expect(two!.stderr).toContain("1 without a measurement — the mean, 27 s");
   });
 
   it("без отчёта прошлого прогона файлы делятся поровну по числу", () => {
-    const files = Array.from({ length: 7 }, (_, i) => `${LIGHT}/${i}.test.ts`);
-    for (const report of [["--report", ".spec-last/.spec-report-1.xml"], []]) {
-      const got = shards(3, "--runner", "bun", "--list", list(files), ...report);
+    const files = Array.from({ length: 7 }, (_, i) => `${LIGHT}/${i}.e2e.ts`);
+    for (const report of [["--report", ".spec-last/.spec-playwright.json"], []]) {
+      const got = shards(3, "--list", list(files), ...report);
       expect(got.map((s) => s.filters.length)).toEqual([3, 2, 2]);
       expect(got.map((s) => s.code)).toEqual([0, 0, 0]);
       expect(got[0]!.stderr).toContain("no durations of the last green run — the files are split equally by count; shard 1/3 — 3 of 7 files");
-      if (report.length) expect(got[0]!.stderr).toContain("no report .spec-last/.spec-report-1.xml — no durations from it");
+      if (report.length) expect(got[0]!.stderr).toContain("no report .spec-last/.spec-playwright.json — no durations from it");
     }
   });
 
-  it("длительности файлов читаются из отчётов bun test и Playwright", () => {
+  it("длительность файла в отчёте Playwright — все результаты его тестов: проекты, повторы, вложенный describe", () => {
+    const file = "tests/capabilities/checkout/checkout.e2e.ts";
     writeTree(dir, {
-      // Playwright: все результаты тестов файла — проекты и повтор, вложенный describe тоже (10 + 15 + 20 + 5 с)
+      // 10 + 15 + 20 + 5 с
       "playwright.json": JSON.stringify({
         config: { rootDir: `${CI}/tests` },
         suites: [
@@ -113,69 +112,66 @@ describe("Шард CI получает файлы по длительностя�
           },
         ],
       }),
-      // bun test: time набора файла, вложенный describe его не удваивает
-      "bun.xml":
-        '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test" tests="2" time="42.1">\n' +
-        '  <testsuite name="tests/capabilities/cli/cli.test.ts" file="tests/capabilities/cli/cli.test.ts" tests="2" time="42">\n' +
-        '    <testsuite name="запуск" file="tests/capabilities/cli/cli.test.ts" line="3" tests="1" time="40">\n' +
-        '      <testcase name="печатает справку" time="40" file="tests/capabilities/cli/cli.test.ts" line="4" />\n' +
-        "    </testsuite>\n" +
-        '    <testcase name="выходит с кодом 0" time="2" file="tests/capabilities/cli/cli.test.ts" line="9" />\n' +
-        "  </testsuite>\n</testsuites>\n",
     });
-    for (const [runner, report, file, seconds] of [
-      ["playwright", "playwright.json", "tests/capabilities/checkout/checkout.e2e.ts", 50],
-      ["bun", "bun.xml", "tests/capabilities/cli/cli.test.ts", 42],
+    const r = shard(1, 1, "--list", list([file]), "--report", "playwright.json");
+    expect([r.code, r.stderr]).toEqual([0, "spec-shard: shard 1/1 — 1 of 1 files, 50 s of 50 s by the last green run\n"]);
+  });
+
+  // bun test делит свои шарды сам (#832), JSON Vitest и Jest — не отчёт проекта (эпик #906)
+  it("отчёт не Playwright — JUnit bun test, JSON Vitest или Jest (testResults) — код 2", () => {
+    const file = `${LIGHT}/a.e2e.ts`;
+    writeTree(dir, {
+      "vitest.json": JSON.stringify({ testResults: [{ name: `${CI}/${file}`, startTime: 0, endTime: 5_000, assertionResults: [{ duration: 5_000 }] }] }),
+      "bun.xml": `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test"><testsuite name="${file}" file="${file}" tests="1" time="5"><testcase name="работает" time="5" file="${file}" /></testsuite></testsuites>\n`,
+    });
+    for (const [report, why] of [
+      ["vitest.json", "unknown report format (expected JUnit XML from bun test or Playwright JSON)"],
+      ["bun.xml", "a JUnit report (expected Playwright JSON; bun test splits its shards itself — --shard with --timings)"],
     ] as const) {
-      const r = shard(1, 1, "--runner", runner, "--list", list([file]), "--report", report);
-      expect([report, r.code, r.stderr]).toEqual([report, 0, `spec-shard: shard 1/1 — 1 of 1 files, ${seconds} s of ${seconds} s by the last green run\n`]);
+      const r = shard(1, 1, "--list", list([file]), "--report", report);
+      expect([r.code, r.stdout, r.stderr]).toEqual([2, "", `spec-shard: --report ${report}: ${why}\n`]);
     }
   });
 
-  // тесты проекта — bun test, e2e — Playwright (эпик #906): JSON Vitest и Jest — не отчёт, а ошибка вызова
-  it("отчёт Vitest или Jest (testResults) — код 2: отчёты — JUnit bun test и JSON Playwright", () => {
-    const file = `${LIGHT}/a.test.ts`;
-    writeTree(dir, { "vitest.json": JSON.stringify({ testResults: [{ name: `${CI}/${file}`, startTime: 0, endTime: 5_000, assertionResults: [{ duration: 5_000 }] }] }) });
-    const r = shard(1, 1, "--runner", "bun", "--list", list([file]), "--report", "vitest.json");
-    expect([r.code, r.stdout]).toEqual([2, ""]);
-    expect(r.stderr).toBe("spec-shard: --report vitest.json: unknown report format (expected JUnit XML from bun test or Playwright JSON)\n");
-  });
-
   it("одни и те же входные данные дают одни и те же шарды", () => {
-    const files = Array.from({ length: 12 }, (_, i) => `tests/capabilities/c${i % 4}/f${i}.test.ts`);
+    const files = Array.from({ length: 12 }, (_, i) => `tests/capabilities/c${i % 4}/f${i}.e2e.ts`);
     // равные длительности — ничьи решает путь, а не порядок списка
-    const report = bunReport(Object.fromEntries(files.map((f, i) => [f, i % 3 ? 10 : 25])));
-    const run = (listName: string) => shards(3, "--runner", "playwright", "--list", listName, "--report", report).map((s) => s.stdout);
+    const report = lastReport(Object.fromEntries(files.map((f, i) => [f, i % 3 ? 10 : 25])));
+    const run = (listName: string) => shards(3, "--list", listName, "--report", report).map((s) => s.stdout);
     const first = run(list(files));
     expect(run(list(files))).toEqual(first);
-    expect(run(list([...files].reverse(), "reversed.txt"))).toEqual(first);
+    expect(run(list([...files].reverse(), "reversed.json"))).toEqual(first);
   });
 
-  it("список файлов — по строке на путь, абсолютные пути — от корня", () => {
-    const root = realpathSync(dir);
-    const r = shard(1, 1, "--runner", "bun", "--list", list([`${root}/${LIGHT}/b.test.ts`, `${root}/${LIGHT}/a.test.ts`]));
-    expect([r.code, r.filters]).toEqual([0, [`${LIGHT}/a.test.ts`, `${LIGHT}/b.test.ts`].map(bun)]);
+  it("список — листинг Playwright, его абсолютные пути — от корня; по строке на путь или другой JSON — код 2", () => {
+    const r = shard(1, 1, "--list", list([`${LIGHT}/b.e2e.ts`, `${LIGHT}/a.e2e.ts`], "list.json", realpathSync(dir)));
+    expect([r.code, r.filters]).toEqual([0, [`${LIGHT}/a.e2e.ts`, `${LIGHT}/b.e2e.ts`].map(pw)]);
+    writeTree(dir, { "lines.txt": `${LIGHT}/a.e2e.ts\n`, "other.json": "{}" });
+    for (const name of ["lines.txt", "other.json"]) {
+      const other = shard(1, 1, "--list", name);
+      expect([other.code, other.stdout, other.stderr]).toEqual([2, "", `spec-shard: --list ${name}: unknown format (expected playwright test --list --reporter=json)\n`]);
+    }
   });
 
   it("шард вне 1…n, неизвестный раннер или нет списка — ошибка вызова, код 2", () => {
-    const files = list([`${LIGHT}/a.test.ts`]);
+    const files = list([`${LIGHT}/a.e2e.ts`]);
     for (const args of [
-      ["--shard", "4/3", "--runner", "bun", "--list", files],
+      ["--shard", "4/3", "--runner", "playwright", "--list", files],
       ["--shard", "1/2", "--runner", "mocha", "--list", files],
-      ["--shard", "1/2", "--runner", "bun"],
+      ["--shard", "1/2", "--runner", "playwright"],
     ]) {
       const r = runScript("spec-shard", args, dir);
       expect([args.join(" "), r.code, r.stdout]).toEqual([args.join(" "), 2, ""]);
     }
   });
 
-  // эпик #906: тесты проекта — bun test, e2e — Playwright; ветки раннеров Vitest и Jest нет, --runner jest — так же
-  it("`spec-shard --runner vitest` — код 2 и строка: раннер проекта — `bun test`; раннеры — `bun` и `playwright` (ветку `bun` убирает #832)", () => {
-    const files = list([`${LIGHT}/a.test.ts`]);
-    for (const runner of ["vitest", "jest"]) {
-      const r = runScript("spec-shard", ["--shard", "1/1", "--runner", runner, "--list", files], dir);
+  // ветки bun в spec-shard нет (#832): bun test делит файлы по временам сам; Vitest и Jest — не раннеры проекта (#906)
+  it("`spec-shard --runner bun` — код 2 и строка с заменой: `bun test --shard=k/n --timings=<file>… --update-timings`; vitest и jest — так же", () => {
+    const files = list([`${LIGHT}/a.e2e.ts`]);
+    for (const runner of ["bun", "vitest", "jest"]) {
+      const r = runScript("spec-shard", ["--shard", "2/3", "--runner", runner, "--list", files], dir);
       expect([runner, r.code, r.stdout]).toEqual([runner, 2, ""]);
-      expect(r.stderr).toStartWith(`spec-shard: --runner «${runner}»: the project's test runner is bun test, e2e — Playwright: the runners are bun and playwright\n`);
+      expect(r.stderr).toStartWith(`spec-shard: --runner «${runner}»: only playwright — bun test splits its files by durations itself: bun test --shard=2/3 --timings=<file>… --update-timings\n`);
     }
   });
 });
@@ -217,17 +213,7 @@ function playwrightList(out: string, filters: string[] = []): Record<string, str
 function playwrightShards(n: number): Record<string, string[]>[] {
   playwrightProject();
   playwrightList(".spec-files.json");
-  return Array.from({ length: n }, (_, i) => playwrightList(`shard-${i + 1}.json`, shard(i + 1, n, "--runner", "playwright", "--list", ".spec-files.json").filters));
-}
-
-/** Файлы, которые прогнал настоящий `bun test` во временном проекте по фильтрам, — по его JUnit. */
-function bunRan(filters: string[]): string[] {
-  const out = path.join(dir, ".bun-ran.xml");
-  const r = spawnSync(process.execPath, ["test", ...filters, "--reporter=junit", `--reporter-outfile=${out}`], { cwd: dir, encoding: "utf8" });
-  expect([filters.join(" "), exitOf(r)]).toEqual([filters.join(" "), 0]);
-  const xml = readFileSync(out, "utf8");
-  rmSync(out);
-  return [...new Set([...xml.matchAll(/<testcase [^>]*\bfile="([^"]+)"/g)].map((m) => m[1]!))].sort();
+  return Array.from({ length: n }, (_, i) => playwrightList(`shard-${i + 1}.json`, shard(i + 1, n, "--list", ".spec-files.json").filters));
 }
 
 describe("Фильтры шарда — ровно его файлы", () => {
@@ -242,21 +228,6 @@ describe("Фильтры шарда — ровно его файлы", () => {
     expect(got.flat().sort()).toEqual([...E2E].sort());
     expect(got.find((s) => s.includes("e2e/a.spec.ts"))).toContain("e2e/sub/e2e/a.spec.ts");
     expect(got.find((s) => s.includes("e2e/a.spec.ts"))).not.toContain("e2e/a.spec.tsx");
-  });
-
-  /**
-   * bun test берёт файл, путь которого от текущего каталога содержит фильтр, с учётом регистра, — а фильтр с `./` берёт
-   * как путь файла: ровно его. Поэтому фильтр bun — путь с `./`, и склеивать файлы в один шард не нужно.
-   */
-  it("bun test берёт по фильтрам шарда ровно его файлы: фильтр — путь с `./`, а не подстрока пути", () => {
-    // без ./ фильтр tests/a.test.ts взял бы и packages/web/tests/a.test.ts, а tests/d.test.ts — и tests/d.test.tsx
-    const files = ["tests/a.test.ts", "packages/web/tests/a.test.ts", "tests/d.test.ts", "tests/d.test.tsx", "tests/b.test.ts"];
-    writeTree(dir, Object.fromEntries(files.map((f) => [f, `import { test } from "bun:test";\n\ntest("${f}", () => {});\n`])));
-    // шардов столько же, сколько файлов: у каждого шарда — один файл
-    const got = shards(files.length, "--runner", "bun", "--list", list(files));
-    expect(got.map((s) => s.filters.length)).toEqual(files.map(() => 1));
-    expect(got.filter((s) => s.stderr.includes("one shard for"))).toEqual([]);
-    expect(got.map((s) => bunRan(s.filters))).toEqual(got.map((s) => s.filters.map((f) => f.replace(/^\.\//, ""))));
   });
 
   /** Вход перед тестами — проект-зависимость: раннер добавляет его в шард без фильтров, его файл в фильтрах не нужен. */
@@ -307,7 +278,7 @@ const START = `api repos/{owner}/{repo}/actions/runs/${RUN}/attempts/1`;
 const runCalls = (...ids: number[]) => ids.map((id) => `api repos/{owner}/{repo}/actions/runs/${id}`);
 
 /**
- * Отчёты прошлого прогона — артефакт `spec-reports` джоба `spec`: слитые отчёты раннеров. Он выкладывается, только
+ * Отчёты прошлого прогона — артефакт `spec-reports` джоба `spec`: времена bun test и отчёт Playwright. Он выкладывается, только
  * когда тесты прошли, но исход прогона доказывает отдельный запрос: `spec-run --artifact` берёт новейший прогон этого
  * репозитория с исходом `success` и не ждёт идущий — до его исхода берётся прошлый зелёный.
  */
@@ -412,86 +383,121 @@ describe("Шарды одного прогона берут длительнос
   });
 });
 
-/** Шаги джоба с матрицей шардов из шаблона CI (`ci.md`). */
-function templateSteps(job: "unit" | "e2e") {
+/** Шаги джоба из шаблона CI (`ci.md`). */
+function templateSteps(job: "unit" | "e2e" | "spec") {
   const [doc] = documentsOf("skills/spec/ci.md", readFragmentFile("skills/spec/ci.md"));
-  const workflow = Bun.YAML.parse(doc!.text) as { jobs: Record<string, { steps: { run?: string; "continue-on-error"?: unknown }[] }> };
+  const workflow = Bun.YAML.parse(doc!.text) as { jobs: Record<string, { steps: { run?: string; with?: { name?: string; path?: string }; "continue-on-error"?: unknown }[] }> };
   return workflow.jobs[job]!.steps;
 }
 
-/** Вызов spec-shard в шаге шаблона — скрипт пакета проекта (`node_modules/.bin/elves spec-shard`, #559). */
-const SHARD_CALL = /\belves spec-shard\b/;
+/** Шаг `run` шарда из шаблона CI (`ci.md`): джоб с матрицей шардов, шаг, который запускает раннер. */
+const shardStep = (job: "unit" | "e2e", call: RegExp): string => templateSteps(job).map((s) => s.run ?? "").find((r) => call.test(r))!;
 
-/** Шаг `run` шарда из шаблона CI (`ci.md`): джоб с матрицей шардов, шаг, который зовёт spec-shard. */
-function shardStep(job: "unit" | "e2e"): string {
-  const runs = templateSteps(job).map((s) => s.run ?? "");
-  expect(runs.filter((r) => /--shard[= ]\$\{\{ matrix\.shard/.test(r) && !SHARD_CALL.test(r))).toEqual([]);
-  return runs.find((r) => SHARD_CALL.test(r))!;
-}
-
-// bun — заглушка раннеров: листинг Playwright (`bun --bun playwright test --list`) отдаёт готовый список, запуск
-// Playwright и скрипта test проекта (`bun run test …`) пишет в runs аргументы, по строке на каждый; остальное — spec-run
-// и spec-shard пакета (`bun --no-env-file node_modules/.bin/elves …`) — идёт настоящему bun
+// bun — заглушка раннера e2e: листинг Playwright (`bun --bun playwright test --list`) отдаёт готовый список, запуск
+// пишет в runs аргументы, по строке на каждый; остальное — spec-shard пакета (`bun --no-env-file
+// node_modules/.bin/elves …`) — идёт настоящему bun
 const FAKE_BUN = `#!/usr/bin/env bash
 if [ "$1 $2" = "--bun playwright" ] && [[ " $* " == *" --list "* ]]; then
   [ -z "$PLAYWRIGHT_JSON_OUTPUT_NAME" ] || cp "$FAKE_BIN/list.json" "$PLAYWRIGHT_JSON_OUTPUT_NAME"
   exit 0
 fi
-if [ "$1 $2" = "--bun playwright" ] || [ "$1 $2" = "run test" ]; then
+if [ "$1 $2" = "--bun playwright" ]; then
   printf '%s\\n' "$@" > "$FAKE_BIN/runs"
   exit 0
 fi
 exec "${process.execPath}" "$@"
 `;
 
+/** Шаг `run` шаблона с подставленным шардом k из n в bash -e — оболочке шага GitHub Actions; `bin` — первым в PATH. */
+function runStep(step: string, k: number, n: number, bin = path.dirname(process.execPath)) {
+  const script = step.replaceAll("${{ matrix.shard }}", String(k)).replaceAll("${{ strategy.job-total }}", String(n));
+  const env = { ...process.env, PATH: `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`, FAKE_BIN: bin };
+  return spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env });
+}
+
 /**
- * Шаг шарда k из n шаблона в проекте с пакетом Elves: `node_modules/.bin/elves` — bin этого клона, как его кладёт
- * `bun install`; аргументы раннера — строки файла `runs`, который пишет его запуск (null — раннер не запускался);
- * `bin` — первым в PATH.
+ * Шаг шарда e2e с заглушкой bun, её листинг Playwright — `listing`, в проекте с пакетом Elves:
+ * `node_modules/.bin/elves` — bin этого клона, как его кладёт `bun install`. Ответ — аргументы раннера, null — он не
+ * запускался.
  */
-function runStep(step: string, k: number, n: number, runs: string, bin = path.join(dir, "bin")): string[] | null {
+function e2eStep(k: number, n: number, listing: unknown): string[] | null {
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeTree(bin, { bun: FAKE_BUN, "list.json": JSON.stringify(listing) });
+  chmodSync(path.join(bin, "bun"), 0o755);
   const elves = path.join(dir, "node_modules/.bin/elves");
   if (!existsSync(elves)) {
     mkdirSync(path.dirname(elves), { recursive: true });
     symlinkSync(path.join(REPO, "bin/elves.ts"), elves);
   }
-  const script = step.replaceAll("${{ matrix.shard }}", String(k)).replaceAll("${{ strategy.job-total }}", String(n));
-  const env = { ...process.env, PATH: `${bin}:${path.dirname(process.execPath)}:${process.env.PATH}`, FAKE_BIN: bin };
-  // bash -e — оболочка шага run в GitHub Actions
-  const r = spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env });
+  const r = runStep(shardStep("e2e", /\belves spec-shard\b/), k, n, bin);
   expect([exitOf(r), r.stderr.includes("spec-shard: ")]).toEqual([0, true]);
+  const runs = path.join(bin, "runs");
   if (!existsSync(runs)) return null;
   const args = readFileSync(runs, "utf8").split("\n").slice(0, -1);
   rmSync(runs);
   return args;
 }
 
-/** Шаг шарда джоба шаблона с заглушкой bun: её листинг Playwright — `listing`. */
-function bunStep(job: "unit" | "e2e", k: number, n: number, listing: unknown = {}): string[] | null {
-  const bin = path.join(dir, "bin");
-  mkdirSync(bin, { recursive: true });
-  writeTree(bin, { bun: FAKE_BUN, "list.json": JSON.stringify(listing) });
-  chmodSync(path.join(bin, "bun"), 0o755);
-  return runStep(shardStep(job), k, n, path.join(bin, "runs"), bin);
+/** Файлы, которые прогнал шард k, — по его JUnit; шард без файлов отчёта не пишет. */
+function ranIn(k: number): string[] {
+  const report = path.join(dir, `.spec-report-${k}.xml`);
+  if (!existsSync(report)) return [];
+  return [...new Set([...readFileSync(report, "utf8").matchAll(/<testcase [^>]*\bfile="([^"]+)"/g)].map((m) => m[1]!))].sort();
 }
 
-describe("Шаблон CI передаёт раннеру файлы шарда, а не --shard", () => {
-  it("шаг шарда Playwright передаёт раннеру фильтры spec-shard", () => {
+/** Времена файлов шарда k, как их пишет `bun test --update-timings`. */
+const timesOf = (file: string) => Object.keys((JSON.parse(readFileSync(path.join(dir, file), "utf8")) as { files: Record<string, number> }).files).sort();
+
+describe("Шаблон CI делит шарды по длительностям: Playwright — фильтрами spec-shard, bun test — сам", () => {
+  it("шаг шарда Playwright передаёт раннеру фильтры spec-shard, шард без файлов раннер не запускает", () => {
     const listing = { config: { rootDir: `${realpathSync(dir)}/e2e` }, suites: [{ file: "a.spec.ts", specs: [] }, { file: "b.spec.ts", specs: [] }] };
-    const got = [1, 2].map((k) => bunStep("e2e", k, 2, listing));
+    const got = [1, 2, 3].map((k) => e2eStep(k, 3, listing));
     const run = (filter: string) => ["--bun", "playwright", "test", filter, "--reporter=dot,blob"];
-    expect(got).toEqual([run("/(^|\\/)e2e\\/a\\.spec\\.ts$/"), run("/(^|\\/)e2e\\/b\\.spec\\.ts$/")]);
+    expect(got).toEqual([run("/(^|\\/)e2e\\/a\\.spec\\.ts$/"), run("/(^|\\/)e2e\\/b\\.spec\\.ts$/"), null]);
   });
 
-  it("шаг шарда bun test передаёт раннеру пути spec-shard из списка git; шард без файлов раннер не запускает", () => {
-    // список — файлы теста в git, стандарты и не тесты — мимо; скрипт test проекта — через заглушку bun
-    const files = [`${LIGHT}/a b.test.ts`, `${LIGHT}/c.test.ts`, "tests/standards/naming/naming.test.ts", `${LIGHT}/fixtures.ts`];
-    writeTree(dir, Object.fromEntries(files.map((f) => [f, ""])));
-    for (const args of [["init", "-q"], ["add", "-A"]]) expect([args[0], exitOf(spawnSync("git", args, { cwd: dir, encoding: "utf8" }))]).toEqual([args[0], 0]);
-    const got = [1, 2, 3].map((k) => bunStep("unit", k, 3));
-    const flags = (k: number) => ["--reporter=junit", `--reporter-outfile=.spec-report-${k}.xml`];
-    // путь с пробелом — один аргумент
-    expect(got).toEqual([["run", "test", `./${LIGHT}/a b.test.ts`, ...flags(1)], ["run", "test", `./${LIGHT}/c.test.ts`, ...flags(2)], null]);
+  /**
+   * Настоящий `bun test` через скрипт `test` проекта: времена прошлого прогона — по файлу на его шард, свои шард пишет
+   * в новый файл, и все шарды делят файлы по одним и тем же входным данным.
+   */
+  it("шаг шарда bun test делит файлы скрипта test по временам прошлого прогона: каждый файл — ровно в одном шарде, свои времена — в файле шарда", () => {
+    const files = ["a b", "c", "d", "e"].map((f) => `${LIGHT}/${f}.test.ts`);
+    const heavy = `${HEAVY}/encode.test.ts`;
+    const times = (seconds: Record<string, number>) => JSON.stringify({ version: 1, files: seconds });
+    writeTree(dir, {
+      "package.json": JSON.stringify({ name: "app", scripts: { test: "bun test --path-ignore-patterns='tests/standards/**'" } }),
+      ...Object.fromEntries([...files, heavy, "tests/standards/naming/naming.test.ts"].map((f) => [f, 'import { test } from "bun:test";\n\ntest("работает", () => {});\n'])),
+      // прошлый прогон делил на два шарда; e — новый файл, без замера
+      ".spec-last/.spec-timings-1.json": times({ [heavy]: 90_000, [files[0]!]: 1_000 }),
+      ".spec-last/.spec-timings-2.json": times({ [files[1]!]: 1_000, [files[2]!]: 1_000 }),
+    });
+    const step = shardStep("unit", /\bbun run test\b/);
+    for (const k of [1, 2]) expect([k, exitOf(runStep(step, k, 2))]).toEqual([k, 0]);
+    const ran = [1, 2].map(ranIn);
+    expect(ran.flat().sort()).toEqual([...files, heavy].sort());
+    // тяжёлый файл не делит шард с измеренными лёгкими
+    const measured = files.slice(0, 3);
+    expect(ran.find((f) => f.includes(heavy))!.filter((f) => measured.includes(f))).toEqual([]);
+    expect([1, 2].map((k) => timesOf(`.spec-timings-${k}.json`))).toEqual(ran);
+  });
+
+  it("первый прогон, без времён прошлого: шаг шарда bun test зелёный, каждый файл — ровно в одном шарде", () => {
+    const files = ["a", "b"].map((f) => `${LIGHT}/${f}.test.ts`);
+    writeTree(dir, {
+      "package.json": JSON.stringify({ name: "app", scripts: { test: "bun test" } }),
+      ...Object.fromEntries(files.map((f) => [f, 'import { test } from "bun:test";\n\ntest("работает", () => {});\n'])),
+    });
+    const step = shardStep("unit", /\bbun run test\b/);
+    // третий шард — без файлов
+    for (const k of [1, 2, 3]) expect([k, exitOf(runStep(step, k, 3))]).toEqual([k, 0]);
+    expect([1, 2, 3].flatMap(ranIn).sort()).toEqual(files);
+  });
+
+  it("времена шардов доходят до следующего прогона: артефакт шарда и spec-reports берут .spec-timings-*.json", () => {
+    const paths = (job: "unit" | "spec", name: string) => String(templateSteps(job).find((s) => s.with?.name?.startsWith(name))?.with?.path ?? "").split("\n");
+    expect(paths("unit", "spec-junit-")).toContain(".spec-timings-*.json");
+    expect(paths("spec", "spec-reports")).toEqual([".spec-playwright.json", ".spec-timings-*.json", ""]);
   });
 
   // шард, разложенный по числу рядом с шардами по длительностям, теряет файлы так же, как шарды с разными источниками

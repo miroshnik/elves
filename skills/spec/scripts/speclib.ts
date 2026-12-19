@@ -296,31 +296,23 @@ export function loadReport(file: string, root: string): Test[] {
 }
 
 /**
- * Test files' durations in a report, ms, by the file path as the report gives it (an absolute path from another
- * machine included): spec-shard lays out CI shards by them. JUnit from `bun test` — the `time` of the file's suite;
- * Playwright — the sum of all results of the file's tests: each project and retry takes a worker's time. A file met
- * twice in one report (two runner projects) — the sum.
+ * Test files' durations in a Playwright report, ms, by the file path as the report gives it (an absolute path from
+ * another machine included): spec-shard lays out CI shards by them. The sum of all results of the file's tests: each
+ * project and retry takes a worker's time. bun test keeps its own durations (`--timings`) — its JUnit is an error.
  */
 export function loadDurations(file: string): Map<string, number> {
   const r = readReport(file);
+  if (r.kind !== "playwright") throw new Error(`${file}: a JUnit report (expected Playwright JSON; bun test splits its shards itself — --shard with --timings)`);
   const out = new Map<string, number>();
-  const add = (p: string, ms: number): void => {
-    p = p.replace(/\\/g, "/");
-    if (p && Number.isFinite(ms) && ms >= 0) out.set(p, (out.get(p) ?? 0) + ms);
-  };
   const num = (v: unknown): number => (typeof v === "number" ? v : 0);
-  if (r.kind === "junit") {
-    // the file's suite is a testsuite at the top level (<testsuites> isn't one), describe — nested ones
-    for (const { attributes: a } of elements(r.root, "testsuite")) add(a["file"] || a["name"] || "", Number(a["time"]) * 1000);
-  } else {
-    const rootDir = str(((r.data["config"] ?? {}) as Json)["rootDir"]).replace(/\\/g, "/");
-    const total = (suite: Json): number =>
-      arr(suite["specs"]).reduce((s, spec) => s + arr(spec["tests"]).reduce((t, test) => t + arr(test["results"]).reduce((u, res) => u + num(res["duration"]), 0), 0), 0) +
-      arr(suite["suites"]).reduce((s, sub) => s + total(sub), 0);
-    for (const fileSuite of arr(r.data["suites"])) {
-      const f = (str(fileSuite["file"]) || str(fileSuite["title"])).replace(/\\/g, "/");
-      add(rootDir ? posix.join(rootDir, f) : f, total(fileSuite));
-    }
+  const rootDir = str(((r.data["config"] ?? {}) as Json)["rootDir"]).replace(/\\/g, "/");
+  const total = (suite: Json): number =>
+    arr(suite["specs"]).reduce((s, spec) => s + arr(spec["tests"]).reduce((t, test) => t + arr(test["results"]).reduce((u, res) => u + num(res["duration"]), 0), 0), 0) +
+    arr(suite["suites"]).reduce((s, sub) => s + total(sub), 0);
+  for (const fileSuite of arr(r.data["suites"])) {
+    const f = (str(fileSuite["file"]) || str(fileSuite["title"])).replace(/\\/g, "/");
+    const p = rootDir ? posix.join(rootDir, f) : f;
+    if (f) out.set(p, (out.get(p) ?? 0) + total(fileSuite));
   }
   return out;
 }
