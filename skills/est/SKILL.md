@@ -1,6 +1,6 @@
 ---
 name: est
-description: Records the actual of GitHub tasks from local Claude Code session transcripts when a task is closed — the agent's active hours, tokens and cost in the «Actual, h», «Tokens, M», «Cost, $» fields and the actual comment (`github task close` runs it) — sums up all of a repo's sessions over a period and reports the flow's use. When — a task is closed or a PR is merged (actual); when asked "how many hours did it take", "how much did it cost", for an actuals backfill or a recomputation (a model's rate fixed, the actual's definition changed); when comparing the flow before and after a change or spend over a period across all of a repo's sessions (`est period`); monthly and before a task for a new flow capability, or when asked what of the flow is used, how often --help is called, which commands or references nothing calls (`est usage`).
+description: Records the actual of GitHub tasks from local Claude Code session transcripts when a task is closed — the agent's active hours, tokens and the flow's overhead in the actual comment and the «Actual, h», «Tokens, M» fields (`github task close` runs it) — sums up all of a repo's sessions over a period and reports the flow's use. When — a task is closed or a PR is merged (actual); when asked "how many hours did it take", "how many tokens did it take", for an actuals backfill or a recomputation (the actual's definition changed); when comparing the flow before and after a change or spend over a period across all of a repo's sessions (`est period`); monthly and before a task for a new flow capability, or when asked what of the flow is used, how often --help is called, which commands or references nothing calls (`est usage`).
 allowed-tools: Bash(bun *skills/est/scripts/est.ts *) Bash(gh issue view *) Bash(gh pr view *)
 ---
 
@@ -31,8 +31,8 @@ transcripts `est` doesn't read has its actual "unavailable" until its source is
 added. The flow doesn't run in a Claude Code cloud session
 (`CLAUDE_CODE_REMOTE=true`): `est` answers there with one line and exit code 2.
 
-**Project fields are set only by the script:** «Actual, h», «Tokens, M»,
-«Cost, $» — `est fact --write` inside `github task close`; never touch them by
+**Project fields are set only by the script:** «Actual, h», «Tokens, M» —
+`est fact --write` inside `github task close`; never touch them by
 hand. The fields are where the repository has a board; without one the actual
 is the comment alone.
 
@@ -51,7 +51,6 @@ update the same comment (reference.md, "Writing and reruns").
 |---|---|
 | PR merged / issue closed | `github task close <N>` — runs `est fact <N> --write` inside; recomputing the actual — `est fact <N> --write` |
 | `est fact --sweep --since 90d` (without `--write`) prints «closed without an actual in <window>: N» | `est fact --sweep --since 90d --write` — fill in the actuals of closed tasks |
-| A model's rate in the price list was fixed or added | `est fact --sweep --model <id> --write` — recompute the recorded actuals with it and their epics |
 | The actual's definition changed (the counting of time, the split) | `est fact --sweep --recompute --since <window> --write` — every recorded actual of the window and their epics; an actual whose transcripts are gone stays |
 | The actual says «Not counted again: N h already in the actual of #M» or «Overlap with the actual of #M … — recompute #M», and #M's actual is the wrong one | `est fact M --write`, then this task again — reference.md, "Double counting and shared commits" |
 | `--write` ended with «not written: …» (exit code 1) | the command to retry it prints |
@@ -79,12 +78,10 @@ prompt or a subagent's
 assignment; reference.md, "Actual — how sessions are found"). It computes active
 hours — including subagents and workflows — and writes a comment of five lines:
 the actual (sessions, prompts, subagents, wall clock, coverage), the model spend,
-turns with context, the flow's overhead turns with the $ of cache rewrites, and
+turns with context, the flow's overhead turns with the cache rewrites, and
 the waits — CI, after the merge, checks with the slot
 queue, the rest (reference.md, "Actual — the comment", "Waits"), plus the fields
-«Actual, h», «Tokens, M», «Cost, $». Cost is the API equivalent at public rates,
-not money charged; a model outside the price list gives tokens without a price
-(reference.md, "Tokens and cost").
+«Actual, h», «Tokens, M» (reference.md, "Tokens").
 
 Coverage: `full` — all of the task's PRs are visible in transcripts; `partial` —
 part of the work went past Claude Code (a second developer, another tool); `none`
@@ -105,9 +102,8 @@ sessions over the period**, without linking:
 est period --since 2026-08-01 --until 2026-09-05 --since 2026-09-05   # before the flow change and after
 ```
 
-**$ is flow × model rate:** a model change changes $ per PR several-fold with
-the same flow; the flow's effect shows in tokens, output and hours per PR, and
-its overhead — in turns by kind and cache rewrites after a pause
+The flow's effect shows in tokens, output and hours per PR, its overhead — in
+turns by kind and cache rewrites after a pause
 (reference.md, "Turn kinds and cache rewrites").
 Periods, columns and how to read them — reference.md, "Period summary".
 

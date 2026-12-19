@@ -22,8 +22,7 @@
   "fields": {
     "estimate": "Estimate, h",
     "actual": "Actual, h",
-    "tokens": "Tokens, M",
-    "cost": "Cost, $"
+    "tokens": "Tokens, M"
   },
   "views": {
     "board": "Board",
@@ -170,10 +169,8 @@
       "overlap": " Overlap with the actual of #{issue}: {h} h — recompute #{issue}.",
       "tokens": "Tokens: {total} M",
       "tokensSplit": " (input {in} · output {out} · cache write {cw} · cache read {cr})",
-      "cost": "; cost at API rates ≈ ${usd}",
-      "unpriced": "; no price (not in the price list): {models}",
       "steps": "Turns: {n} (subagents {agents}, their turns {agentSteps}), preamble {preamble}K, context at the end {end}K, turns with context > {tail}K — {share} %.",
-      "overhead": "Overhead: flow turns {flow}, harness {harness}, checks {checks} of {n}; cache rewrites after a pause {rewrites} — ${usd}.",
+      "overhead": "Overhead: flow turns {flow}, harness {harness}, checks {checks} of {n}; cache rewrites after a pause {rewrites} — {mtok} M tokens.",
       "waits": "Waits: CI {ci} min · after the merge {merged} · checks {checks}{slot} · rest {rest}.",
       "waitsSlot": " (slot queue {slot})"
     }
