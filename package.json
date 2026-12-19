@@ -39,6 +39,7 @@
   },
   "scripts": {
     "precommit": "bun --no-env-file bin/elves.ts precommit",
+    "lint": "bun --no-env-file skills/slot/scripts/slot.ts 'bun lint . \"!skills/spec/scripts/vendor\"'",
     "test": "bun --no-env-file skills/slot/scripts/slot.ts 'bun test --parallel${ELVES_SLOT_CPUS:+=$ELVES_SLOT_CPUS} --path-ignore-patterns=\"**/*.slow.test.ts\" --path-ignore-patterns=\"tests/standards/**\"'",
     "test:slow": "bun --no-env-file skills/slot/scripts/slot.ts 'bun test --parallel${ELVES_SLOT_CPUS:+=$ELVES_SLOT_CPUS} .slow.test.ts'",
     "test:spec": "bun --no-env-file skills/slot/scripts/slot.ts 'bun test --parallel${ELVES_SLOT_CPUS:+=$ELVES_SLOT_CPUS} tests/standards'",

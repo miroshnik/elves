@@ -35,6 +35,9 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   The runner config, its global setup or the lock file changed — `test` in
   full: every test depends on them, and no import shows it.
 
+- **The project's checks are Bun's, with its defaults:** `lint` — `bun lint`,
+  `typecheck` — `bun check`, the format — `bun fmt`, in CI with `--check`.
+  Biome, Prettier and ESLint go, packages and configs.
 - **After a small edit — `precommit` again, it is incremental; the full run
   is CI's.** A check with unchanged inputs is the line «already green on
   <sha>».
