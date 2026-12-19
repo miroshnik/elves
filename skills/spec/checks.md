@@ -36,12 +36,11 @@ below — what to write.
   TS5097. A build config with emit (`tsconfig.build.json` for `nest build`)
   doesn't accept the flag: tests are excluded from it, and when it extends the
   checking config, it turns off both the flag and `noEmit`.
-- A project on `module: commonjs` under TypeScript 5.x without
-  `esModuleInterop` can't type-check the harness: `import path from
-  "node:path"` is TS1259; `bun test` and Playwright run it without the flag
-  too. Tests with the harness go under a tsconfig with `esModuleInterop` or
-  `module: nodenext`;
-  TypeScript 6+ always enables `esModuleInterop`.
+- A project on `module: commonjs` under TypeScript 5.x without `esModuleInterop`
+  can't type-check the harness: `import path from "node:path"` is TS1259;
+  `bun test` and Playwright run it without the flag too. Tests with the harness
+  go under a tsconfig with `esModuleInterop` or `module: nodenext`; TypeScript
+  6+ always enables `esModuleInterop`.
 
 **`invariant` — registry + invariant.** A behavior convention is checked on
 every element of a registry taken from the code, not on a single example:
@@ -191,9 +190,10 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   task or a reason, for an element outside the registry, with a `rule` the
   folder doesn't have, in a subfolder's `exceptions/` or not in `.json`.
 - *Mark on the element* — outside scope and an exception for an element that has
-  a file (a route, a script, a migration): in `invariant` — `fileOf: (item) =>
-  path from the root` (the directory with `tests/`, whatever the runner's cwd),
-  the record is a comment in that file, like `eslint-disable` for lint:
+  a file (a route, a script, a migration): in `invariant` —
+  `fileOf: (item) => path from the root` (the directory with `tests/`, whatever
+  the runner's cwd), the record is a comment in that file, like `eslint-disable`
+  for lint:
 
   ```ts
   // spec-outside(audit): login — there is no user yet, nothing for the audit to record
@@ -207,11 +207,11 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   text (`//`, `/*`, a block's `*`, `#`, `--`, `<!--`); in the middle of prose or
   in a string it isn't a mark. JSON has no comments — there it is the value of
   the top-level key `"//"`, a string or a list of strings:
-  `"//": "spec-outside(modules): shared ESLint config — a development
-  tool"`; JSONC (`tsconfig.json`) takes a regular comment. `fileOf` returns
-  `null` — the element has no file (a schema line, a router entry): `outside`
-  and `exceptions/`. A file of two elements can't carry a mark, and one element
-  has one record — a mark or a line in `outside` or `exceptions/`. Existing
+  `"//": "spec-outside(modules): shared ESLint config — a development tool"`;
+  JSONC (`tsconfig.json`) takes a regular comment. `fileOf` returns `null` — the
+  element has no file (a schema line, a router entry): `outside` and
+  `exceptions/`. A file of two elements can't carry a mark, and one element has
+  one record — a mark or a line in `outside` or `exceptions/`. Existing
   registries aren't converted all at once — only new ones and the one you are
   editing.
 - *Lint rule:* an exception is a disable in the code, right where the violation
@@ -299,9 +299,9 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   `resetJournal()` (bun test — in `preload`, Playwright — in `globalSetup`): it
   wipes the `*.jsonl` files of the `SPEC_JOURNAL` directory and leaves
   subdirectories — other runners' logs — alone; `spec-claims` reads the
-  directory with its subdirectories. It wipes once per run: under `bun test
-  --parallel` a preload runs before every file in every worker, and only the
-  first call of the run wipes — the rest find its mark `.run-<id>`.
+  directory with its subdirectories. It wipes once per run: under
+  `bun test --parallel` a preload runs before every file in every worker, and
+  only the first call of the run wipes — the rest find its mark `.run-<id>`.
 
   ```toml
   # bunfig.toml
@@ -321,9 +321,9 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   ```
 - *Log in Next.js:* the entry points are `page.tsx` exports, `route.ts` methods
   and the exports of `"use server"` modules.
-  - bun test — a Bun plugin (`Bun.plugin` with `onLoad`) in `preload` wraps
-    them with a `journal` call (a page — by file path, a route — `<method>
-    <path>`, an action — `<file>#<export>`).
+  - bun test — a Bun plugin (`Bun.plugin` with `onLoad`) in `preload` wraps them
+    with a `journal` call (a page — by file path, a route — `<method> <path>`,
+    an action — `<file>#<export>`).
   - e2e — a Playwright fixture records the browser's requests: navigating to a
     page and an RSC request (`RSC: 1`) — a page, a prefetch
     (`Next-Router-Prefetch`) — not, `/api/…` — a route by method, a POST with the
@@ -368,13 +368,13 @@ a page, a job, a command) has a capability test is seen by the log of calls.
     `@nestjs/common/constants`), the resolver's type and name
     (`@nestjs/graphql`), the job name (`@nestjs/schedule`); not an entry point —
     `null`.
-  - Over HTTP there is no test on the stack: the request helper in the tests sets
-    a header with the harness's `testFileIn(new Error().stack ?? "",
-    process.cwd())` (the helper is called from the test — the test is on its
-    stack), and the test app's middleware puts it into `AsyncLocalStorage`
-    (`requestTest`) for the duration of the request. A timer and cron that a
-    request didn't start get no context and, without a test on the stack, don't
-    count.
+  - Over HTTP there is no test on the stack: the request helper in the tests
+    sets a header with the harness's
+    `testFileIn(new Error().stack ?? "", process.cwd())` (the helper is called
+    from the test — the test is on its stack), and the test app's middleware
+    puts it into `AsyncLocalStorage` (`requestTest`) for the duration of the
+    request. A timer and cron that a request didn't start get no context and,
+    without a test on the stack, don't count.
   - The registry uses the same metadata through the same `entryId`, otherwise the
     format diverges: the test build, after importing the app module, walks
     the wrapped methods and writes JSON, which `spec-claims --entries` reads —
@@ -431,8 +431,8 @@ a scenario is a sequence diagram from a capability test's trace, not a drawing.
   elements. Outside a scenario and inside a participant (`from === to`) the call
   isn't recorded: rearranging things inside a module doesn't change the
   diagram.
-- *Scenario:* `sequence(it, "the order gets paid", async () => { … }, { id:
-  "payment", order: ["app → db: reserve", "app → stripe: charge"], model })`
+- *Scenario:*
+  `sequence(it, "the order gets paid", async () => { … }, { id: "payment", order: ["app → db: reserve", "app → stripe: charge"], model })`
   — a test whose trace goes into the run metadata (`.spec-meta`). `order` — when
   the order is itself a decision: the steps must come in this sequence (anything
   in between), otherwise the test is red; `model` — participants only from the

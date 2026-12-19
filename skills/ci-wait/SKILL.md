@@ -61,10 +61,10 @@ line.
   tell the owner, the merge waits.
 - **`2`, TIMEOUT** — neither a success nor a failure; the line names what was
   awaited: `no checks yet`; `waiting: …` — a long job or a stuck runner;
-  `waiting: workflow queued: <path>` — no runner took it; `missing required` —
-  a required check's workflow didn't start or was renamed; `no run of
-  workflow: <path>` — Actions disabled, an incident, a fork's file that
-  doesn't parse. A long job — again with a larger `--timeout`.
+  `waiting: workflow queued: <path>` — no runner took it; `missing required` — a
+  required check's workflow didn't start or was renamed;
+  `no run of workflow: <path>` — Actions disabled, an incident, a fork's file
+  that doesn't parse. A long job — again with a larger `--timeout`.
 - **`3`, ERROR** — `conflict with base`: rebase onto `origin/<base>`,
   `git push --force-with-lease`, wait again. Otherwise access or the call: the
   repository, `gh` permissions, the number, the SHA.

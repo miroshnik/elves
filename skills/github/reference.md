@@ -31,10 +31,11 @@ the `en` ones; a project in another language has those of
   one PR can finish.
 - **Dependencies** — another repository's issue blocks like one's own:
   `gh issue edit <N> --add-blocked-by <issue URL>`. A blocker that isn't an
-  issue (a release, a client's answer, a deadline) — the label `external
-  blocker` (`gh label create`, if the repository lacks it) and a comment that
-  starts with `External blocker:` and gives the reason; once lifted, the label
-  goes. *Relates to* — only in the UI, only when nothing is blocked.
+  issue (a release, a client's answer, a deadline) — the label
+  `external blocker` (`gh label create`, if the repository lacks it) and a
+  comment that starts with `External blocker:` and gives the reason; once
+  lifted, the label goes. *Relates to* — only in the UI, only when nothing is
+  blocked.
 - **No GitHub repository** — say so and ask where to keep tasks.
 
 ## Project (GitHub Projects)
@@ -60,9 +61,10 @@ A milestone is a named set of tasks with a common goal; nothing else groups
 them — no sprints, no "Stage" or "Release" field. Optional: only when the set
 has to be tracked as a whole.
 
-- **An epic's stage** — `<Epic> · <N> · <Stage name>` (`Billing · 1 · Data
-  model`), the description `Epic: #<number>`, created with the epic once the
-  plan is agreed. Another set — a meaningful name, the goal in the description.
+- **An epic's stage** — `<Epic> · <N> · <Stage name>`
+  (`Billing · 1 · Data model`), the description `Epic: #<number>`, created with
+  the epic once the plan is agreed. Another set — a meaningful name, the goal in
+  the description.
 - **One milestone per issue:** subtasks go into their epic's stages, a release
   or a demo takes the epic itself or plain tasks.
 - **A stage not broken down yet** — one stage task with a checklist
@@ -158,9 +160,8 @@ method. The dispatcher squashes adjacent commits of one task (the same
    (`GIT_SEQUENCE_EDITOR` — a script, `GIT_EDITOR=true`: the joined message
    keeps each `Refs #N`), till at most 100 are left.
 2. `git rev-parse <old>^{tree}` and `git rev-parse HEAD^{tree}` are equal.
-3. `git push --force-with-lease=refs/heads/<batch>:<old> origin
-   HEAD:refs/heads/<batch>`, then `batch release` again: the full run of an
-   open release starts over.
+3. `git push --force-with-lease=refs/heads/<batch>:<old> origin HEAD:refs/heads/<batch>`,
+   then `batch release` again: the full run of an open release starts over.
 
 One task's own commits past the limit — the owner decides on a release in
 parts. Never a direct push or a fast-forward of the default branch.
