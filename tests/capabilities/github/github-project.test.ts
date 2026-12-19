@@ -148,7 +148,7 @@ describe("check показывает каждое расхождение с ка
     f.workflow("Item closed").enabled = false;
     const r = check(f);
     expect(marks(r.out).Workflows).toBe("❌");
-    expect(r.out).toMatch(/^   · «Item closed» disabled$/m);
+    expect(r.out).toMatch(/^ {3}· «Item closed» disabled$/m);
     expect(fix(f).out).toContain(
       `«Item closed»: Edit → Set value → Status: Готово → Save and turn on workflow — ${wfUrl(f, "Item closed")}`,
     );
@@ -202,7 +202,7 @@ describe("check показывает каждое расхождение с ка
     f.item(42).status = null;
     const r = check(f);
     expect(marks(r.out)).toMatchObject({ Closed: "❌", Open: "❌" });
-    expect(r.out).toMatch(/^   · not in «Готово»: #1$/m); // закрытая без выполнения в «Готово» не нужна — её убирают
+    expect(r.out).toMatch(/^ {3}· not in «Готово»: #1$/m); // закрытая без выполнения в «Готово» не нужна — её убирают
     expect(r.out).toContain(
       "· closed without being done, but in the project: #3",
     );
@@ -679,7 +679,7 @@ describe("Представления, Status и workflow — как у этал�
     f.view("Таблица").groupByFields.nodes = [];
     const r = check(f);
     expect(marks(r.out).Views).toBe("❌");
-    expect(r.out).toMatch(/^   · «Таблица» not grouped by Status$/m);
+    expect(r.out).toMatch(/^ {3}· «Таблица» not grouped by Status$/m);
     expect(fix(f).out).toContain(
       `«Таблица»: View options → Group by → Status → Save — ${PROJECT_URL}/views/${f.view("Таблица").number}`,
     );

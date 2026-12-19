@@ -300,7 +300,9 @@ export function exceptionFiles(at: string): Exception[] {
     try {
       data = JSON.parse(readFileSync(abs, "utf8")) as Partial<Exception>;
     } catch (e) {
-      throw new Error(`${file}: not JSON — ${(e as Error).message}`);
+      throw new Error(`${file}: not JSON — ${(e as Error).message}`, {
+        cause: e,
+      });
     }
     if (!data || typeof data !== "object" || typeof data.item !== "string")
       throw new Error(

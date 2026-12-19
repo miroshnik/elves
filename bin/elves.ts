@@ -656,7 +656,9 @@ function toRelease(argv: string[]): number | null {
     const head = (sha: string | null) => (sha ? { sha } : undefined);
     to = releases(repoUrl()).at(-1) ?? head(mainHead(repoUrl()));
   } catch (e) {
-    throw new Error(`can't find out the latest Elves release — ${reason(e)}`);
+    throw new Error(`can't find out the latest Elves release — ${reason(e)}`, {
+      cause: e,
+    });
   }
   if (!to && !clone && samePath(SRC, path.join(os.homedir(), PLUGIN)))
     throw new Error(
@@ -691,7 +693,9 @@ function toLatestNpm(own: string, argv: string[]): number | null {
   try {
     latest = releases(repoUrl()).at(-1);
   } catch (e) {
-    throw new Error(`can't find out the latest Elves release — ${reason(e)}`);
+    throw new Error(`can't find out the latest Elves release — ${reason(e)}`, {
+      cause: e,
+    });
   }
   if (!latest || compareTags(latest.tag, own) <= 0) return null;
   const env: NodeJS.ProcessEnv = { ...process.env, ELVES_RELEASE: latest.tag };
@@ -956,7 +960,10 @@ function oldSkillLinks(home: string, before: string[], skills: string[]) {
       change("-", dst, {
         note: `a skill link of a previous version: ${reason}`,
       });
-    else (rmSync(dst), note(`.claude/skills/${name} — removed: ${reason}`));
+    else {
+      rmSync(dst);
+      note(`.claude/skills/${name} — removed: ${reason}`);
+    }
   }
 }
 
@@ -1053,7 +1060,10 @@ function packageScripts(root: string) {
     if (cmd === want) continue;
     scripts[name] = want;
     if (inner === cmd) outside.push(name);
-    else (previous.push(name), (hidden ||= SLOT_STRING.test(cmd)));
+    else {
+      previous.push(name);
+      hidden ||= SLOT_STRING.test(cmd);
+    }
   }
   if (!outside.length && !previous.length) return;
   if (dry) {
@@ -1230,11 +1240,12 @@ function claudeRules(src: string, root: string) {
     )
       continue;
     if (dry) change("-", p, { note: "the reference is no longer a rule" });
-    else
-      (rmSync(p),
-        note(
-          `${path.relative(root, p)} — removed: the reference is no longer a rule`,
-        ));
+    else {
+      rmSync(p);
+      note(
+        `${path.relative(root, p)} — removed: the reference is no longer a rule`,
+      );
+    }
   }
 }
 
@@ -1674,7 +1685,7 @@ function gitignoreFlow(root: string) {
   const base = withoutBlock(before, GI_BEGIN, GI_END, "\n");
   let lines: string[] = [];
   const fixed = new Map<string, Ignored>();
-  let stuck = new Map<string, Ignored>();
+  let stuck: Map<string, Ignored>;
   try {
     put(base);
     for (let pass = 0; ; pass++) {
@@ -1975,7 +1986,10 @@ function oldAgentsDir(home: string) {
   for (const rel of found) {
     const why = `a previous version's: Elves on the machine is ~/${PLUGIN}`;
     if (dry) change("-", path.join(home, rel), { note: why });
-    else (remove(path.join(home, rel)), note(`~/${rel} — removed: ${why}`));
+    else {
+      remove(path.join(home, rel));
+      note(`~/${rel} — removed: ${why}`);
+    }
   }
   if (dry) return;
   for (const dir of [".agents/skills", ".agents"].map((rel) =>
@@ -2068,11 +2082,12 @@ function oldCommand(home: string) {
     .filter(ownCommand)) {
     const rel = path.relative(home, file);
     if (dry) change("-", file, { note: OLD_COMMAND_NOTE });
-    else
-      (rmSync(file, { force: true }),
-        note(
-          `${rel.startsWith("..") ? file : `~/${rel}`} — removed: ${OLD_COMMAND_NOTE}`,
-        ));
+    else {
+      rmSync(file, { force: true });
+      note(
+        `${rel.startsWith("..") ? file : `~/${rel}`} — removed: ${OLD_COMMAND_NOTE}`,
+      );
+    }
   }
 }
 

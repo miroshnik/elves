@@ -323,7 +323,7 @@ interface Source {
 
 // a URL literal in code: "https://api.example.com/…" — a host; local addresses and IPs aren't external systems
 const URL_HOST =
-  /["'`]https?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?=[\/"'`?#])/gi;
+  /["'`]https?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?=[/"'`?#])/gi;
 // local addresses — loopback and "this host" 0.0.0.0 never leave the machine: not external systems, tests may reach
 // them over the network (networkGuard); IPv6 is in brackets, as URL.hostname returns it. Any other IP is an external
 // system's address

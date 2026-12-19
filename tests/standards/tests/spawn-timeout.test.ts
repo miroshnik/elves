@@ -29,8 +29,10 @@ function spawningLib(lib: File[]): Set<string> {
       const viaLib = [...out].some((name) =>
         importsFrom(f.text, new RegExp(`(^|/)${name.replace(".", "\\.")}$`)),
       );
-      if (importsFrom(f.text, CHILD_PROCESS) || viaLib)
-        (out.add(path.basename(f.path)), (grew = true));
+      if (importsFrom(f.text, CHILD_PROCESS) || viaLib) {
+        out.add(path.basename(f.path));
+        grew = true;
+      }
     }
   }
   return out;

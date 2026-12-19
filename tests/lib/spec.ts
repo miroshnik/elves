@@ -284,7 +284,7 @@ export function junitReport(
     out.push(
       `  <testsuite name="${file}" file="${file}" tests="${tests.length}" time="0">`,
     );
-    let open: string[] = [];
+    const open: string[] = [];
     tests.forEach(([describes, name, status], i) => {
       let same = 0;
       while (
