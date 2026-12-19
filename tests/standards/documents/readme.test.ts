@@ -176,7 +176,7 @@ describe("README представляет флоу по имени", () => {
     expect(lines[1]?.replace(/^[*_]+|[*_]+$/g, "")).toBe("Elves at work");
   });
 
-  it("README называет стек флоу — Claude Code, Bun и GitHub — в строке под слоганом и в «What it is», с исключениями Playwright и Next.js и проверкой elves check", () => {
+  it("README называет стек флоу — Claude Code, Bun и GitHub — в строке под слоганом и в «What it is», с Playwright для e2e и проверкой elves check", () => {
     expect(README).toMatch(/^For Claude Code, Bun and GitHub$/m);
     const what = sectionOf(README, "What it is");
     for (const part of [
@@ -185,7 +185,6 @@ describe("README представляет флоу по имени", () => {
       "**Bun**",
       "**GitHub**",
       "Playwright",
-      "Next.js",
       "`elves check`",
     ])
       expect(what).toContain(part);

@@ -49,7 +49,7 @@ The app lives at `http://web.<N>.<project>.localhost`, not at
   ```
 
   The same for `NEXTAUTH_URL` / `AUTH_URL`, `ORIGIN` and another service that
-  sends links; one baked in at build time (`NEXT_PUBLIC_*_URL`, `VITE_*_URL`)
+  sends links; one baked in at build time (`VITE_*_URL`)
   — in `build.args`. A value written as is would be the same for every task.
 
 - **A framework that takes the address from the request** gets the client's

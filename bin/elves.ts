@@ -58,8 +58,7 @@
  * batches whose CI runs on a PR into a batch branch — a mismatch, `❌` lines (`batchCi`); a project not on Bun — the
  * `packageManager` field or a lockfile of another manager — or with Vitest or Jest in its dependencies — `❌` lines too,
  * and `install` refuses a project not on Bun before any change (`bunStack`, epic #906); so is a dependency a Bun
- * built-in replaces, by the table of the reference docs/bun.md (`bunBuiltins`), a Next.js package's — `○`; and a package
- * with `@playwright/test` not `"type": "module"` or with a script that runs `playwright test` not under `bun --bun`
+ * built-in replaces, by the table of the reference docs/bun.md (`bunBuiltins`); and a package with `@playwright/test` not `"type": "module"` or with a script that runs `playwright test` not under `bun --bun`
  * (`playwrightUnderNode`, #917). The project's checks — the `package.json` scripts `lint`, `typecheck`, `test`, `test:*` — the install wraps in the
  * machine queue, the slot skill (`packageScripts`); if such a script calls turbo and turbo.json doesn't pass the queue
  * variables to tasks, it warns with a ready-made line (`turboEnv`).
@@ -2375,18 +2374,15 @@ function packageFiles(root: string): string[] {
  * tell. No package.json — no JS stack to hold, no lines. `notBun` — the field and lockfile lines: `install` refuses
  * with them before any change; a runner doesn't stop it — the project is on Bun, its tests move in a task.
  * A package of the table of Bun's built-in tools (`bunBuiltins`) in the dependencies of any package.json — a `❌` line
- * with the package, its replacement and Bun's page (design 1), `install` goes on as with a runner; a package.json with
- * `next` in its dependencies keeps them — `notes`, `○` lines with the reason, not a mismatch: Next.js's server runs under
- * Node, where the built-ins don't exist (design 2). Playwright is no such exception (#917): its runner goes under Bun, so
- * a package.json with `@playwright/test` in its dependencies is `"type": "module"` — Playwright under Bun loads a
- * CommonJS package's `.ts` specs as JavaScript, and type syntax fails — and its scripts run `playwright test` under
- * `bun --bun` (`playwrightUnderNode`): otherwise `❌` lines, `install` goes on. So it does with a `packageManager` whose
+ * with the package, its replacement and Bun's page (design 1), `install` goes on as with a runner, and no package is an
+ * exception (#999). Playwright's runner goes under Bun too (#917), so a package.json with `@playwright/test` in its
+ * dependencies is `"type": "module"` — Playwright under Bun loads a CommonJS package's `.ts` specs as JavaScript, and
+ * type syntax fails — and its scripts run `playwright test` under `bun --bun` (`playwrightUnderNode`): otherwise `❌` lines, `install` goes on. So it does with a `packageManager` whose
  * Bun is below the one Elves needs (`projectBunLines`, #830).
  */
 function bunStack(root: string): {
   lines: string[];
   notBun: string[];
-  notes: string[];
 } {
   const pm = packageManager(root);
   const step = `"packageManager": "bun@${Bun.version}", bun install`;
@@ -2403,7 +2399,6 @@ function bunStack(root: string): {
   const runners: string[] = [];
   const replaced: string[] = [];
   const e2e: string[] = [];
-  const notes: string[] = [];
   for (const file of packageFiles(root)) {
     let pkg: Record<string, unknown>;
     try {
@@ -2421,20 +2416,13 @@ function bunStack(root: string): {
           `  ❌ ${file}: ${name} in ${section} — ${BUN_RULE}; the tests run with bun test: move them to bun:test, remove ${name}`,
         );
     }
-    const next = sectionOf("next") !== undefined;
     for (const { packages, builtin, docs } of builtins) {
       for (const name of packages) {
         const section = sectionOf(name);
         if (!section) continue;
-        const what = `${file}: ${name} in ${section} — Bun has it built in: ${builtin} (${docs})`;
-        if (next)
-          notes.push(
-            `  ○ ${what}, but the package depends on next: Next.js's server runs under Node, its dependencies stay`,
-          );
-        else
-          replaced.push(
-            `  ❌ ${what}; ${BUILTIN_RULE}; moving to it is a task of its own in the project, not an edit in this session, then remove ${name}`,
-          );
+        replaced.push(
+          `  ❌ ${file}: ${name} in ${section} — Bun has it built in: ${builtin} (${docs}); ${BUILTIN_RULE}; moving to it is a task of its own in the project, not an edit in this session, then remove ${name}`,
+        );
       }
     }
     const playwright = sectionOf("@playwright/test");
@@ -2460,7 +2448,6 @@ function bunStack(root: string): {
       ...e2e,
     ],
     notBun,
-    notes,
   };
 }
 
@@ -2767,11 +2754,10 @@ function check(global: boolean): Result {
   // the manifest outside git — a mismatch update's commit line fixes
   const untracked = global ? { lines: [], missing: false } : manifestGit(root);
   // a project not on Bun, with another test runner, a package Bun's built-in replaces or Playwright under Node — a
-  // mismatch update doesn't fix either; a Next.js package's replacements — ○ lines
-  const stack = global ? { lines: [], notBun: [], notes: [] } : bunStack(root);
+  // mismatch update doesn't fix either
+  const stack = global ? { lines: [], notBun: [] } : bunStack(root);
   const project = [
     ...stack.lines,
-    ...stack.notes,
     ...warnings,
     ...compose.lines,
     ...spec.lines,

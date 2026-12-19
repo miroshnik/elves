@@ -6,8 +6,8 @@ The Elves canon: each rule names the mechanism that holds it or stands in
 ## This file and skills
 
 - **Elves is for Claude Code, Bun and GitHub.** `elves check` gives ❌ to a
-  project off Bun, a package Bun's own tool replaces (Next.js, on Node, is
-  the exception) and Playwright under Node.
+  project off Bun, a package Bun's own tool replaces and Playwright under
+  Node.
 - **The canon lives in Elves.** The rules, skills and references come from
   miroshnik/elves by `elves install -g`; another project's session changes
   them by a task in Elves without that project's names, not in a clone.

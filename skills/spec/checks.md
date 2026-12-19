@@ -351,19 +351,6 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   export default defineConfig({ globalSetup: "./tests/setup/journal-e2e.ts" }); // its default export calls resetJournal()
   ```
 
-- _Log in Next.js:_ the entry points are `page.tsx` exports, `route.ts` methods
-  and the exports of `"use server"` modules.
-  - bun test — a Bun plugin (`Bun.plugin` with `onLoad`) in `preload` wraps them
-    with a `journal` call (a page — by file path, a route — `<method> <path>`,
-    an action — `<file>#<export>`).
-  - e2e — a Playwright fixture records the browser's requests: navigating to a
-    page and an RSC request (`RSC: 1`) — a page, a prefetch
-    (`Next-Router-Prefetch`) — not, `/api/…` — a route by method, a POST with the
-    `Next-Action` header — an action via
-    `.next/server/server-reference-manifest.json` (`filename` +
-    `exportedName`); e2e tests import `test` only from this fixture — a
-    `no-restricted-imports` rule on `@playwright/test`, otherwise the call won't
-    get into the log.
 - _Log in NestJS:_ the entry points are methods with Nest metadata: controller
   handlers (`@Get()`…), GraphQL resolvers (`@Query()`, `@Mutation()`),
   `@nestjs/schedule` jobs (`@Cron()`, `@Interval()`).

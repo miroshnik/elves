@@ -11,9 +11,6 @@ to use, the third — Bun's page on it. `elves check` reads this table and gives
 a `❌` line for each; moving the code to the built-in is the project's own
 task, not an edit in the session that saw the line.
 
-- **Next.js — the only exception:** its server runs under Node, where Bun's
-  built-ins don't exist, so a `package.json` with `next` keeps these packages
-  (`○` lines).
 - **Playwright runs under Bun:** `bun --bun playwright test` — without `--bun`
   the bin goes under Node by its shebang — in a package with `"type": "module"`:
   for a CommonJS one Playwright under Bun loads `.ts` specs as JavaScript and
