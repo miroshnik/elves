@@ -173,7 +173,7 @@ line (a session with its own task — after it) and, in auto mode, archiving. Th
 
 Principles — `AGENTS.md`, "Git, PRs and merging"; the full rules —
 `reference.md`, "Git, PRs and merging — full rules". Waiting for checks, the
-full SHA and a merge that deploys — `reference.md` of the `elves:ci-wait` skill.
+full SHA and a merge that deploys — the `elves:ci-wait` skill.
 
 - **Merge — rebase only:** `gh pr merge <N> --rebase`; each commit of the
   branch lands in `main` — a conventional commit with `Refs #N`.

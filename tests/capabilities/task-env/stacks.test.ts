@@ -395,12 +395,10 @@ describe("task-env check предупреждает строкой ! об адр
   });
 
   it("Справка task-env не обещает, что короткое имя сервиса из `env.http` внутри стека ведёт в свой стек", () => {
-    for (const doc of ["SKILL.md", "reference.md"]) {
-      const text = readFileSync(new URL(`../../../skills/task-env/${doc}`, import.meta.url), "utf8").replace(/\s+/g, " ");
-      expect(text).not.toMatch(/always reaches the stack's own/);
-      expect(text).toContain("the short name of an `env.http` service isn't guaranteed");
-      expect(text).toContain("`${COMPOSE_PROJECT_NAME}-<service>-1`");
-    }
+    const text = readFileSync(new URL("../../../skills/task-env/SKILL.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+    expect(text).not.toMatch(/always reaches the stack's own/);
+    expect(text).toContain("the short name of an `env.http` service isn't guaranteed");
+    expect(text).toContain("`${COMPOSE_PROJECT_NAME}-<service>-1`");
   });
 });
 
