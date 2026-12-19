@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * precommit — the checks before a commit in one call (AGENTS.md, "Git, PRs and merging"; docs/testing.md): the
- * project's `lint`, `typecheck`, `test:spec` and `test --changed=<base>`, all at once — each script is wrapped in the
+ * project's `lint`, `typecheck`, `test:spec` and `test --changed=<base>`, and the format of the files changed since the
+ * base (`bun fmt --check`, #830 — the only one that isn't a package.json script), all at once — each script is wrapped in the
  * machine queue by the flow install (the slot skill), so the queue decides how many go together. Each check ran as a
  * separate call, and on every round of fixes all of them again, with the runner's long output in the agent's context:
  * ≈ 15 turns per task (#671). Here — one line per check as it finishes, then the details of the failed ones only.
@@ -9,7 +10,7 @@
  * A test check's result is the runner's summary, not the exit code (docs/testing.md, "Run and result"): `bun test` —
  * the `pass`/`fail` lines, Playwright — `passed`/`failed`/`flaky`/`did not run`/`interrupted`; the project's runners
  * are these two (epic #906), another runner's summary isn't one. No summary — the run didn't finish, whatever the code; failed tests with code 0 (a wrapper that lost
- * it) — failed; a green summary with a code other than 0 — failed too: something broke outside the tests. `lint` and
+ * it) — failed; a green summary with a code other than 0 — failed too: something broke outside the tests. `lint`, the format and
  * `typecheck` have no summary — their code is the result. A missing script — an `○` line, not a failure.
  *
  * A test that reads a file at run time (`readFileSync("infra/x.tf")`, a YAML or SQL fixture) and doesn't import it — the
@@ -21,7 +22,7 @@
  * first one's (#949).
  *
  * A round of fixes costs what the edit costs (#947): a check that was green leaves a mark (`green.ts`), and the next run
- * repeats only the checks whose inputs changed since. The inputs of `lint` and `test:spec` — the whole tree (a linter's
+ * repeats only the checks whose inputs changed since. The inputs of `lint`, the format and `test:spec` — the whole tree (a linter's
  * files and what a standard reads aren't known here), of `typecheck` — the tree without `.md`; `test` runs what the
  * edit affects since its green snapshot — `--changed=<snapshot>`: the rest of the branch's affected tests were green on
  * the same inputs. A changed lock file, package.json, bunfig.toml or tsconfig, another merge-base or Bun — the branch's
@@ -73,8 +74,9 @@ const USAGE = "precommit [--base <ref>]";
 export const HELP = `${USAGE}
 
 The checks before a commit in one call: the project's package.json scripts lint, typecheck, test:spec and test of what
-the change affects (test --changed=<base>, by default origin/main; in a batch — origin/<batch branch>) — all at once,
-each through the machine queue of its script. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
+the change affects (test --changed=<base>, by default origin/main; in a batch — origin/<batch branch>), and the format
+of the files changed since the base (bun fmt --check; a ❌ names the files, bun fmt <file> fixes) — all at once, a
+script through its machine queue. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
 the import graph doesn't see a test reading it at run time — runs by path the test files that name its file name: one
 more test check, after the first test run. Prints a line per check as it finishes, then the details of the failed
 ones only: their output without the passed tests and the file with the whole output. A test check's result is the
@@ -102,6 +104,8 @@ interface Check {
   unmatchedOk?: boolean;
   /** On top of the process's environment. */
   env?: Record<string, string>;
+  /** The command — not a package.json script. */
+  command?: string[];
 }
 
 /** A module the import graph follows; any other changed file only a test that names it reaches. */
@@ -173,8 +177,38 @@ const CLAIMS = "spec:claims";
 /** `spec-claims --since`: there is no registry to compare with — neither green nor a failure. */
 const NOT_COMPARED = 3;
 
+const FMT = "bun fmt --check";
+/**
+ * The format of the files that differ from the merge base, untracked ones too — `bun fmt` finds them itself and skips
+ * what it doesn't format. `--no-script` — a project's `fmt` script would run instead and write.
+ */
+const formatCheck = (base: string): Check => ({
+  script: "fmt",
+  args: [],
+  tests: false,
+  label: FMT,
+  command: ["bun", "fmt", "--no-script", "--check", `--changed=${base}`],
+});
+/** The files `bun fmt --check` names: its lines before «N files need formatting»; none — it failed on something else. */
+export function unformatted(output: string): string[] {
+  const all = plain(output).split("\n");
+  const end = all.findIndex((l) => /^\d+ files? needs? formatting/.test(l));
+  return all.slice(0, Math.max(end, 0)).filter((l) => l.trim());
+}
+
+/** Names in the ❌ line of the format; the rest — in the details. */
+const NAMED = 10;
+/** The ❌ line of the format: its files. */
+function formatText(output: string): string | undefined {
+  const files = unformatted(output);
+  if (!files.length) return undefined;
+  const more = files.length - NAMED;
+  return `not formatted: ${files.slice(0, NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
 const checksFor = (base: string): Check[] => [
   { script: "lint", args: [], tests: false },
+  formatCheck(base),
   { script: "typecheck", args: [], tests: false },
   { script: "test:spec", args: [], tests: true },
   { script: "test", args: [`--changed=${base}`], tests: true },
@@ -265,10 +299,8 @@ export function verdict(
 }
 
 /** The script's command with its arguments — `bun run` passes them on as is. */
-const command = (root: string, check: Check): string[] => [
-  ...projectCommands(root).run(check.script),
-  ...check.args,
-];
+const command = (root: string, check: Check): string[] =>
+  check.command ?? [...projectCommands(root).run(check.script), ...check.args];
 
 const nameOf = (check: Check): string =>
   check.label ?? [check.script, ...check.args].join(" ");
@@ -324,7 +356,10 @@ function runCheck(
       const v = none
         ? { ok: true, text: "" }
         : verdict(check.tests, code, output, check.unmatchedOk);
-      const text = (check.script === CLAIMS && claimsText(output)) || v.text;
+      const text =
+        (check.script === CLAIMS && claimsText(output)) ||
+        (check.label === FMT && !v.ok && formatText(output)) ||
+        v.text;
       const line = `${none ? "○" : v.ok ? "✅" : "❌"} ${nameOf(check)} — ${text} [${seconds(Date.now() - start)}]`;
       process.stdout.write(line + "\n");
       const outcome = {
@@ -511,10 +546,17 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const all = checksFor(base);
-  const present = all.filter((c) => typeof scripts[c.script] === "string");
+  const based = git(root, ["merge-base", base, "HEAD"]) !== null;
+  const present = all.filter((c) =>
+    c.command ? based : typeof scripts[c.script] === "string",
+  );
   for (const c of all)
     if (!present.includes(c))
-      console.log(`○ ${c.script} — no such script in package.json`);
+      console.log(
+        c.command
+          ? `○ ${nameOf(c)} — not checked: no common commit with ${base}`
+          : `○ ${c.script} — no such script in package.json`,
+      );
   if (!present.length) return (console.log("precommit: no checks to run"), 0);
   const marks = marksOf(root, base);
   const { run, kept, skipped } = planOf(root, base, present, marks);
