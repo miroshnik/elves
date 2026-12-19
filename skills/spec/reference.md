@@ -17,15 +17,11 @@ What ends up in `docs/spec/` (the generated text is in the project language):
   sections — links to their headings under it, each with the first paragraph
   of its `<section>.md`; the
   «Outside the tree» section — only if there are such tests;
-- `architecture.md` — from the model `tests/architecture/model.ts`: Mermaid
-  diagrams C1 (`C4Context`, the system and external systems), C2
-  (`C4Container`, containers and links), C3 (`C4Component`, modules per
-  container) and a table of modules, below them — the architecture rules; a
-  level without data in the model isn't drawn, no model — no page. A marker
-  `<!-- spec: c4-context -->` (`c4-container`, `c4-component`, `c4-modules`)
-  on a line of its own in any `<folder>.md` is replaced with the same diagram
-  or table; a marker without a model or an unknown one — a warning,
-  `--strict` — exit code 1. The model doesn't load — exit code 2;
+- `architecture.md` — from the model `tests/architecture/model.ts`: a table
+  of modules (purpose, directory, API, dependencies, packages), below it — the
+  architecture rules; no model — no page, the model doesn't load — exit code 2.
+  A marker `<!-- spec: … -->` other than `sequence-<id>` in a `<folder>.md` — a
+  warning, `--strict` — exit code 1;
 - `capabilities/<name>.md`, `architecture/<name>.md`, `standards/<name>.md` —
   one file per folder, a story
   in three layers: the heading is the folder name, under it the `<folder>.md`

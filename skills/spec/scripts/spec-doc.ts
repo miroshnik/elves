@@ -19,10 +19,9 @@
  *                   [--meta .spec-meta]
  *
  * Harness run metadata (`.spec-meta/` in the root or --meta) — the example code and exception reasons under the test
- * line. The architecture model (`tests/architecture/model.ts`) — the architecture.md page: C4 diagrams and the module
- * table (`c4.ts`); the `<!-- spec: c4-… -->` mark in `<folder>.md` is replaced with the same diagram. A scenario trace
- * (the harness `sequence`) — a sequence diagram under its test or where `<!-- spec: sequence-<id> -->` stands in
- * `<folder>.md`.
+ * line. The architecture model (`tests/architecture/model.ts`) — the architecture.md page: the module table and
+ * the architecture rules. A scenario trace (the harness `sequence`) — a sequence diagram under its test or where
+ * `<!-- spec: sequence-<id> -->` stands in `<folder>.md`.
  *
  * Output by default — docs/spec/: README.md (index), architecture.md, capabilities/<name>.md, architecture/<name>.md,
  * standards/<name>.md; it deletes its own outdated files (with the marker in any dictionary language). The
@@ -39,7 +38,6 @@ import { parseArgs } from "node:util";
 import locale from "../../github/scripts/locale.ts";
 import type { Names, Plural } from "../../github/scripts/locale.ts";
 import type { Model } from "./architecture.ts";
-import * as C4 from "./c4.ts";
 import type { Call } from "./harness.ts";
 import * as L from "./speclib.ts";
 import type { Kind, Test } from "./speclib.ts";
@@ -484,6 +482,33 @@ function outSection(out: Map<string, Test[]>): string[] {
 /** The architecture page — next to README, the first line of the "What it's made of" section. */
 const ARCH_PAGE = "architecture.md";
 
+/** Module table: purpose, directory, public API, which modules it depends on, which packages it imports. */
+function modulesTable(m: Model): string[] {
+  const cell = (s: string) => L.mdText(s).replace(/\|/g, "\\|");
+  const code = (xs: string[]) => xs.map((x) => "`" + x + "`").join(", ") || "—";
+  return [
+    N.spec.model.table,
+    "|---|---|---|---|---|---|",
+    ...Object.entries(m.modules).map(([n, x]) => {
+      const dirs = [x.path].flat().map((p) => p.replace(/\/+$/, ""));
+      return `| ${cell(n)} | ${cell(x.purpose)} | ${code(dirs)} | ${code(x.api ? [x.api] : [])} | ${(x.dependsOn ?? []).map(cell).join(", ") || "—"} | ${code(x.packages ?? [])} |`;
+    }),
+  ];
+}
+
+/** The architecture from the model under a heading of level `level`: where it comes from and the module table. */
+const modelLines = (m: Model, level: number): string[] => [heading(level, N.spec.model.title), "", N.spec.model.intro, "", ...modulesTable(m), ""];
+
+/** The index line of the architecture page: how many modules, containers and external systems the model has. */
+function modelSummary(m: Model): string {
+  const containers = Object.keys(m.containers ?? {}).length;
+  const externals = Object.keys(m.externals ?? {}).length;
+  const parts = [count(N.spec.model.moduleCount, Object.keys(m.modules).length)];
+  if (containers) parts.push(count(N.spec.model.containerCount, containers));
+  if (externals) parts.push(count(N.spec.model.externalCount, externals));
+  return locale.fill(N.spec.model.summary, { parts: parts.join(", ") });
+}
+
 function renderIndex(groups: Map<string, Group>, out: Map<string, Test[]>, model: Model | null): string {
   const lines = [N.spec.doc.mark, `# ${N.spec.doc.title}`, "", N.spec.doc.intro];
   for (const kind of KINDS) {
@@ -492,7 +517,7 @@ function renderIndex(groups: Map<string, Group>, out: Map<string, Test[]>, model
     // a project may have neither a model nor architecture rules at all — then there's no section, not "— none."
     if (!names.length && !page && kind === "architecture") continue;
     lines.push("", `## ${sectionTitle(kind)}`, "");
-    if (page) lines.push(`- [${N.spec.c4.title}](${ARCH_PAGE}) — ${C4.modelSummary(model, LANG)}`);
+    if (page) lines.push(`- [${N.spec.model.title}](${ARCH_PAGE}) — ${modelSummary(model)}`);
     if (!names.length && !page) lines.push(N.spec.doc.none);
     for (const n of names) lines.push(...indexLines(groups.get(kind + "/" + n)!));
   }
@@ -500,9 +525,9 @@ function renderIndex(groups: Map<string, Group>, out: Map<string, Test[]>, model
   return lines.join("\n") + "\n";
 }
 
-/** The architecture page: diagrams and the table from the model, then the rules checking the model against the code. */
+/** The architecture page: the module table from the model, then the rules checking the model against the code. */
 function renderArchitecture(groups: Map<string, Group>, model: Model): string {
-  const lines = [N.spec.doc.mark, ...C4.architecturePage(model, 1, LANG), `## ${N.spec.doc.rules}`, ""];
+  const lines = [N.spec.doc.mark, ...modelLines(model, 1), `## ${N.spec.doc.rules}`, ""];
   const names = groupNames(groups, "architecture");
   if (!names.length) lines.push(N.spec.doc.none);
   for (const n of names) lines.push(...indexLines(groups.get("architecture/" + n)!));
@@ -516,7 +541,7 @@ function renderStdout(groups: Map<string, Group>, out: Map<string, Test[]>, mode
     const page = kind === "architecture" && model;
     if (!names.length && !page && kind === "architecture") continue;
     lines.push("", `## ${sectionTitle(kind)}`, "");
-    if (page) lines.push(...C4.architecturePage(model, 3, LANG));
+    if (page) lines.push(...modelLines(model, 3));
     if (!names.length && !page) lines.push(N.spec.doc.none);
     for (const n of names) lines.push(renderGroup(groups.get(kind + "/" + n)!, 3).trimEnd(), "");
   }
@@ -593,20 +618,26 @@ async function loadModel(root: string): Promise<Model | null> {
   return m;
 }
 
-/**
- * `<!-- spec: … -->` marks in group descriptions → diagrams from the model; returns the unrecognized marks with the
- * file.
- */
-const SEQUENCE_MARK = /^[ \t]*<!--\s*spec:\s*sequence-([\w-]+)\s*-->[ \t]*$/gm;
+/** A `<!-- spec: <name> -->` mark on its own line of a description. */
+const MARK_LINE = /^[ \t]*<!--\s*spec:\s*([\w-]+)\s*-->[ \t]*$/gm;
 
-function embedMarks(groups: Map<string, Group>, model: Model | null): string[] {
+/**
+ * `<!-- spec: sequence-<id> -->` marks in group descriptions → the scenario's diagram from its test's trace; an
+ * unrecognized mark stays (an HTML comment isn't visible on the page) and is returned with its file.
+ */
+function embedMarks(groups: Map<string, Group>): string[] {
   const problems: string[] = [];
   for (const g of groups.values()) {
     const files = new Set(g.tests.map((t) => t.path));
     const embed = (doc: string[], at: string) =>
-      doc.map((d) => {
-        // a scenario — by id among this folder's tests: the diagram is in the story, it's no longer under the test
-        const withSequences = d.replace(SEQUENCE_MARK, (line, id: string) => {
+      doc.map((d) =>
+        d.replace(MARK_LINE, (line, name: string) => {
+          const id = /^sequence-(.+)$/.exec(name)?.[1];
+          if (id === undefined) {
+            problems.push(`unknown mark <!-- spec: ${name} --> in ${at} — available: sequence-<id>`);
+            return line;
+          }
+          // a scenario — by id among this folder's tests: the diagram is in the story, it's no longer under the test
           const hit = [...META].find(([k, m]) => m.id === id && m.sequence && files.has(k.split("\0")[0]!));
           if (!hit) {
             problems.push(`mark <!-- spec: sequence-${id} --> in ${at}: no scenario ${id} in the folder's tests`);
@@ -614,18 +645,8 @@ function embedMarks(groups: Map<string, Group>, model: Model | null): string[] {
           }
           PLACED.add(hit[0]);
           return sequenceLines(hit[1].sequence!).join("\n");
-        });
-        const { text, bad } = C4.embed(withSequences, model, LANG);
-        for (const b of bad) {
-          const mark = `<!-- spec: ${b.mark} -->`;
-          problems.push(
-            b.missing === "model"
-              ? `mark ${mark} in ${at}: no model ${MODEL}`
-              : `unknown mark ${mark} in ${at} — available: ${[...Object.keys(C4.MARKS), "sequence-<id>"].join(", ")}`,
-          );
-        }
-        return text;
-      });
+        }),
+      );
     g.doc = embed(g.doc, descriptionPath(g));
     for (const s of ownSections(g)) s.doc = embed(s.doc, descriptionPath(g, s.name));
   }
@@ -718,7 +739,7 @@ export async function main(argv: string[]): Promise<number> {
   // a name that isn't a statement — a warning: the rule stays, the PR isn't red because of it (#447)
   const names = badNames(groups);
   const leftovers = leftoverNames(root);
-  const marks = embedMarks(groups, model);
+  const marks = embedMarks(groups);
 
   if (values.stdout) {
     process.stdout.write(renderStdout(groups, out, model));

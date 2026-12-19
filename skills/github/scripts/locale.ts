@@ -227,7 +227,7 @@ export interface Names {
   spec: SpecNames;
 }
 
-/** Names of the spec skill: the `spec-doc` documentation, the `spec-diff` PR section, `c4` diagrams, harness tests. */
+/** Names of the spec skill: the `spec-doc` documentation, the `spec-diff` PR section, the architecture page, harness tests. */
 interface SpecNames {
   /** "12 tests" — the spec-doc and spec-diff counters. */
   tests: Plural;
@@ -339,21 +339,10 @@ interface SpecNames {
     none: string;
     rules: string;
   };
-  /** The architecture page and C4 diagrams from the model. */
-  c4: {
+  /** The architecture page from the model. */
+  model: {
     title: string;
     intro: string;
-    system: string;
-    context: string;
-    containers: string;
-    components: string;
-    perimeter: string;
-    viaModule: string;
-    viaModules: string;
-    uses: string;
-    dependsOn: string;
-    calls: string;
-    library: string;
     table: string;
     summary: string;
     moduleCount: Plural;

@@ -97,9 +97,8 @@ the files `<section>.test.ts`, `<section>.<part>.test.ts`, `<section>.e2e.ts`,
 - a topic has no description `<topic>.md`, a section — `<section>.md`;
 - a test file has a JSDoc header (its text belongs in `<folder>.md` or in
   `//`), or a standard's main file is still `rule.*` (rename it to `<name>.*`);
-- a `<!-- spec: c4-context -->` marker (`c4-container`, `c4-component`,
-  `c4-modules`) is unknown or has no model; the model doesn't load — exit
-  code 2.
+- a `<!-- spec: … -->` marker isn't `sequence-<id>` of a scenario in the
+  folder's tests; the architecture model doesn't load — exit code 2.
 
 Names of `describe` and `it` are statements in the project language
 (`language` in `.agents/elves.json`): an identifier, a function or file name,

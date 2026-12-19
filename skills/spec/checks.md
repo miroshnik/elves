@@ -12,8 +12,8 @@ Which check for what:
 | Out of scope and an item's exception with its own file | `fileOf` in `invariant`; a mark `spec-outside(<decision>)` / `spec-exception(<decision>) #N` in the file (`marksIn`), in JSON — the value of the `"//"` key | the item's file (a route, a script, a migration, a workspace package's `package.json`) |
 | Exceptions with a ratchet | `exceptionsIn()` → `exceptions` in `invariant`; a disable `-- #N reason` + `lintExceptions` | the decision folder's `exceptions/<item>.json` |
 | Architecture model: module boundaries, directories, packages | `boundariesConfig`, `architecture` | `architecture/model.ts`, `architecture/<name>/` |
-| External systems (C1): hosts, packages, keys and headers — only in adapters, a perimeter without an adapter, network in tests, CSP | `externals` in the model, `architecture`, `networkGuard`, `cspConnectSrc` | `architecture/model.ts`, test setup |
-| Containers (C2): modules and libraries, links, deploy configs (compose, Supabase, Vercel, Terraform), storage clients | `containers` in the model, `architecture`, `deployUnits` | `architecture/model.ts` |
+| External systems: hosts, packages, keys and headers — only in adapters, a perimeter without an adapter, network in tests, CSP | `externals` in the model, `architecture`, `networkGuard`, `cspConnectSrc` | `architecture/model.ts`, test setup |
+| Containers: modules and libraries, links, deploy configs (compose, Supabase, Vercel, Terraform), storage clients | `containers` in the model, `architecture`, `deployUnits` | `architecture/model.ts` |
 | Monorepo workspace packages — in the model's roots; dev tools outside the model — out of scope with a reason | `architecture` (`outside`), `workspacePackages` | `architecture/model.ts`, a mark in the package's `package.json` |
 | Interaction order in a scenario, a sequence diagram | `trace` in boundary wrappers, `sequence` | a capability test |
 | Every entry point is called by a capability test | `journal` + `spec-claims` after the run | `standards/entry-points/` |
@@ -268,7 +268,7 @@ external packages each one depends on.
 import type { Model } from "@miroshnik/elves/spec/architecture";
 
 export default {
-  name: "Invoices", // the system on the documentation diagrams
+  name: "Invoices", // the system
   roots: ["src"],
   aliases: { "@/": "src/" }, // an import by alias is local, not a package; in a monorepo — a list of paths
   modules: {
@@ -314,10 +314,8 @@ export default {
   checked by parsing, not by the plugin: `eslint-plugin-boundaries` 7.2 doesn't
   catch external packages even with an explicit ban.
 - *Documentation* — from the same model: `spec-doc` writes `architecture.md`
-  (C4 diagrams of levels C1–C3 and a module table), the marker
-  `<!-- spec: c4-component -->` in `<folder>.md` embeds the diagram into the
-  story of a capability or a rule. There is no handwritten diagram — it has
-  nothing to fall behind.
+  with a module table (purpose, directory, API, dependencies, packages) and the
+  architecture rules: there is no handwritten page to fall behind.
 
 **Entry points — `journal` and `spec-claims`.** Every entry point (a route, a
 page, a job, a command) is called by at least one capability test — by the call
@@ -633,7 +631,7 @@ task and the reason. `spec-doc` takes them from `.spec-meta` at the root (or
 code, the debt as tasks. CI collects the shards' metadata into one directory,
 like the entry-point log (`ci.md`).
 
-**External systems (C1) — `externals` in the model.** The model names every
+**External systems — `externals` in the model.** The model names every
 external system and its adapter module:
 
 ```ts
@@ -661,8 +659,7 @@ hosts — only loopback (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`) and
 `0.0.0.0`. Several adapters — `adapter` as a list: the host, package, key and
 header may be in any of them. No adapter — a perimeter (CDN, WAF in front of the
 system): no module talks to it, so its host, key or header in the code and its
-package in a module are red; on C1 it's a «perimeter» in front of the
-system.
+package in a module are red.
 
 Network in tests — `networkGuard`, in the test setup **before the mocks**:
 
@@ -684,7 +681,7 @@ the model (and to `.test`, a public IP) — «declare the external system». The
 header is `cspConnectSrc(model)`: the project's test compares its `connect-src`
 with it, and a new host not in the model won't get into the browser.
 
-**Containers (C2) — `containers` in the model.** Deployable units and the links
+**Containers — `containers` in the model.** Deployable units and the links
 between them:
 
 ```ts
@@ -711,8 +708,7 @@ it (transitively) and those where it's named in `modules`; there's no need to
 list it in every container. The test is
 «library <m> is in containers <c1, c2>» (in
 none — red: no module of the containers depends on it); its dependency is within
-each of its containers, its storage client — with a `uses` link from each. On
-C3 a library is outside the container boundaries.
+each of its containers, its storage client — with a `uses` link from each.
 
 Deployable units (`deployUnits`) — services in `docker-compose.yml` /
 `compose.yml`, `supabase/functions/<name>`, crons in `vercel.json`, Terraform
