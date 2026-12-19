@@ -57,7 +57,7 @@ const PACKAGE_CALL = new RegExp(String.raw`\bbun${FLAGS}\s+(?:\.\/)?node_modules
  * Не `#!/usr/bin/env bun` — Bun подгрузил бы env-файлы, и `elves slot '<команда>'` отдал бы их ключи команде; не
  * `#!/usr/bin/env -S bun --no-env-file` — `env -S` есть не везде (busybox).
  */
-const BIN_SHEBANG = `#!/bin/sh\n':' //; exec bun --no-env-file "$0" "$@"\n`;
+const BIN_SHEBANG = `#!/bin/sh\n//usr/bin/env >/dev/null; exec bun --no-env-file "$0" "$@"\n`;
 /**
  * Дочерний процесс bun: `spawn("bun", [скрипт…])`, `spawnSync(process.execPath, […])` — первым аргументом флаг.
  * `bun install` проекта — вне охвата: он идёт, как у человека, с env-файлами — токенам реестра в `bunfig.toml`.

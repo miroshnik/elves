@@ -19,8 +19,9 @@ Node-проекте `.env.local` часто несёт прод-ключи из 
   `bun <путь>/scripts/<скрипт>.ts`, которую агент копирует как есть;
 - там же — скрипт пакета под `bun`: `bun --no-env-file node_modules/.bin/elves <скрипт>`, в `package.json` и CI
   одинаково (#596). `bun` читает bin сам, мимо его шебанга, и без флага подгрузит env-файлы каталога;
-- шебанг bin пакета — через `sh`: `#!/bin/sh` и вторая строка `':' //; exec bun --no-env-file "$0" "$@"` — для `sh`
-  запуск Bun с флагом, для TypeScript строка-выражение и комментарий. Голый `elves`, `node_modules/.bin/elves`, скрипт
+- шебанг bin пакета — через `sh`: `#!/bin/sh` и вторая строка `//usr/bin/env >/dev/null; exec bun --no-env-file "$0" "$@"` —
+  для `sh` пустая команда и запуск Bun с флагом, для TypeScript комментарий: строку-выражение `':' //` переписал бы
+  `bun fmt` (#830). Голый `elves`, `node_modules/.bin/elves`, скрипт
   `package.json` под `bun run` и `bunx` идут через него, без env-файлов (#592). Не
   `#!/usr/bin/env bun` — Bun подгрузил бы их, и `elves slot '<команда>'` отдал бы ключи команде; не
   `#!/usr/bin/env -S bun --no-env-file` — `env -S` есть не везде (busybox), bin там не запустился бы вовсе. Команда

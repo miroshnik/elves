@@ -129,14 +129,17 @@ describe("Манифест проекта читает одна функция: 
 // файл манифеста в коде: имя строкой (целиком или концом пути) и константы установщика и копий
 const NAMES = /["'`/]elves\.json["'`]|\bMANIFESTS?\b/;
 
-/** Код файла без тел `manifestOf` — там разбор на своём месте; строки — на прежних номерах. */
+/**
+ * Код файла без тел `manifestOf` — там разбор на своём месте; строки — на прежних номерах. Конец тела — скобка одна в
+ * строке: `} {` закрывает тип результата.
+ */
 function outsideReader(f: SourceFile): string {
   let code = codeOnly(f.text, f.file);
   for (let from = 0; ; ) {
     const start = code.slice(from).search(/^export function manifestOf\(/m);
     if (start < 0) return code;
     const at = from + start;
-    const end = at + code.slice(at).search(/^\}/m) + 1;
+    const end = at + code.slice(at).search(/^\}$/m) + 1;
     if (end <= at) return code;
     code = code.slice(0, at) + code.slice(at, end).replace(/[^\n]/g, " ") + code.slice(end);
     from = end;
