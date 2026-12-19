@@ -11,35 +11,15 @@
     "elves": "bin/elves.ts"
   },
   "exports": {
-    "./spec/harness": {
-      "types": "./skills/spec/scripts/harness.ts",
-      "bun": "./skills/spec/scripts/harness.ts",
-      "default": "./dist/spec/scripts/harness.js"
-    },
-    "./spec/architecture": {
-      "types": "./skills/spec/scripts/architecture.ts",
-      "bun": "./skills/spec/scripts/architecture.ts",
-      "default": "./dist/spec/scripts/architecture.js"
-    },
-    "./spec/eslint-config": {
-      "types": "./skills/spec/scripts/eslint-config.ts",
-      "bun": "./skills/spec/scripts/eslint-config.ts",
-      "default": "./dist/spec/scripts/eslint-config.js"
-    },
-    "./spec/knip-hints": {
-      "types": "./skills/spec/scripts/knip-hints.d.cts",
-      "default": "./skills/spec/scripts/knip-hints.cjs"
-    },
-    "./github": {
-      "types": "./skills/github/scripts/github.ts",
-      "bun": "./skills/github/scripts/github.ts",
-      "default": "./dist/github/scripts/github.js"
-    },
+    "./spec/harness": "./skills/spec/scripts/harness.ts",
+    "./spec/architecture": "./skills/spec/scripts/architecture.ts",
+    "./spec/eslint-config": "./skills/spec/scripts/eslint-config.ts",
+    "./spec/knip-hints": "./skills/spec/scripts/knip-hints.cjs",
+    "./github": "./skills/github/scripts/github.ts",
     "./package.json": "./package.json"
   },
   "files": [
     "bin",
-    "dist",
     "AGENTS.md",
     "claude",
     "docs/*.md",
@@ -68,7 +48,6 @@
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@types/bun": "^1.5.0",
-    "@types/node": "^26.6.2",
     "eslint": "^10.11.0",
     "eslint-plugin-boundaries": "^7.2.0",
     "knip": "^6.41.0"

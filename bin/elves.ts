@@ -286,9 +286,8 @@ Examples:
 
 From an Elves checkout, in CI on a release tag: the npm package ${PACKAGE} of that release — the version
 from the tag into package.json and the plugin's .claude-plugin/plugin.json (vYYYY.MM.DD.N → YYYY.MMDD.N: semver without
-leading zeros, versions sort as tags), the release commit into its gitHead and the modules a project imports (exports of package.json: the harness, the
-architecture model, the ESLint fragment, github) built for Node into dist/; then npm publish by trusted publishing (OIDC,
-no token). Not a release tag — code 2, nothing changes.
+leading zeros, versions sort as tags) and the release commit into its gitHead; nothing is built — the package is the
+sources; then npm publish by trusted publishing (OIDC, no token). Not a release tag — code 2, nothing changes.
 
 Examples:
   elves pack v2026.10.15.1`,
@@ -2876,58 +2875,21 @@ function npmVersion(tag: string): string | null {
 }
 
 /**
- * A CommonJS module that names its own file (`__filename`: the knip reporter's path for `deadCode`) — the bundler would
- * bake the build machine's path into it, and the package would lead into nowhere. It stays a file of its own
- * (`--external`), copied next to the chunks that import it: the chunks go to CHUNKS beside it, the import keeps its
- * `./` path.
- */
-const OWN_FILE = ["skills/spec/scripts/knip-hints.cjs"];
-/** Where the build's chunks go, from dist/: next to OWN_FILE. */
-const CHUNKS = "spec/scripts";
-
-/** The modules built for Node: each export of package.json whose `default` is the build of its `bun` source. */
-function builtExports(pkg: { exports?: unknown }): { src: string; out: string }[] {
-  const entries = pkg.exports && typeof pkg.exports === "object" ? Object.values(pkg.exports) : [];
-  return entries.flatMap((e) => (e && typeof e === "object" && "bun" in e && "default" in e ? [{ src: String(e.bun), out: String(e.default) }] : []));
-}
-
-/**
- * `pack`, CI on a release tag: the npm package of the release — the version from the tag into package.json, the release
- * commit into its `gitHead` (the package knows its SHA without the network: the manifest of an install from it and
- * what `update` lists — `sourceSha`) and the modules a project imports (`builtExports`) built into dist/. Node doesn't
- * strip types in node_modules
- * (ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING): a project's `eslint.config.js`, `node --test` and Playwright under Node
- * load the JS (`default`), Bun — Playwright under it too (#917) — and the type checker — the TypeScript source (`bun`,
- * `types`). One build with shared chunks: the modules share the language module and the TypeScript parser. A built module is a project's import, never the entry
- * point: `import.meta.main` is false — Bun's build for Node turns it into `require.main == require.module`, true under
- * Node's ESM, and `github` would run its command line on import. The build runs on CI and works at a project: a path of
- * the build machine in it (OWN_FILE) is a refusal. `npm publish` is the workflow's next step. The build fails —
- * package.json stays as it was.
+ * `pack`, CI on a release tag: the npm package of the release — the version from the tag into package.json and the
+ * release commit into its `gitHead` (the package knows its SHA without the network: the manifest of an install from it
+ * and what `update` lists — `sourceSha`). Nothing is built: the package is the sources, `exports` lead to the `.ts`
+ * files, and only Bun loads them (tests/standards/exports/harness-load). `npm publish` is the workflow's next step.
  */
 function pack(tag: string | undefined): number {
   const version = tag === undefined ? null : npmVersion(tag);
   if (!version) return warn(`pack: a release tag is needed — vYYYY.MM.DD or vYYYY.MM.DD.N, not «${tag ?? ""}»`), 2;
   if (!existsSync(path.join(SRC, ".git"))) return warn("pack — only from an Elves checkout: bun <checkout>/bin/elves.ts pack <tag>"), 2;
   const file = path.join(SRC, "package.json");
-  const pkg = JSON.parse(readFileSync(file, "utf8"));
-  const entries = builtExports(pkg);
-  const skills = path.join(SRC, "skills");
-  const dist = path.join(SRC, "dist");
-  rmSync(dist, { recursive: true, force: true });
-  const own = OWN_FILE.map((rel) => ({ from: path.join(SRC, rel), to: path.join(dist, path.relative(skills, path.join(SRC, rel))) }));
-  const args = ["--target=node", "--format=esm", "--splitting", "--define", "import.meta.main=false", `--root=${skills}`, `--outdir=${dist}`, `--chunk-naming=${CHUNKS}/[name]-[hash].[ext]`, ...own.flatMap((o) => ["--external", `*${path.basename(o.from)}`])];
-  const r = spawnSync(process.execPath, ["--no-env-file", "build", ...args, ...entries.map((e) => path.join(SRC, e.src))], { encoding: "utf8" });
-  if (r.error || r.status !== 0) return warn(`pack: bun build — ${r.error?.message ?? (r.stderr || r.stdout).trim().split("\n").slice(-3).join("; ")}`), 2;
-  for (const o of own) cpSync(o.from, o.to);
-  const missing = entries.filter((e) => !existsSync(path.join(SRC, e.out)));
-  if (missing.length) return warn(`pack: the build has no ${missing.map((e) => e.out).join(", ")} — exports of package.json lead past it`), 2;
-  const baked = [...walk(dist).entries()].filter(([, file]) => readFileSync(file, "utf8").includes(SRC)).map(([rel]) => `dist/${rel}`);
-  if (baked.length) return warn(`pack: ${baked.join(", ")} — the build machine's path ${SRC} is baked in: the package would lead into nowhere`), 2;
-  writeFileSync(file, JSON.stringify({ ...pkg, version, gitHead: git(SRC, "rev-parse", "HEAD") }, null, 2) + "\n");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), version, gitHead: git(SRC, "rev-parse", "HEAD") }, null, 2) + "\n");
   // the plugin is the release too: its version in Claude Code (`/plugin`) — the release's, the machine's copy takes it
   const plugin = path.join(SRC, PLUGIN_MANIFEST);
   writeFileSync(plugin, JSON.stringify({ ...JSON.parse(readFileSync(plugin, "utf8")), version }, null, 2) + "\n");
-  note(`${PACKAGE}@${version} — release ${tag}: dist/ ← ${entries.map((e) => e.src).join(", ")}, ${PLUGIN_MANIFEST} version; next: npm publish`);
+  note(`${PACKAGE}@${version} — release ${tag}: the version in package.json and ${PLUGIN_MANIFEST}; next: npm publish`);
   return 0;
 }
 

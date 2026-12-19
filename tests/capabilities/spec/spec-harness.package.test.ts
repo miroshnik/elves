@@ -81,8 +81,8 @@ describe("Харнесс и spec-скрипты — из пакета @miroshnik
 
   /**
    * Тест мёртвого кода проекта берёт путь репортёра подсказок knip у самого репортёра (`file`), а не строкой пути в
-   * node_modules (#620): строка ломается, когда пакет не поднят в корень node_modules. Репортёр — CommonJS без сборки,
-   * один файл и под Bun, и под Node проекта.
+   * node_modules (#620): строка ломается, когда пакет не поднят в корень node_modules. Репортёр — файл CommonJS: один и
+   * под Bun теста проекта, и под Node, которым идёт knip.
    */
   it("репортёр knip — экспорт @miroshnik/elves/spec/knip-hints: под Bun и под Node его file — файл репортёра в пакете, knip --reporter печатает им подсказки", () => {
     const proj = packageProject("knip-hints-export", {

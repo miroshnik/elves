@@ -1,7 +1,7 @@
 /**
  * Пакет Elves в npm, как его публикует CI по тегу релиза: копия файлов пакета (`elvesPackage`), в ней `elves pack <тег>`,
- * затем `npm pack` — tarball; проект ставит его `bun install` из devDependencies, как из реестра. Собирается один раз
- * на прогон (сборка и упаковка — пара секунд), каталог убирается при выходе процесса. Не спека.
+ * затем `npm pack` — tarball; проект ставит его `bun install` из devDependencies, как из реестра. Пакуется один раз
+ * на прогон, каталог убирается при выходе процесса. Не спека.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";

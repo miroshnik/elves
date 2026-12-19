@@ -3,7 +3,7 @@
  * правками, снимок дерева. Не спека — в документацию не попадает.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,8 +77,8 @@ export function elves(sb: Sandbox, args: string[], opts: { cwd?: string; bin?: s
 export function elvesPackage(dir: string, edits: Record<string, string | null> = {}) {
   mkdirSync(path.join(dir, "docs"), { recursive: true });
   const files: string[] = JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8")).files;
-  // dist/ — сборка pack на теге, в клоне её нет; docs/*.md — по маске
-  for (const rel of ["package.json", ...files.filter((f) => f !== "dist" && !f.includes("*"))]) cpSync(path.join(REPO, rel), path.join(dir, rel), { recursive: true });
+  // docs/*.md — по маске; записи, которой в клоне нет, нет и в пакете — как у npm
+  for (const rel of ["package.json", ...files.filter((f) => !f.includes("*") && existsSync(path.join(REPO, f)))]) cpSync(path.join(REPO, rel), path.join(dir, rel), { recursive: true });
   for (const f of readdirSync(path.join(REPO, "docs")).filter((n) => n.endsWith(".md"))) cpSync(path.join(REPO, "docs", f), path.join(dir, "docs", f));
   for (const [rel, content] of Object.entries(edits)) {
     if (content === null) rmSync(path.join(dir, rel), { recursive: true, force: true });

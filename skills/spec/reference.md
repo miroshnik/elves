@@ -519,11 +519,9 @@ in `devDependencies`, its version committed with the project. The scripts run
 under Bun — the flow's only runtime, a Node project included (in CI — the
 `oven-sh/setup-bun@v2` step, `ci.md`). The modules the project's tests and
 config import — `@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/eslint-config` — load under the project's own runner (Playwright,
-ESLint and `node --test` on Node) from the package's build, Bun and the type checker
-take the TypeScript source: only `node:` APIs and erasable TypeScript, no
-`import.meta` and no top-level `await` (tests/standards/exports/harness-load). The
-agent before a PR and CI call the same project `spec:doc` / `spec:diff` at
+`…/spec/eslint-config` — are the TypeScript sources, and only Bun loads them:
+`bun test`, Playwright and ESLint under `bun --bun`
+(tests/standards/exports/harness-load). The agent before a PR and CI call the same project `spec:doc` / `spec:diff` at
 the same version, so what the agent sees locally matches CI. Why a package and
 not a copy, a submodule or a checkout in the workflow — section "Wiring into
 the project's CI" below.
@@ -670,9 +668,7 @@ the project's CI" below.
 - The source is parsed by a parser — `@babel/parser` as a file in the skill
   (`scripts/vendor/babel-parser.cjs` — the package's `lib/index.js`: one file
   without `require`, the MIT license next to it, types —
-  `babel-parser.d.cts`). `speclib.ts` takes it with a static `import`, without
-  `import.meta`: Playwright in a project without `"type": "module"` loads
-  the harness as CommonJS (#303). The home-grown lexer guessed where a
+  `babel-parser.d.cts`). The home-grown lexer guessed where a
   regex was and where a division, where a template, a comment and a type
   argument, and on a mistake silently lost the file's tests (#267, #269, #271,
   #275): TypeScript syntax is wider than any guess (#277). Rejected: the
@@ -792,19 +788,9 @@ the project's CI" below.
   CI calls them without Bun — two runtimes for every script, only their common
   subset of APIs and a byte-for-byte comparison of the output in the tests,
   while the flow needs Bun anyway (the installer, the other skills' scripts).
-- The modules a project's tests and config import — `harness.ts`,
-  `architecture.ts`, `eslint-config.ts` and `speclib.ts` behind them — load
-  under the project's own runner on Node (Playwright, ESLint, `node --test`),
-  not under Bun: only `node:` APIs, erasable syntax (no `enum`, `namespace` or
-  parameter properties, imports with `.ts`), no `import.meta` and no top-level
-  `await` — Playwright in a project without `"type": "module"` loads them as
-  CommonJS. The guard is `tests/standards/exports/harness-load`: a real
-  Playwright in a temporary project, CommonJS and ESM.
 - The skill's tests — `bun test` (imports from `bun:test`), as the project's
   tests are. Scripts in the tests are run via
-  `bun` — what the user runs. Node in the CI of Elves is set to 24
-  (`actions/setup-node`): `harness-load` and the harness tests run a project's
-  Node on it — Playwright, Node's own loader, `node:test`.
+  `bun` — what the user runs.
 
 ## Wiring into the project's CI
 
@@ -816,16 +802,15 @@ the project's CI" below.
   agent, CI and a colleague; an update raises the version — a few lines in the current task's
   branch. The same package is the flow of the project — there is no separate
   path for CI.
-- Node doesn't strip types in `node_modules`
-  (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), and Playwright doesn't
-  transpile it: the package carries a build for Node — `elves pack`
-  builds the modules of `exports` into `dist/` on publishing (#556); the
-  `default` condition leads a runner on Node there, `types` and `bun` — to
-  the TypeScript source (tests/standards/exports/harness-load). TypeScript checks a
-  `.ts` from `node_modules` with the project's options (`skipLibCheck` skips
-  only `.d.ts`), so the modules of `exports` pass the strictest ones —
-  `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature` and the
-  rest TypeScript keeps off by default (tests/standards/exports/consumer-typecheck).
+- The package is the sources: `exports` lead each module to its `.ts` file.
+  A project that imports one under Node gets Node's own error — it doesn't
+  strip types in `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`,
+  tests/standards/exports/harness-load). TypeScript checks a `.ts` from
+  `node_modules` with the project's options (`skipLibCheck` skips only
+  `.d.ts`), so the modules of `exports` pass the strictest ones —
+  `erasableSyntaxOnly`, `exactOptionalPropertyTypes`,
+  `noPropertyAccessFromIndexSignature` and the rest TypeScript keeps off by
+  default (tests/standards/exports/consumer-typecheck).
 - Rejected:
   - a copy of the skill in the project (`.agents/skills/spec`, the install of
     earlier releases): every update is a PR of thousands of lines and a task of
@@ -835,10 +820,6 @@ the project's CI" below.
     project, where the project's bun test and ESLint pick them up;
   - an Elves checkout in the workflow (`repository` + `ref: <SHA>`) pins only
     CI: the agent locally calls the skill of another version.
-- The skill's own directory (the machine, a clone) has
-  `scripts/package.json` with `"type": "module"`: in a project with
-  `"type": "commonjs"` Node's own loader (the project's `eslint.config.*`,
-  `node --test`) would take its ESM `.ts` files for CommonJS.
 - **Playwright merges its shards.** `spec-doc` merges several reports but
   takes the order of tests in a file by first appearance. Playwright with
   `fullyParallel` splits a file between shards, and the line order would

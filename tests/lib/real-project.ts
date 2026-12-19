@@ -1,7 +1,7 @@
 /**
  * Фикстура «реальный проект» для e2e флоу: то, на чём флоу ломался в проектах, а не в тестах Elves, — `.gitignore`,
  * прячущий каталоги агентов (#299), ключи разработчика в `.env.local` (#424), e2e под Bun — `bun --bun playwright test`
- * в пакете `"type": "module"` (#917; CommonJS под Node — стандарт tests/standards/exports/harness-load, #303),
+ * в пакете `"type": "module"` (#917),
  * workspace-пакет, журнал spec-claims от двух раннеров и настоящий knip. Флоу в ней —
  * тонкий (#552): пакет `@miroshnik/elves` в devDependencies, тесты импортируют его харнесс, скрипты зовут его `elves`.
  * Не спека.

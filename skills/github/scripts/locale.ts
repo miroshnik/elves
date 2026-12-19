@@ -8,15 +8,9 @@
  * are `locales/<language>.json`, the same keys for each language; no dictionary for the language — `en`. Scripts write in the project language and parse the names of any dictionary language (`everyNames`):
  * a project that changed its language and tasks of other repositories are read without knowing their language.
  *
- * The dictionaries are static JSON imports, not a read of the `locales/` directory: the module is imported by the `spec`
- * harness, which a project's test loads under the project's runner — Playwright loads it as CommonJS, where
- * `import.meta` and top-level `await` are syntax errors, and ESM under Node has no `__dirname`
- * (tests/standards/exports/harness-load); a static import is resolved from the module itself by any loader. For the same
- * runners — only erasable TypeScript and `node:` APIs, and `scripts/package.json` with `"type": "module"`: under Node a
- * project with `"type": "commonjs"` would otherwise load the copy as CommonJS.
- *
- * The `LOCALES` map is typed by `Names`: tsc checks every dictionary against it; a new `locales/<language>.json` is a
- * language only once it's in the map (the flow-english standard holds that every file is).
+ * The dictionaries are static JSON imports, not a read of the `locales/` directory: the `LOCALES` map is typed by
+ * `Names`, and tsc checks every dictionary against it; a new `locales/<language>.json` is a language only once it's in
+ * the map (the flow-english standard holds that every file is).
  */
 
 import { existsSync, readFileSync } from "node:fs";

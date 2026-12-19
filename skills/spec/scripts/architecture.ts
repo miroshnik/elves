@@ -8,8 +8,8 @@
  *   it's allowed for, and each allowed package is actually used — the model doesn't diverge from the code either way.
  *
  * Imports — by static parsing of the sources (no build, no resolver): relative paths, the model's aliases and Node
- * built-in modules aren't packages. Only `node:` APIs and erasable TypeScript: the project's test loads the module
- * under the project's runner, Node included (tests/standards/exports/harness-load).
+ * built-in modules aren't packages. The project's test loads the module as the TypeScript source under Bun
+ * (tests/standards/exports/harness-load).
  */
 
 import { readdirSync, readFileSync } from "node:fs";
