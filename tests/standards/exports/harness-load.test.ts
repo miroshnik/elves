@@ -154,20 +154,18 @@ const NODE_BUILD =
   /\bbuil[dt]s? for Node\b|\bpackage's build\b|сборк\S*(?: \S+)? для Node/gi;
 
 describe("Модули пакета @miroshnik/elves грузит только Bun: пакет отдаёт исходники", () => {
-  it("`exports` пакета ведут каждый модуль на исходник `.ts` одной строкой, без условий `bun` и `default`; `./spec/knip-hints` остаётся файлом `.cjs` — его грузит сам knip", () => {
-    const {
-      "./spec/knip-hints": hints,
-      "./package.json": manifest,
-      ...modules
-    } = JSON.parse(read("package.json")).exports as Record<string, unknown>;
+  it("`exports` пакета ведут каждый модуль на исходник `.ts` одной строкой, без условий `bun` и `default` — и репортёр knip `./spec/knip-hints`", () => {
+    const { "./package.json": manifest, ...modules } = JSON.parse(
+      read("package.json"),
+    ).exports as Record<string, unknown>;
     expect(manifest).toBe("./package.json");
-    expect(hints).toBe("./skills/spec/scripts/knip-hints.cjs");
     expect(Object.keys(modules)).toEqual(
       expect.arrayContaining([
         "./spec/harness",
         "./spec/architecture",
         "./spec/lint-config",
         "./spec/lint-plugin",
+        "./spec/knip-hints",
         "./github",
       ]),
     );

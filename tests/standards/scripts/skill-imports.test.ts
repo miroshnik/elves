@@ -177,7 +177,10 @@ describe("Скрипт скилла импортирует другой скил
         ]),
       ).toEqual(["spec"]);
       expect(
-        deps([at, 'const k = require("../../spec/scripts/knip-hints.cjs");\n']),
+        deps([
+          at,
+          'const k = require("../../spec/scripts/vendor/babel-parser.cjs");\n',
+        ]),
       ).toEqual(["spec"]);
       expect(
         deps([

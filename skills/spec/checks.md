@@ -16,7 +16,7 @@ with what:
 | Monorepo workspace packages — in the model's roots; dev tools outside the model — out of scope with a reason                  | `architecture` (`outside`), `workspacePackages`                                                                                                             | `architecture/model.ts`, a mark in the package's `package.json`                        |
 | Interaction order in a scenario, a sequence diagram                                                                           | `trace` in boundary wrappers, `sequence`                                                                                                                    | a capability test                                                                      |
 | Every entry point is called by a capability test                                                                              | `journal` + `spec-claims` after the run                                                                                                                     | `standards/entry-points/`                                                              |
-| No code without a consumer (files, exports, dependencies, knip config; production mode)                                       | `deadCode` from the knip report, the `knip-hints.cjs` reporter                                                                                              | `standards/dead-code/`                                                                 |
+| No code without a consumer (files, exports, dependencies, knip config; production mode)                                       | `deadCode` from the knip report, the `knip-hints.ts` reporter                                                                                               | `standards/dead-code/`                                                                 |
 | Environment variables are declared and read (monorepo — per app)                                                              | `envVars`, `dotenvNames`, `configGet` in `readers`                                                                                                          | `standards/env/`                                                                       |
 
 The harness registers ordinary runner tests and doesn't depend on the runner —
@@ -515,17 +515,18 @@ it; once it stops — «remove the exception»; an old key without a file
 matches, a redundant workspace — as a string `<workspace>#<type>:<what>`
 (`packages/a#ignoreDependencies:lodash`, `.#entry-empty:src/main.ts`), an
 exception is `hint:<string>`. knip doesn't put them into the JSON report — the
-skill's reporter `knip-hints.cjs` prints them as the second line of output;
+skill's reporter `knip-hints.ts` prints them as the second line of output;
 `hints: false` — no check.
 
 **Running knip** — when the tests are registered, not in the first test: on a
 monorepo knip takes longer than a test timeout. Without `report`, the project's
-`node_modules/.bin/knip` is run with both reporters (plus `args`); `report` is
-ready output of the same command (`knip --reporter json --reporter
-node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs > .knip.json`).
+`node_modules/.bin/knip` is run under Bun with both reporters (plus `args`);
+`report` is ready output of the same command (`bun --bun knip --reporter json
+--reporter node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.ts >
+.knip.json`); without `--bun` knip goes under Node and doesn't load the reporter.
 A project's code that needs the reporter's path takes it from the reporter
 itself: `import knipHints from "@miroshnik/elves/spec/knip-hints"` —
-`knipHints.file`, under Bun and Node.
+`knipHints.file`.
 
 **Several runs** in a folder (production mode, workspaces via `args`) — each has
 a `rule` (with `production: true` — `production`). An exception with a `rule`

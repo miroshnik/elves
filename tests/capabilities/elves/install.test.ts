@@ -720,7 +720,7 @@ describe("Проверки проекта идут очередью машины
   /**
    * knip разбирает скрипты package.json: по скрипту `bun test` плагин Bun берёт входами файлы тестов и `preload` из
    * bunfig.toml, по бинарнику команды зависимость считается использованной. Команду строкой-аргументом knip не видел —
-   * deadCode проекта краснел от установки флоу, а не от кода. knip — настоящий, из devDependencies Elves, под node.
+   * deadCode проекта краснел от установки флоу, а не от кода. knip — настоящий, из devDependencies Elves, под Bun.
    */
   it("после установки флоу knip видит команды обёрнутых скриптов: тесты bun test и preload — входы, бинарник команды — использованная зависимость", () => {
     writeTree(proj, {
@@ -751,20 +751,14 @@ describe("Проверки проекта идут очередью машины
       path.join(REPO, "node_modules/knip"),
       path.join(proj, "node_modules/knip"),
     );
-    symlinkSync(
-      execFileSync("sh", ["-c", "command -v node"], {
-        encoding: "utf8",
-      }).trim(),
-      path.join(sb.bin, "node"),
-    );
     expect(install().code).toBe(0);
     expect(scripts()).toMatchObject({
       lint: slot("eslint ."),
       test: slot("bun test"),
     });
     const knip = spawnSync(
-      "node",
-      ["node_modules/knip/bin/knip.js", "--no-progress"],
+      process.execPath,
+      ["--no-env-file", "node_modules/knip/bin/knip.js", "--no-progress"],
       { cwd: proj, env, encoding: "utf8" },
     );
     expect({ code: knip.status, out: knip.stdout + knip.stderr }).toEqual({

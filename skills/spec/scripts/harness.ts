@@ -28,7 +28,7 @@ import path from "node:path";
 import locale from "../../github/scripts/locale.ts";
 import type { Names } from "../../github/scripts/locale.ts";
 import type { Model } from "./architecture.ts";
-import knipHints from "./knip-hints.cjs";
+import knipHints from "./knip-hints.ts";
 import { lintProblems } from "./lint-config.ts";
 import { PACKAGE_TOOLS } from "./package-run.ts";
 import {
@@ -1502,7 +1502,7 @@ function knipFindings(report: KnipReport): KnipFindings {
 }
 
 /**
- * knip output — a `json` report line and a `knip-hints.cjs` hints line; a report from a file — also a single JSON. Not
+ * knip output — a `json` report line and a `knip-hints.ts` hints line; a report from a file — also a single JSON. Not
  * JSON — an error.
  */
 function knipOutput(text: string): KnipReport {
@@ -1521,7 +1521,10 @@ function knipOutput(text: string): KnipReport {
 export interface DeadCode {
   /** Project root for knip — the directory with its config and `node_modules/.bin/knip`; finding keys are from it. */
   root: string;
-  /** Ready output of `knip --reporter json --reporter <skill>/knip-hints.cjs` (from `root`) instead of running knip. */
+  /**
+   * Ready output of `bun --bun knip --reporter json --reporter <skill>/knip-hints.ts` (from `root`) instead of running
+   * knip.
+   */
   report?: string;
   /** The project's knip arguments: `--tsConfig`, `--workspace`, … */
   args?: readonly string[];
@@ -1596,7 +1599,7 @@ export function deadCode(it: It, opts: DeadCode): void {
         .join("/");
       if (!found && opts.report)
         throw new Error(
-          `report ${opts.report} has no configuration hints — generate it: knip --reporter json --reporter ${reporter} > ${opts.report} (or hints: false)`,
+          `report ${opts.report} has no configuration hints — generate it: bun --bun knip --reporter json --reporter ${reporter} > ${opts.report} (or hints: false)`,
         );
       if (!found)
         throw new Error(
@@ -1646,8 +1649,8 @@ export function deadCode(it: It, opts: DeadCode): void {
 }
 
 /**
- * knip's report: the `report` file or a run of the project's knip with the hints reporter; a knip failure is an error,
- * not "clean".
+ * knip's report: the `report` file or a run of the project's knip with the hints reporter — under Bun, past the bin's
+ * shebang, without the project's env files; a knip failure is an error, not "clean".
  */
 function runKnip(opts: DeadCode, hints: boolean): KnipFindings {
   let text: string;
@@ -1661,16 +1664,18 @@ function runKnip(opts: DeadCode, hints: boolean): KnipFindings {
       ...(opts.production ? ["--production"] : []),
       ...(opts.args ?? []),
     ];
-    // a monorepo report is megabytes: the default output buffer (1 MB in Node) would cut it off
-    const r = spawnSync(
-      path.join(opts.root, "node_modules", ".bin", "knip"),
-      args,
-      { cwd: opts.root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
-    );
-    if (r.error)
+    const bin = path.join(opts.root, "node_modules", ".bin", "knip");
+    if (!existsSync(bin))
       throw new Error(
-        `knip didn't start: ${r.error.message} — install knip in the project or pass report`,
+        `knip didn't start: no ${bin} — install knip in the project or pass report`,
       );
+    // a monorepo report is megabytes: the default output buffer would cut it off
+    const r = spawnSync(process.execPath, ["--no-env-file", bin, ...args], {
+      cwd: opts.root,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    if (r.error) throw new Error(`knip didn't start: ${r.error.message}`);
     // 0 — clean, 1 — there are findings; anything else is a knip failure, not "no dead code"
     if (r.status !== 0 && r.status !== 1)
       throw new Error(
