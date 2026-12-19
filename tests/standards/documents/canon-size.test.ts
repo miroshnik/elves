@@ -22,6 +22,8 @@ const CORE_HALF = (3000 + 700) / 2;
 /** Достигнутое в #966: правило с механизмом — строка, суждение — короткий список (canon-rules). */
 const CORE_LIMIT = 1831;
 const SKILL_LIMIT = 2500;
+/** Скилл, чей SKILL.md ужали (one-home), — по достигнутому: место под общим бюджетом снова заняли бы повторы. */
+const SKILL_LIMITS: Record<string, number> = { "skills/github/SKILL.md": 1386 };
 /** Лимит Agent Skills на описание скилла: длиннее — список скиллов его обрезает. */
 const DESCRIPTION_LIMIT = 1024;
 
@@ -29,7 +31,7 @@ const CORE: Doc[] = [{ file: CORE_FILES.join(" + "), text: CORE_FILES.map(read).
 const SKILLS: Doc[] = readdirSync(path.join(ROOT, "skills"))
   .map((name) => `skills/${name}/SKILL.md`)
   .filter((file) => existsSync(path.join(ROOT, file)))
-  .map((file) => ({ file, text: read(file), limit: SKILL_LIMIT }));
+  .map((file) => ({ file, text: read(file), limit: SKILL_LIMITS[file] ?? SKILL_LIMIT }));
 
 /**
  * Бюджет справки в словах: md скилла помимо SKILL.md и справка `docs/` с `paths:`. На старте — по факту 2026-12-19 (#963):
@@ -40,7 +42,7 @@ const REFERENCE_LIMITS: Record<string, number> = {
   "docs/ci-concurrency.md": 339,
   "docs/parallel-checkouts.md": 739,
   "docs/testing.md": 1481,
-  "skills/github/reference.md": 20623,
+  "skills/github/reference.md": 1802,
   "skills/spec/canon.md": 2394,
   "skills/spec/checks.md": 5378,
   "skills/spec/ci.md": 1519,

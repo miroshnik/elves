@@ -6,53 +6,14 @@ allowed-tools: Bash(bun *skills/github/scripts/github.ts *) Bash(git remote get-
 
 # github — project and tasks by the canon, not from memory
 
-Principles — `AGENTS.md`, "Task tracking"; the full rules (types,
-decision labels, epics, dependencies, the project, milestones, the five
-epic-refresh checks) and what each command below checks, sets and prints —
-`reference.md` next to this file.
-The script `scripts/github.ts` checks the project
-against the canon, fixes what the API can, and does each task step in one
-command. Syntax — the blocks below: call without `--help` first, a call
-error prints the corrected command whole. Editing an existing task (Priority, links) and
-milestones — `reference.md`, "Manual commands".
+`scripts/github.ts` checks the project, fixes what the API can and does each
+task step in one command. What a command does, its options and codes — its
+`--help`; how tasks, the board and milestones are arranged, and manual `gh`
+commands — `reference.md` next to this file.
 
 **In Claude Code — at once a separate unsandboxed call**
-(`dangerouslyDisableSandbox`): `gh` fails on TLS in the sandbox — a call there
-prints one line with the whole command to run outside it; `task close`
-also calls Docker for the task's stacks — the sandbox denies its socket
-(`claude/CLAUDE.md`; `SKILL.md` of the `elves:task-env` skill, "Checked on the machine").
-
-## Project — check and fix
-
-```bash
-bun --no-env-file <skill dir>/scripts/github.ts project check [--repo owner/repo]
-bun --no-env-file <skill dir>/scripts/github.ts project fix [--repo owner/repo] [--confirm] [--create [--template owner/N | none]]
-```
-
-The repository — from `git remote get-url origin` or `--repo`, under its
-current name: a renamed repository's former name resolves to it. Needs `gh` with
-the `project` scope (`gh auth refresh -s project`); the organization's issue
-types — `admin:org`.
-
-| Moment | Action |
-|---|---|
-| Session start, before working with tasks | `project check` — once per session |
-| `check` gave ❌ | `project fix` → UI steps → confirmations → `check` again |
-| Repository without a project | the board is optional: `check` — an `○` line, code 0; the tasks go by the facts (`reference.md`, "Project"); the owner wants one — `project fix --create`: links the owner's project of the same name, otherwise copies the template, otherwise creates one |
-
-Codes: `0` — everything per the canon (for `fix` — and no steps left), `1` —
-there are ❌, steps or errors, `2` — a call or access error, or a Claude Code
-cloud session (`CLAUDE_CODE_REMOTE=true`): the flow runs only in a local one.
-
-`fix` prints `+` lines — done via the API; **UI steps** — calling `fix` is
-permission to configure this repository's project: the agent goes through the
-steps itself, in a browser where the user is signed in to GitHub, without
-asking separately; no browser or sign-in — a list of steps with links for the
-user; the agent doesn't enter a password; after the steps — `check` again;
-**Confirmation needed** — show the list to the user, after a "yes" —
-`fix --confirm`; `!` — an error with the reason, most often `gh` lacks a
-scope. The eleven items checked, who does what, the UI steps and the API's
-gaps — `reference.md`, "Project check and fix".
+(`dangerouslyDisableSandbox`), no pipeline: in the sandbox `gh` fails on TLS
+and `task close` can't reach Docker, and `| tail` hides the exit code.
 
 ## Tasks and PRs — one entry: `task next`
 
@@ -60,147 +21,116 @@ gaps — `reference.md`, "Project check and fix".
 bun --no-env-file <skill dir>/scripts/github.ts task next [<N>]
 ```
 
-**Call `task next` and do what it prints** (#842): by the facts — the task,
-its questions and its epic's, the checkout's task branch, the PR and its
-checks, `pr premerge` on its head, the batch, the deploy, the epic refresh,
-the close — the state in one line and exactly one next step, a ready command
-(run it as a separate call, no pipeline). A step that waits for the owner (an
-answer, a «yes» to the merge outside auto) or the dispatcher (a batch's
-release) is named so; a closed task — `none`. Without `<N>` — the checkout's
-task branch, otherwise the session's pinned task. Every task command ends
-with the same `Next:` line — after any of them do its `Next:`, not a step
-from memory. Exit codes of every command: `0` — done, `1` — a step (its
-`Next:` says which), `2` — an error (a call error prints the corrected
-command). The commands themselves — `github --help`, `<command> --help`;
-what each checks, sets and prints — `reference.md`, "Task and PR commands".
+**Call it and do what it prints:** the state in one line and one next step, a
+ready command. The other task commands end with the same `Next:` — do that, not
+a step from memory. Codes of every command: `0` — done, `1` — a step or a
+stop, `2` — an error; a wrong call prints the corrected command, so try the
+call before reading its help.
 
 What starts outside a task's path, so `task next` doesn't name it:
 
-- **A new task, an epic's subtask, an epic** — first whether one already
-  exists (`gh issue list --search`), then `task new` (the form below); in a session with a task — the question to the owner
-  «queue #N?», "yes" — its executor at once (`task new` prints its prompt).
-- **"Do all tasks of epic #M", "fix all High bugs", a new epic — the owner's
-  "yes"** — the session is a dispatcher: `task queue --epic M` (below,
-  "Dispatcher").
-- **Won't do, duplicate, replaced by others** — `task drop N
-  [--duplicate-of M]`.
-- **The session resumed after the app restarted** — the `SessionStart` hook
-  runs `task resume`: run the command its line names, a background wait died
-  with the process.
-- **An answer from chat or a comment** — `task answer N k "<answer>"` (auto —
-  `--auto`) before the code it changes; a description edit — `task edit N`,
-  not `--body-file`.
+- **Session start** — `project check`, once (`task start` runs it itself); ❌ —
+  `project fix`: go through its UI steps in a browser where the user is
+  signed in, never typing a password, show the confirmations to the user, then
+  `check` again.
+- **A new task** — search first (`gh issue list --search`), then `task new`.
+  In a session that has a task it prints the question «queue #N?» and, for the
+  "yes", the executor's prompt.
+- **Several tasks, an epic** — a dispatcher, below.
+- **Won't do, a duplicate, replaced** — `task drop`.
+- **The session resumed after the app restarted** — run the command that the
+  line of the `SessionStart` hook names: the background wait died with the
+  process.
+- **An answer from chat or a comment** — `task answer` before the code it
+  changes; any other description edit — `task edit`.
 
-Their forms whole — the first call goes without `--help`:
+The calls agents looked up most, with every option — take the ones needed:
 
 ```bash
-bun --no-env-file <skill dir>/scripts/github.ts task new --title "…" [--body "…" | --body-file F] [--type Task|Bug|Epic] [--epic N]
-  [--milestone "…"] [--blocked-by N,N] [--priority Urgent|High|Medium|Low]
-  [--labels <decision>,<kind>:<new decision>,<label>] [--repo owner/repo]
-bun --no-env-file <skill dir>/scripts/github.ts task edit <N> [--replace <old> <new>] [--add <section> <item>] [--check <item text>] … [--repo owner/repo]
+bun --no-env-file <skill dir>/scripts/github.ts task new --type Bug --title "Billing · Totals are off by a cent" \
+  --body-file task.md --epic 40 --blocked-by 41,42 --priority High --milestone "Billing · 1 · Design" \
+  --labels billing,capability:export --repo acme/shop     # a short text — --body "…" in place of the file
+bun --no-env-file <skill dir>/scripts/github.ts task edit 42 --replace "PDF only" "PDF, CSV" \
+  --add "## Scenarios" "opens in Excel" --check "PDF export" --repo acme/shop
 ```
 
-What the agent gets wrong without the details (all of them — `reference.md`,
-"Task and PR commands"):
+What the agent gets wrong:
 
-- **`task new`** — `--labels`: a decision from the default branch — by name
-  (`billing`), a new decision — `kind:name` (`capability:export`), a regular
-  or slice label — by name, it must exist. The `questions` label — `task new` itself, when the
-  description has a question without ✅. Everything is checked before
-  creating: an error (code 2) leaves no half-made task.
-- **`task answer`** — a question with ✅ is refused: a changed answer — `task
-  edit --replace`.
-- **`task status`** — In progress pins the task to the session: a second
-  task is refused (code 2) with «queue #M?» and its executor's prompt; an
-  executor's handed-out task isn't pinned; a mistaken pin — a human deletes
-  its file. `--branch` (In progress, not an epic) renames the branch with its
-  `.git/config` section, not a bare `git branch -m`; a lock still held — a
-  `!` line with the command that finishes it, code 1.
-- **`pr premerge`** — from a repository checkout, a separate call. Not `0` —
-  don't merge: its `Next:` names the fix in the PR or, when **`main` is red,
-  not this PR**, the wait for its one bug — don't fix it in the PR: the
-  printed `wait-ci.sh issue <N>` (the `elves:ci-wait` skill, as a background
-  command), or the printed `task new --type Bug` command and «queue it?», then
-  `premerge` again (`reference.md`, "Red main").
-- **`task actualize`** (`task finish` calls it) — the mechanics itself, then
-  the subagent's prompt: its two lines, as is; the subagent prints its
-  assignment itself (`--assignment`, outside the sandbox). `○ refresh not
-  needed` — no subagent.
-- **`task close`** — only after the PR is merged (or a close without a PR):
-  an open PR is refused before any changes, a merged PR GitHub didn't link is
-  found by itself — no manual `gh issue close`. Refused until the refresh
-  subagent reports on the epic. A wait with a code other than
-  0 — the `RESULT:` line in its output file. It doesn't delete the session's worktree; `--no-git`
-  — without the git step. Its last output line — the end-of-session steps;
-  then the last line of the answer, one of three (wording in the project
-  language — `AGENTS.md`, "Language"): `All done. The session can be closed.`;
-  the owner has something to decide — `All done, but there are questions: …`
-  with the questions themselves; something remains — `Remaining: …`. In auto
-  mode after the first — archiving the session where the agent has the tool,
-  after the other two — no; information without a decision isn't a question.
+- **`--labels`** — an existing decision by name (`billing`), a new one as
+  `kind:name` (`capability:export`), any other label must exist. The
+  `questions` label sets itself.
+- **A changed answer** — `task edit --replace`: `task answer` refuses a
+  question that has ✅.
+- **A second task in the session** is refused. A pin set by mistake — a human
+  deletes its file.
+- **The branch name** — `task start --branch`, not a bare `git branch -m`: it
+  leaves the branch's section in the shared `.git/config` behind.
+- **`pr premerge` says `main` is red** — not this PR's fault, so not fixed in
+  it: wait for the one bug its `Next:` names, then premerge again.
+- **The epic refresh** — pass the two printed lines as they are: the subagent
+  prints its assignment itself. `task close` refuses until its report is on
+  the epic.
+- **A task without a PR** — close the issue as completed with a result
+  comment, then `task close`.
 
-### Dispatcher
+**The session's last line** is one of three, in the project language: `All
+done. The session can be closed.`; the owner has something to decide — `All
+done, but there are questions: …` with the questions in it; something is left —
+`Remaining: …`, what and from whom. An observation, a deadline or a warning
+isn't a question. Only after the first, in auto mode, the session archives
+itself, its own background tasks stopped before.
 
-"Do all tasks of epic #M", "fix all High bugs", a "yes" to «run the
-dispatcher on epic #M?» (`AGENTS.md`, "Task tracking"): any session, its own
-task stays pinned; executors branch from a fresh base by their prompt, so the
-dispatcher's checkout doesn't matter. `task queue` prints ready
-tasks, each with an indented line — its executor's prompt. In Claude Code: an executor — `Agent` with
-`subagent_type: "elves:executor"` (the plugin's agent: its own worktree, in
-the background), the prompt — as is; at most the machine's executors at once, the owner's number replaces
-it; another project's task — an app session in
-its folder (`start_session`, own worktree);
-`=` — a task in work, its line says why, not launched again. A batch project
-(`"batch": true` in `.agents/elves.json`) — executors merge into the batch
-branch without CI (`reference.md`, "task queue"), the owner's «past the
-batch» — `--assignment N --main`: a PR into `main`; `batch release` takes it
-into `main` once the queue's `Next:` names it or on the owner's «release»:
-one CI run, one refresh per epic. The owner's group — `--tasks`. Before each launch —
-`get_usage` (its limit — `reference.md`, "task queue"). After each executor's answer — `task queue` again: it alone
-removes finished executors' worktrees (`+`), not `git worktree remove`; its last line names the step:
-an executor session whose task closed — the dispatcher archives it in an
-auto project, not one still working in the background or awaiting the
-owner's answer; outside auto the owner closes it. A question — to the
-owner in text; the answer — ✅ in the task and to the same
-executor with `SendMessage`. After the app restarts — `task resume`: each stopped executor
-continued, not replaced. Waits for subagents — it answers again. Failed — a
-task comment, no restart (the owner's restart, external blockers —
-`reference.md`, "task queue", "Dependencies"). Queue empty and nothing running — the summary, the last
-line (a session with its own task — after it) and, in auto mode, archiving. The executor's side (`--assignment`;
-`--session`) — `reference.md`, "task queue".
+## Dispatcher
+
+"Do all tasks of epic #M", "fix all High bugs", a "yes" to «run the dispatcher
+on epic #M?» — any session, its own task stays pinned: `task queue --epic M`,
+the owner's chosen tasks — `--tasks`. It prints the ready tasks with their
+executors' prompts and the step; after each executor's answer — `task queue`
+again.
+
+- **A launch** — `Agent` with `subagent_type: "elves:executor"`, the prompt as
+  is; at most the machine's executors at once, the owner's number replaces it.
+  First the plan's limit — `reference.md`, "The plan limit before a launch".
+  Next to each — `task queue --watch N` in the background.
+- **Another project** — another project's task — an app session in its folder
+  (`start_session`), its prompt from `--assignment N --session`.
+- **The answers.** A question — to the owner in text; the answer — ✅ in the
+  task and to the same executor with `SendMessage`. Waits for subagents — it
+  answers again. Failed — a comment in the task, no restart unless the owner
+  asks. After the app restarts the stopped executors are continued with
+  `SendMessage`, not replaced.
+- **Worktrees** of finished executors only the queue removes, not `git worktree
+  remove`: a subagent still at work there isn't visible in `git status`.
+- **A batch project** (`"batch": true` in `.agents/elves.json`) — the tasks
+  reach `main` together: `batch release` when the queue's `Next:` names it or
+  on the owner's word «release»; «past the batch» — `--assignment N --main`.
+- **Archiving** — an executor session whose task closed — the dispatcher
+  archives it in an auto project, not one still working in the background or
+  awaiting the owner's answer; outside auto the owner closes it.
+- **The end** — the queue is empty and nobody works: the summary, then the
+  last line. A running executor isn't stopped for it.
 
 ## Git, PRs and merging — mechanics
 
-Principles — `AGENTS.md`, "Git, PRs and merging"; the full rules —
-`reference.md`, "Git, PRs and merging — full rules". Waiting for checks, the
-full SHA and a merge that deploys — the `elves:ci-wait` skill.
+Waiting for checks and for a merge that deploys — the `elves:ci-wait` skill.
 
-- **Merge — rebase only:** `gh pr merge <N> --rebase`; each commit of the
-  branch lands in `main` — a conventional commit with `Refs #N`.
-- **Merge without a queue:** as soon as the PR's own CI is green and GitHub
-  merges it without a conflict, a branch that fell behind too. Rebase onto
-  `origin/main` and `git push --force-with-lease` (not `--force`) — only on a
-  textual conflict or my own changes; someone else's branch rule with strict —
-  rebase, not `gh pr merge --admin`. **Before merging — `github pr premerge
-  <N>`** (after `ci-wait` PASS).
+- **A branch that fell behind merges as is.** Rebase onto `origin/main` and
+  `git push --force-with-lease` — only on a textual conflict, my own changes
+  or someone else's strict rule, never `gh pr merge --admin`; after it recheck
+  what is shared without a conflict: migration numbers, lists.
+- **Tests go in the commit of their code:** each commit lands in `main` as is,
+  and a red one breaks `git bisect`.
 - **Before a push** — `git branch --show-current`: my own branch, not the
   local `main`.
-- **Merge in auto mode in Claude Code — as a separate call:**
-  `gh pr merge <N> --rebase` — the whole command, without `cd`, a pipeline,
-  `;` or `&&`: the owner's rule `Bash(gh pr merge *)` must match each part.
-  Exit code `0` — merged. Refused even as a separate call — I don't retry the
-  merge or push it through in another form; `Remaining: merge — from the
-  owner`. The agent doesn't widen its own permission settings.
-- **After such a merge `gh pr view` isn't needed:** the merge SHA is taken by
-  `wait-ci.sh merged <N>`, `task close <N>` reads the PR itself; a read still
-  needed — a narrow `gh pr view <N> --json state` as a separate call; refused —
-  not repeated, not in another form.
-- **Right after a PR merge — I delete what was merged entirely, without
-  asking** (a `github task close` step): the checkout moves off the merged
-  branch to `origin/main` detached, the local and remote branches, the task's
-  Compose stacks with their volumes, my own worktrees. "Merged" — by the PR or
-  `git cherry origin/main <branch>`, not `git branch --merged`. Others'
-  branches, worktrees of live sessions, unmerged work — never. The next task —
-  not in this session.
-- `gh pr merge --delete-branch` from a worktree leaves the local branch — not
-  a merge error: `gh pr view <N> --json state`, no repeated merge.
+- **The merge in auto mode** — the whole call is `gh pr merge <N> --rebase`;
+  exit code `0` — merged. Refused — I neither retry it nor push it through in
+  another form, and don't widen my own permissions: `Remaining: merge — from
+  the owner`.
+- **No `gh pr view` after the merge:** the next commands read the PR
+  themselves, and the app may refuse the read as an unreviewed merge. Still
+  needed — `--json state` alone, not repeated once refused.
+- **What was merged I delete without asking** — `task close` does. Merged is
+  what the PR or `git cherry origin/main <branch>` says, not `git branch
+  --merged`: a rebase merge changes the SHAs.
+- **`--delete-branch` from a worktree** leaves the local branch and may report
+  an error — the merge itself went through.

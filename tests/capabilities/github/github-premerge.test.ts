@@ -1020,7 +1020,7 @@ describe("pr premerge: PR, который GitHub не вливает rebase-ме
     const release = premerge(fakeGh(p.head, { ref: BATCH, rebase: { rebaseable: false, mergeable: true, commits: 108 } }).gh, p.work);
     expect(release.code).toBe(1);
     expect(release.next).toBe(
-      `Next: squash adjacent commits of one task in ${BATCH} keeping its tree (reference.md, "batch release", «A batch past the rebase-merge limit»: the old and the new head's trees equal), push --force-with-lease, then batch release again; no direct push into main`,
+      `Next: squash adjacent commits of one task in ${BATCH} keeping its tree (reference.md, "A batch past the rebase-merge limit": the old and the new head's trees equal), push --force-with-lease, then batch release again; no direct push into main`,
     );
     // rebaseable или ещё не посчитан — проверки как прежде; конфликт (mergeable: false) — дело проверки слияния
     expect(premerge(fakeGh(p.head, { rebase: { rebaseable: true, mergeable: true, commits: 3 } }).gh, p.work).code).toBe(0);

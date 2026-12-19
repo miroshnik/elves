@@ -155,21 +155,46 @@ describe("`task edit --add` — раздел по имени без «##», не
   });
 });
 
+/** Вывод `--help`: обзора скрипта или команды. */
+const helpText = (...command: string[]): string => {
+  const out: string[] = [];
+  expect(main([...command, "--help"], { gh: new FakeGitHub(REC).gh, out: (l) => out.push(l), err: () => {}, sleep: () => {}, env: {} })).toBe(0);
+  return out.join("\n");
+};
+const skillFile = (name: string) => readFileSync(new URL(`../../../skills/github/${name}`, import.meta.url), "utf8");
+
 /**
  * `task new --help` и `task edit --help` звали перед первым вызовом в сессии (#933): `SKILL.md` давал `task new --title
- * "…" [--epic N] [--body-file F] …` — с многоточием вместо опций. Форма в `SKILL.md` — синтаксис справки команды целиком:
- * справка и `SKILL.md` не расходятся.
+ * "…" [--epic N] [--body-file F] …` — с многоточием вместо опций. Теперь в `SKILL.md` — заполненный вызов, где есть
+ * каждая опция справки: синтаксис — в `--help`, один его дом (#964), а пример копируют, не открывая справку.
  */
 describe("Форма вызова команды — в SKILL.md целиком, первый вызов без --help", () => {
-  const skill = readFileSync(new URL("../../../skills/github/SKILL.md", import.meta.url), "utf8").replace(/\s+/g, " ");
   for (const command of ["task new", "task edit"]) {
-    it(`SKILL.md даёт синтаксис \`${command}\` целиком — первым абзацем его --help`, () => {
-      const out: string[] = [];
-      const code = main([...command.split(" "), "--help"], { gh: new FakeGitHub(REC).gh, out: (l) => out.push(l), err: () => {}, sleep: () => {}, env: {} });
-      expect(code).toBe(0);
-      const synopsis = out.join("\n").split("\n\n")[0]!.replace(/^github /, "").replace(/\s+/g, " ");
-      expect(synopsis).toStartWith(command);
-      expect(skill).toContain(`scripts/github.ts ${synopsis}`);
+    it(`SKILL.md даёт готовый вызов \`${command}\` — с каждой опцией его --help`, () => {
+      const call = new RegExp(`scripts/github\\.ts ${command} (?:--|\\d)[\\s\\S]*?(?=\\nbun |\\n\`\`\`)`).exec(skillFile("SKILL.md"))?.[0] ?? "";
+      const options = (text: string) => [...new Set(text.match(/--[a-z][\w-]*/g))].sort();
+      const synopsis = helpText(...command.split(" ")).split("\n\n")[0]!;
+      expect(options(synopsis).length).toBeGreaterThan(3);
+      expect(options(call)).toEqual(options(synopsis));
     });
   }
+});
+
+/**
+ * Документы скилла выросли до 22 тыс. слов (#964): `--help` команды пересказывал причины и инциденты, а `reference.md` —
+ * `--help`. Справка — синтаксис, что команда делает, коды выхода и пример; история и причины — в md решений.
+ */
+describe("Документы скилла github говорят, что делать, а не почему так решено", () => {
+  const commands = [...helpText().matchAll(/^ {2}github (\w+ \w+)/gm)].map((m) => m[1]!).filter((c, i, all) => all.indexOf(c) === i);
+
+  it("--help каждой команды github называет коды выхода и не ссылается на историю", () => {
+    expect(commands).toContain("task new");
+    expect(commands.length).toBeGreaterThan(15);
+    expect(commands.filter((c) => !/^Codes: 0 /m.test(helpText(...c.split(" "))))).toEqual([]);
+    expect(commands.filter((c) => /#\d/.test(helpText(...c.split(" "))))).toEqual([]);
+  });
+
+  it("SKILL.md и reference.md скилла github не ссылаются на задачи, из которых выросли правила", () => {
+    expect(["SKILL.md", "reference.md"].filter((f) => /#\d{3}/.test(skillFile(f)))).toEqual([]);
+  });
 });

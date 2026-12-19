@@ -4145,7 +4145,7 @@ describe("Выпуск пачки — один PR в main", () => {
     expect(r.code).toBe(1);
     expect(r.out.split("\n").at(-1)).toBe(
       `! ${name} has 101 commits past origin/main — more than GitHub's rebase-merge limit of 100: its release PR wouldn't merge, no release PR. ` +
-        `squash adjacent commits of one task in ${name} keeping its tree (reference.md, "batch release", «A batch past the rebase-merge limit»: the old and the new head's trees equal), ` +
+        `squash adjacent commits of one task in ${name} keeping its tree (reference.md, "A batch past the rebase-merge limit": the old and the new head's trees equal), ` +
         "push --force-with-lease, then batch release again; no direct push into main",
     );
     expect(posted(f)).toEqual([]);
@@ -5739,7 +5739,7 @@ describe("Исполнитель диспетчера — субагент ил�
     const agent = readFileSync(path.join(ROOT, "agents/executor.md"), "utf8");
     const front = /^---\n([\s\S]*?)\n---\n/.exec(agent)![1]!;
     expect(front.split("\n").filter((l) => /^(?:name|isolation|background):/.test(l))).toEqual(["name: executor", "isolation: worktree", "background: true"]);
-    for (const file of ["claude/CLAUDE.md", "skills/github/SKILL.md", "skills/github/reference.md"]) {
+    for (const file of ["claude/CLAUDE.md", "skills/github/SKILL.md"]) {
       expect({ file, agent: flowText(file).includes("elves:executor") }).toEqual({ file, agent: true });
       expect({ file, params: /`Agent` with `isolation: "worktree"`/.test(flowText(file)) }).toEqual({ file, params: false });
     }
@@ -5778,15 +5778,14 @@ describe("Другая задача — вопрос о постановке в 
 /**
  * Предел исполнителей держит машину (#611): они делят её процессор, память, порты и очередь `slot`. Сколько их —
  * мощность машины (#779: `machine.json`, иначе по ядрам и памяти; `task queue` называет число), а не зашитое «три»;
- * облачных исполнителей с их пределом нет (#837). Число из запроса владельца заменяет предел. Фраза одна во всех местах,
- * где диспетчер её читает: в скилле `github` и его справочнике; канон называет `github task queue` (#846).
+ * облачных исполнителей с их пределом нет (#837). Число из запроса владельца заменяет предел. Фраза — в одном доме, в
+ * `SKILL.md` скилла `github` (#964): справочник её не повторяет, канон называет `github task queue` (#846).
  */
 describe("Предел исполнителей диспетчера — мощность машины", () => {
   const LIMIT = "at most the machine's executors at once, the owner's number replaces it";
-  const PLACES = ["skills/github/SKILL.md", "skills/github/reference.md"];
 
-  it("канон и справочник github называют предел исполнителей диспетчера — мощность машины", () => {
-    expect(PLACES.filter((f) => !flowText(f).includes(LIMIT))).toEqual([]);
+  it("предел исполнителей диспетчера — мощность машины — называет SKILL.md скилла github, справочник его не повторяет", () => {
+    expect(["skills/github/SKILL.md", "skills/github/reference.md"].filter((f) => flowText(f).includes(LIMIT))).toEqual(["skills/github/SKILL.md"]);
   });
 });
 
@@ -5798,17 +5797,17 @@ describe("Предел исполнителей диспетчера — мощ�
  * недели — отдельной задачей, если 85% окажется поздно. Extra usage стоп не снимает: деньги сверх тарифа — решение
  * владельца, после его «да» запуски идут до 85% месячного лимита. Без лимитов тарифа (`not_applicable`: API-ключ, Bedrock,
  * Vertex, шлюз) — по ёмкости машины; лимиты не прочитались (`unavailable`) и повтор не помог — новых нет: запуск мог бы
- * пройти по исчерпанному окну. Правило — в справочнике `github` («task queue»), скилл ссылается на него; окно в правиле не
+ * пройти по исчерпанному окну. Правило — в справочнике `github` («The plan limit before a launch»), скилл ссылается на него; окно в правиле не
  * названо по длине — так окно, которое тариф добавит, тоже останавливает запуск.
  */
 describe("Диспетчер · лимит перед запуском исполнителя — по окнам get_usage", () => {
-  /** Правило лимита в справочнике — от «Before each launch — `get_usage`» до ответа исполнителя. */
-  const RULE = /Before each launch — `get_usage`.*?(?= An answer arrives)/.exec(flowText("skills/github/reference.md"))?.[0] ?? "";
+  /** Правило лимита в справочнике — от «Before each launch — `get_usage`» до следующего раздела. */
+  const RULE = /Before each launch — `get_usage`.*?(?= ## )/.exec(flowText("skills/github/reference.md"))?.[0] ?? "";
 
   it("Диспетчер не запускает нового исполнителя, когда общее недельное окно на пороге или выше", () => {
     expect(RULE).toContain("a window of `plan.windows` at 85% and more");
     expect(RULE).toContain("— no new executors, the running ones finish");
-    expect(flowText("skills/github/SKILL.md")).toContain('Before each launch — `get_usage` (its limit — `reference.md`, "task queue")');
+    expect(flowText("skills/github/SKILL.md")).toContain('First the plan\'s limit — `reference.md`, "The plan limit before a launch"');
   });
 
   it("Окно модели, на которой исполнители не идут, запуск не останавливает", () => {
@@ -5847,12 +5846,11 @@ describe("Диспетчер · лимит перед запуском испо�
  * после которого строка не дошла до архивации. Завершённые сессии копились в списке, пока владелец не закрывал их руками.
  * Владелец решил: диспетчер архивирует их сам, если проект сессии в режиме auto. Сессию с живой фоновой работой — нет
  * (архивация ей отказала бы), с вопросом владельцу без ответа — тоже нет: архивная уходит из списка, и вопрос в её
- * последнем ответе владелец не прочтёт. Правило — одной фразой во всех местах, где его читает диспетчер: в скилле
- * `github` и его справочнике; шаг называет `Next:` очереди — её диспетчер читает после каждого ответа исполнителя, а канон
+ * последнем ответе владелец не прочтёт. Правило — одной фразой в `SKILL.md` скилла `github`; шаг называет `Next:` очереди — её диспетчер читает после каждого ответа исполнителя, а канон
  * называет `github task queue` (#846).
  */
 describe("Диспетчер архивирует свои завершённые сессии-исполнители в режиме auto", () => {
-  const PLACES = ["skills/github/SKILL.md", "skills/github/reference.md"];
+  const PLACES = ["skills/github/SKILL.md"];
   const ARCHIVE = "an executor session whose task closed — the dispatcher archives it in an auto project";
   const BUSY = "not one still working in the background or awaiting the owner's answer";
   const OWNER = "outside auto the owner closes it";
@@ -5901,8 +5899,7 @@ describe("Диспетчер архивирует свои завершённы�
     expect(files.length).toBeGreaterThan(10);
     expect(files.filter((f) => /aren't given out yet|a server flag/.test(flowText(f)))).toEqual([]);
     // ядро канона — в бюджете слов: исполнителей диспетчера по видам называет скилл `github`
-    const skill = ["skills/github/SKILL.md", "skills/github/reference.md"];
-    expect(skill.filter((f) => !flowText(f).includes("another project's task — an app session in its folder"))).toEqual([]);
+    expect(flowText("skills/github/SKILL.md")).toContain("another project's task — an app session in its folder");
   });
 
   it("claude/CLAUDE.md: сессию-исполнителя диспетчер архивирует archive_session по её id, отказ не повторяет", () => {

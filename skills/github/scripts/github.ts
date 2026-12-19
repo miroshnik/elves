@@ -2098,7 +2098,7 @@ function commitsPast(io: Io, base: string, batch: string): number | null {
  * release and the queue: what the dispatcher does by reference.md and what it doesn't.
  */
 const OVERSIZE_STEP = (batch: string, base: string) =>
-  `squash adjacent commits of one task in ${batch} keeping its tree (reference.md, "batch release", «A batch past the rebase-merge limit»: the old and the new head's trees equal), ` +
+  `squash adjacent commits of one task in ${batch} keeping its tree (reference.md, "A batch past the rebase-merge limit": the old and the new head's trees equal), ` +
   `push --force-with-lease, then batch release again; no direct push into ${base}`;
 /**
  * A PR in one shape (#650): a GraphQL node (`headRefName`, `headRefOid`), a REST row (`head.ref`, `merged_at`) or a
@@ -7649,20 +7649,22 @@ function withoutPositionals(args: string[], config: ParseArgsConfig): string[] {
 const HELP: Record<string, string> = {
   "project check": `github project check [--repo owner/repo]
 
-Items ✅/❌; code 0 — everything per the canon, 1 — there are ❌. Decision labels — by the default branch's spec tree; a
-new decision's label on an open task and a slice label («Slice: …») with a decision's name — an ○ line, not ❌. The
-board (GitHub Projects) is optional: no project linked — an ○ line «no board connected», the default-branch rule and the
-merge method are checked, code 0.
+Compares the repository with the canon, read-only: the board — its views, Status, fields, workflows and the tasks on it —,
+decision labels against the default branch's spec tree, the merge rule and the merge method. An item is ✅ or ❌; ○ — a
+fact, not a discrepancy: no board connected, a new decision's label, a slice label with a decision's name.
+Codes: 0 — no ❌, 1 — there are some, 2 — a call or access error, or the checkout has no .agents/elves.json.
 
 Examples:
   github project check
   github project check --repo acme/shop`,
   "project fix": `github project fix [--repo owner/repo] [--confirm] [--create [--template owner/N | none]]
 
-Fixes via the API and prints UI steps with links; deleting and renaming in a project with tasks and organization
-settings — only with --confirm (after the user's "yes"). The board is optional: no project — fix leaves it so and fixes
-the rest; --create connects one — links the one of the same name, otherwise copies the template (${DEFAULT_TEMPLATE}),
-otherwise creates one.
+Fixes what project check marks ❌. Prints + — done through the API; UI steps — links to what the API can't set;
+Confirmation needed — deletions and renames in a project with tasks, the organization's settings: --confirm does them, after
+the user's "yes"; ! — an error. --create connects a board: the owner's project of the same name, otherwise a copy of the
+template (${DEFAULT_TEMPLATE}), otherwise a new one; without it a repository with no board stays so. Needs the
+project scope of gh — gh auth refresh -s project —, for issue types admin:org.
+Codes: 0 — nothing left to do, 1 — steps or errors are left, 2 — as project check.
 
 Examples:
   github project fix
@@ -7671,142 +7673,116 @@ Examples:
                 [--milestone "…"] [--blocked-by N,N] [--priority Urgent|High|Medium|Low]
                 [--labels <decision>,<kind>:<new decision>,<label>] [--repo owner/repo]
 
-A task by the canon: type, project and Backlog, Priority, epic, blocked by, milestone, decision labels, the questions
-label when the description has a question without ✅ (created if missing); prints what was created and the next
-step. No board (GitHub Projects) — the task without one, an ○ line: its status is by the facts.
+Creates an issue with its type, board item in Backlog, Priority (Medium by default), epic, blockers, milestone and labels.
+Without a body — a skeleton with the scenarios and questions sections; the epic's prefix is added to the title, its
+Priority and decision labels follow the subtask; an open question in the text sets the questions label. What the account or
+a repository without a board doesn't keep — an ○ line.
+Codes: 0 — created, 2 — refused before anything is created: an unknown epic, milestone, blocker or label, an open task
+with the same title.
 
 Examples:
   github task new --title "Billing · Export invoices to PDF" --epic 40 --body-file task.md
   github task new --title "Login fails on Safari" --type Bug --priority High --body "Steps: …"`,
   "task show": `github task show <N> [--repo owner/repo]
 
-The task in one output: title, type, Status, actual, the epic with its open questions and tasks, subtasks, open
-blockers, the PRs with their checks, open and answered questions (a comment that looks like an answer — a «?» line at
-the question), the comments of the task and its epic (the flow's own — one line with the kind), the description;
-read-only. No board (GitHub Projects) — the status by the facts: closed as completed — Done, closed otherwise — not
-done; open — In progress with an open PR, a task branch */<N>-* on origin or a session pin on this machine, otherwise
-Backlog.
+The whole task in one output, read-only: its fields, the epic with its questions and other open tasks, subtasks, blockers,
+PRs with their checks, the questions, the comments of the task and the epic, the description. A «?» line at a question — a
+comment that may answer it: check it and move it with task answer. Without a board the status is read from the facts —
+how it was closed, an open PR, a task branch on origin, a session's pin.
+Codes: 0 — printed, 2 — not found or no access.
 
 Examples:
   github task show 42`,
   "task answer": `github task answer <N> <k> "<answer>" [--auto] [--repo owner/repo]
 
-✅ and «**Answer:** …» at question k of the questions section (--auto — the auto mark), the numbering unchanged; no open
-questions left — the questions label is removed; an answered question is refused (a changed answer — task edit --replace). A question is answered by ✅ at the
-start of its answer, not by ✅ in its text.
+Writes the answer at question k of the description and marks it ✅ (--auto — as given in auto mode); the rest stays as it
+was. The last open one answered — the questions label goes.
+Codes: 0 — written, 2 — nothing changed: no such question, or it has ✅ already (another answer — task edit --replace).
 
 Examples:
   github task answer 42 1 "Only PDF, no CSV yet"
   github task answer 42 2 "Medium, by recommendation" --auto`,
   "task edit": `github task edit <N> [--replace <old> <new>] [--add <section> <item>] [--check <item text>] … [--repo owner/repo]
 
-An edit of the description in one call, not gh issue view --json body, a file and gh issue edit --body-file: --replace —
-the text must occur exactly once; --add — an item at the end of the section «## …» or of the heading with that bare
-name; the canon's questions or scenarios section the description lacks — created at its end (without a list marker —
-the one of the section's last item: «- [ ]», the next number, its bullet; the questions section's first — «1.»); --check —
-«- [ ]» → «- [x]» of the one unchecked item with the text. Several edits — in order, each sees the previous one's result,
-written together; any not found or ambiguous — refused (code 2), the description untouched. Questions are answered by
-task answer.
+Edits the description in place: --replace — a text that occurs there once; --add — an item at the end of a section, named
+with or without «##», its list marker taken from the last item (missing questions or scenarios are created); --check —
+ticks the one open checkbox with the text. Several edits go in order and are written together.
+Codes: 0 — written, 2 — one of them not found or ambiguous, the description untouched.
 
 Examples:
   github task edit 42 --replace "PDF only" "PDF and CSV"
   github task edit 42 --add "## Scenarios" "export opens in Excel" --check "PDF export"`,
   "task start": `github task start <N> [--branch <type>/<N>-<slug> | --resume] [--repo owner/repo]
 
-Taking a task into work in one call: project check (once per session — a marker in project-checks/<session id> of
-~/.config/elves; ❌ — the report and code 1), the task as task show prints it, then the stops before any change, code 1:
-its blockers by task queue's rules (an open blocked by, another repository's too, the external blocker label with its
-reason; a blocker merged into the batch of this session's executor doesn't hold), open questions of the task or its
-epic (ask the owner, then task start again), the task in work elsewhere (an open PR
-of it — into a batch branch too — or a branch */<N>-* locally or on origin that isn't the current one). Then task
-status N «In progress» --branch (the pin, the epic, the branch rename) and the next lines: the session name «#N <title>», the branch, the scenarios of the description,
-in Claude Code (CLAUDECODE=1) one ToolSearch line with the app tools the flow calls (${APP_TOOLS.join(", ")}), and
-task next's Next line. An epic
-and a closed task — refused (code 2). --resume — an executor's restart: the task's branch and open PR are the previous
-executor's work to continue, not a stop; the current branch isn't renamed, the Branch line names the one to continue;
-nothing to continue — refused (code 2).
+Takes a task into work: project check (once per session), the task as task show prints it, then In progress, the session's
+pin, the epic's status and the current branch renamed to --branch; prints the session name, the number of scenarios and the
+app tools to load. Stops before any change on an open blocker, on unanswered questions — the task's or the epic's —, on work
+going elsewhere — an open PR or another branch of the task. --resume — a restarted executor: that branch and PR are its own work
+to go on with, nothing is renamed.
+Codes: 0 — taken, 1 — a stop, 2 — an epic, a closed task, a branch of another task, nothing to resume.
 
 Examples:
   github task start 42 --branch feat/42-invoice-export
   github task start 42 --resume`,
   "task next": `github task next [<N>] [--repo owner/repo]
 
-The one entry of a task (#842): by the facts — the task, its questions and its epic's, the checkout's task branch, its
-changes and commits, the PR and its checks, pr premerge passed on its head, the batch, the deploy, the epic refresh, the
-close — the state in one line and exactly one next step: a ready command; a step that waits for the owner (an answer, a
-«yes» to the merge outside auto) or the dispatcher (a batch's release) is named so; a closed task — none. Without <N> —
-the checkout's task branch, otherwise the session's pinned task. The other task commands end with the same Next line.
-Read-only. Exit: 0 — nothing for the caller (no steps, the dispatcher's release), 1 — a step, 2 — an error.
+Where the task is and its one next step, read-only: reads the questions, the branch, the commits, the PR with its checks,
+the batch, the deploy, the refresh of the epic. The step is a ready command, or names whom it waits for — the owner, the
+dispatcher. Without <N> — the task of the checkout's branch, otherwise the one pinned to the session.
+Codes: 0 — nothing for the caller to do, 1 — a step, 2 — an error.
 
 Examples:
   github task next
   github task next 42`,
   "task finish": `github task finish <N> [--timeout S] [--title "<type>(<scope>): <subject>"] [--repo owner/repo]
 
-The tail of a task from its committed branch to its close, resumable: each call does what is ready within --timeout
-(default ${FINISH_TIMEOUT} s), prints the state and the Next line, a repeat goes on from there. Before the merge: the task
-branch pushed (a rebased one — --force-with-lease), the PR into the dispatcher's batch branch or the default branch
-(a released batch — the default branch; commits of the branch already in the base by their changes — a stop: git
-rebase drops them; the title — --title, otherwise the branch type's first commit; the body — spec-diff and Closes #N; an existing PR —
-its body updated), pr labels, a PR opened in Claude Code (CLAUDECODE=1) — a stop with the set_monitor step (auto_fix:
-false and the PR's url: Auto-fix wants the base merged in on a conflict), the CI wait (ci-wait pr; none into a batch),
-pr premerge, then the merge command — a
-separate gh pr merge <PR> --rebase. After the merge: the deploy wait on the merge SHA (ci-wait merged), the epic
-refresh's mechanics and its subagent's prompt (once), task close once the report is on the epic; merged into a batch —
-nothing, the release does it. Marks between calls — finishes/ of ~/.config/elves. Exit: 0 finished, 1 stopped on a
-step — its Next line names it (a fix, the red base's bug, the merge, the refresh subagent, out of time — the same
-command again), 2 an error. A subagent — --timeout 240 (shorter than the cache TTL).
+Takes the committed branch to the closed task; resumable — each call does what is ready within --timeout (${FINISH_TIMEOUT} s by
+default), a repeat goes on from there. Before the merge: push, the PR with the spec-diff body and its labels, the CI wait,
+pr premerge; it doesn't merge — the step it prints is a separate gh pr merge <PR> --rebase. After it: the deploy wait, the epic refresh, task close. A
+PR into the dispatcher's batch waits for no CI and ends with its merge. --title — the PR's, otherwise the first commit of
+the branch's type.
+Codes: 0 — finished, 1 — stopped, the Next line says on what (out of time — the same call again), 2 — an error. A
+session runs it in the background, a subagent — with --timeout 240.
 
 Examples:
   github task finish 42
   github task finish 42 --timeout 240 --title "feat(export): invoices as PDF"`,
   "task status": `github task status <N> <Backlog|In progress|Done> [--branch <type>/<N>-<slug>] [--repo owner/repo]
 
-Status in the project (and the epic's In progress once its first subtask is taken). In progress pins the task to the
-session (file sessions/<CLAUDE_CODE_SESSION_ID> in ~/.config/elves): another task in the same session — a refusal
-(code 2) with the question to the owner whether to queue it and its executor's prompt; a task handed out to an
-executor of this session (task queue --assignment) isn't pinned; a human removes the pin. --branch — the worktree
-tool's branch becomes the task branch (git branch -m with its .git/config section); a .git/config locked by another
-checkout — retried ~10 s, then a ! line with the command that finishes it (code 1). No board (GitHub Projects) — Status
-isn't written, an ○ line: the pin and the branch are the facts the status is read by.
+Sets Status on the board; without a board — an ○ line. In progress also moves the epic and pins the task to the session: a
+second one is refused, with the question whether to queue it. An executor's task and a dispatcher's session aren't pinned.
+--branch — with In progress: renames the worktree tool's branch together with its .git/config section.
+Codes: 0 — set, 1 — .git/config is locked by another checkout, the line has the command that completes the rename, 2 —
+refused, nothing changed.
 
 Examples:
   github task status 42 "In progress" --branch feat/42-invoice-export
   github task status 42 Backlog`,
   "task drop": `github task drop <N> [--duplicate-of M] [--repo owner/repo]
 
-Closes the task without doing it (not planned) and removes it from the project; no board — nothing to remove: by the
-facts a task closed without being done isn't done.
+Closes the task as not planned, or as a duplicate of M, and takes it off the board.
+Codes: 0 — dropped, 2 — refused: the task is completed.
 
 Examples:
   github task drop 42
   github task drop 42 --duplicate-of 17`,
   "task actualize": `github task actualize <N> [<M> …] [--assignment | --apply <file>] [--repo owner/repo]
 
-Right after the merge, in parallel with the deploy: the epic refresh's mechanics (blocked by on done tasks, the questions
-label without open questions, milestones without open tasks; a comment on the epic) and the subagent's prompt;
---assignment (read-only, the subagent's first call) — its whole assignment: the texts of the epic and its open tasks,
-the PR files, copies of links and answers in comments, the checks by meaning; no epic or no open tasks in it —
-"refresh not needed". A PR merged into a batch branch (batch/*) is what shipped too, but the blocked-by links on the
-task stay till the batch's release. Several tasks — shipped together, a batch's release (batch release names them):
-grouped by epic, one refresh per epic — its prompt and its report («Refresh after #N, #M, result: …») name the epic's
-tasks, task close of each takes it; a released task's PRs — its own into the batch, not the release's; --assignment —
-the tasks of one epic. --apply <file> — the subagent's edits in one JSON file { "report": "…", "edits": [ … ] }
-(replace/with, add/item, check, answer/text, unblock, close done|not needed, new/body; the format — in the
-assignment): every edit is checked first, one that can't be done refuses the whole file, nothing changed; then all
-are applied and the report is posted on the epic — «Refresh after #N, result: …».
+The refresh of the epic once the task's PR is merged; doesn't wait for the deploy. Removes links to done blockers, the
+questions label nobody needs, closes finished milestones, then prints the prompt of a subagent — or that no refresh is
+needed. Several tasks shipped together — one refresh per epic. The subagent's own calls: --assignment — everything it
+needs, read-only; --apply — its edits and report from a JSON file, in the format the assignment shows, all or none.
+Codes: 0 — done, 2 — an error, or the file is refused with each edit that can't be made.
 
 Examples:
   github task actualize 42
-  github task actualize 42 --assignment
-  github task actualize 42 --apply refresh.json
-  github task actualize 42 43 47`,
+  github task actualize 42 43 47
+  github task actualize 42 --apply refresh.json`,
   "task resume": `github task resume
 
-The SessionStart hook runs it: the wait to restart for the task pinned to the session — an open PR's checks, a merged PR
-of an open task — the deploy and task close; no pin — nothing (code 0). Read-only on GitHub; a session with executors —
-its stopped executors continued with SendMessage, then the queue command (a dispatcher's); a new executor only for one
-that can't be continued, in the worktree of its task's branch.
+What to start again after the app restarted, read-only: the wait for the pinned task's PR or deploy; in a session with
+executors — to continue them, then the queue. No pin — prints nothing. The SessionStart hook calls it.
+Codes: 0 — always but for an error, 2.
 
 Examples:
   github task resume`,
@@ -7814,146 +7790,72 @@ Examples:
 github task queue --assignment <N> [--session] [--main] [--repo owner/repo]
 github task queue --watch <N> [--repo owner/repo]
 
-The dispatcher session's queue: ready tasks (open, not an epic, not in work, no open blockers — other repositories'
-too —, no external blocker label) by Priority, then number, each with its executor's prompt; the rest — in work (=: In
-progress, an open PR with its link, handed out to an executor of this session) and ○ lines with the reason (the
-label's — from the latest «External blocker: …» comment). No board (GitHub Projects) — In progress by the facts: a task
-branch */<N>-* on origin or a session pin on this machine. Marks the session as a dispatcher
-(dispatchers/<CLAUDE_CODE_SESSION_ID> in ~/.config/elves, its first line — the queue command): task status in it doesn't pin — the executors are subagents
-with the session's id; a session with a pinned task keeps it. Before the queue, in the repository's checkout —
-finished agents' worktrees (.claude/worktrees/agent-*, detached or on worktree-agent-*, not locked by a live process —
-the app's lock outlives its agent: stale once its tasks are closed and its transcript quiet ${QUIET_MINUTES} min —,
-not an executor's whose handed-out task is open; on a task branch — when its task is closed): clean and merged (git
-cherry, or its HEAD in a merged PR of its closed task into the default branch or a released batch) — removed with the branch (+),
-otherwise left (○ with the reason), and so is one a subagent works in without a worktree of its own (its transcript
-written in the last ${QUIET_MINUTES} min); loose worktree-agent-* branches — the same. --type and --priority — in an
-organization. --assignment N (the executor's first call; read-only on GitHub) — its whole assignment; in a session
-(not one pinned to N) it records the task as handed out with the executor's worktree (dispatchers/<id>.tasks). The
-project's mode ("auto" in .agents/elves.json): auto — the task like a session in auto mode; outside auto — up to pr
-premerge by itself, then the answer «question: merge PR #N?», the merge on the owner's «yes» the dispatcher forwards,
-and Next: of the queue names that wait. A restart while the task's previous executor or its subagent is alive — a
-worktree of it locked by a live process, with such a subagent at work or HEAD moved in the last ${QUIET_MINUTES} min —
-code 1: ! lines and the answer that makes the dispatcher wait, no hand-out. --session — printed by the dispatcher: the
-prompt of an app executor session
-(start_session in the folder of another project, its own worktree) — a session by its project's canon and mode, named
-by the task, waiting in the background, ending with the canon's last line — and how to start it; the hand-out has no
-worktree, the task is = in the queue. A batch project ("batch": true in .agents/elves.json): the first queue with a ready
-task pushes the dispatcher's batch branch batch/<YYYY-MM-DD>-<k> from a fresh origin/<base> (+), nothing ready — no branch
-(○), the next ones take the same (○), it is kept in the marker; the assignment — the task branch from it and the PR
-into it, merged after the checks before a commit and pr premerge: no CI wait (a PR into the batch runs no CI), no deploy, no epic refresh and no task close — the
-release's, the task closes with it; a task merged into it is = in the queue, a blocker merged into it doesn't hold.
-Nothing ready and every task of the batch merged into it — Next: names batch release, a task past the batch (a PR into
-the default branch) doesn't hold it; its release PR open — ready tasks are held (○), no new executors; red (its
-checks, or pr premerge on its head) — Next: names its guilty task by the labels and the fix with its executor's prompt (otherwise batch release names it), the
-assignment of a task in a red release — the fix's (a new branch from the batch, the PR into it with Refs #N); released —
-a new batch with a ready task, a released batch branch without an open PR into it is deleted (+).
---main — the owner's word «past the batch»: the assignment as in a project without batches (the branch from origin/<base>, the PR
-into it with the full CI, the deploy, the epic refresh, task close), the hand-out marked — a restart keeps it, task
-finish opens the PR into the default branch, the queue's = line says «past the batch» and the release doesn't wait for
-it; a task of a red release refuses it. The same mark comes from pr premerge for the fix of red main handed out into the
-batch before its release opened.
---tasks N,M,… — the dispatcher's group, the owner's chosen tasks (kept in the marker's queue command): only they are handed out, the batch's release —
-once they are merged; after it a new batch — only from the group's tasks still open; nothing left — no new batch, the
-last line says so. Tasks created meanwhile (by executors, the epic refresh) join only by the owner's word: task queue
---tasks with them.
-An executor's transcript (subagents/agent-<id>.jsonl of the session): the = line of a hand-out names how long it is
-quiet — with its subagents' writes — and whether it answered; a tool call without a result ${SILENT_MINUTES} min — it
-hangs: a ! line with the step. --watch N — the dispatcher's background command next to each executor it launched: it
-reads that transcript once a minute and ends when the executor answered (code 0) or hangs (code 1: the call, the
-worktree's state and the step — TaskStop, then SendMessage to the same executor); no hand-out in ${SILENT_MINUTES} min — code 1.
+The dispatcher's queue: + a ready task with its executor's prompt, = in work, ○ not ready and why; the last line — the
+dispatcher's step. Ready: open, unblocked, not in work; by Priority, then by number. --epic — its subtasks, --tasks — only
+these, after a release too, otherwise all open tasks; --type and --priority — in an organization. Marks the session as a
+dispatcher, removes the worktrees of executors that are finished and merged, and in a batch project ("batch": true in
+.agents/elves.json) keeps the batch branch the tasks merge into.
+--assignment — the executor's first call: prints all it has to do and records the hand-out; --session — the prompt for a
+session in another project's folder; --main — past the batch, with a PR into the default branch.
+--watch — a background command beside a launched executor: ends when it has answered or hangs, a tool call without a result
+for ${SILENT_MINUTES} min.
+Codes: 0 — printed, or the watched executor answered; 1 — it hangs, or the previous executor of the assigned task is still
+alive; 2 — an error.
 
 Examples:
   github task queue --epic 40
-  github task queue --tasks 47,49,52
   github task queue --type Bug --priority Urgent,High
   github task queue --assignment 42
-  github task queue --assignment 42 --session
-  github task queue --assignment 42 --main
   github task queue --watch 42`,
   "task close": `github task close <N> [--no-git] [--repo owner/repo]
 
-After the PR merge and the deploy (or a close without a PR) in one call: the actual (est fact --write), Status Done, the
-epic and the milestone, the task's stacks taken down with their volumes (task-env down), the merged branches removed —
-an agent's worktree on one first, by task queue's rule (--no-git — without git). The epic has other open tasks and no report of the refresh subagent on it («Refresh after
-#N, result: …») — a refusal before any changes; so is a task merged only into a batch branch (batch/*): it closes with
-the batch's release — then the release PR is its merged PR, and the batch branch goes too, kept while a live executor's
-PR is into it; its refresh — one for the release's tasks of the epic, the report naming them («Refresh after #N, #M,
-result: …»). The release merged without Closes #N (a red release's fix PR closed the task, merged into the batch after
-the release PR opened) — no refusal: the task is closed as released by that PR, a comment names it; a task done in
-another task's PR (on its branch) — an ○ line: the work went in that task's session, the actual too. No board (GitHub
-Projects) — no Status and no fields: an ○ line, done by the facts (closed as completed), the actual — est's comment. A task of the scripts' own repository: before the actual the scripts'
-clone catches up with origin (pull --ff-only; only on the default branch, without uncommitted changes). Docker and gh
-don't work in an agent's sandbox — run it outside.
+The last step, after the merge and the deploy, or for an issue closed without a PR: writes the actual (est fact --write), sets
+Done, closes the epic and the milestone nothing is open in, takes the task's stacks down, removes the merged branches and an agent's worktree
+on one (--no-git — leaves both). Finds a merged PR that GitHub didn't link. Prints how to end the session. Calls Docker and
+gh: run it outside the sandbox.
+Codes: 0 — closed (a ! line — a part that failed), 2 — refused, nothing changed: the PR isn't merged or is only in a batch, or
+the epic has open tasks and no refresh report yet.
 
 Examples:
   github task close 42
   github task close 42 --no-git`,
   "batch release": `github batch release [<batch branch>] [--repo owner/repo]
 
-The dispatcher's batch (epic #645) into the default branch by one PR — one full CI run and one deploy: the batch branch
-(the session's, from its marker, or the one named) rebased onto a fresh origin/<base> and pushed (--force-with-lease),
-the PR into the default branch — a conventional-commit title, the body: spec-diff of the batch and «Closes #N» of each
-task merged into it, before the PR — the decision labels its tasks' PRs into the batch change and their tasks or epics
-lack (+ lines; a PR not read — a ! line with pr labels); Next: — ci-wait, pr premerge, the merge (outside auto — on the owner's «yes»), the deploy wait and the
-epic refresh — one per epic of the batch's tasks (task actualize with all of them), then task close of each task. The live
-executors' open PRs into the batch aren't in it: their pr premerge holds the merge till the release, then moves them to
-the next batch or the default branch. The release PR open — its title and body rebuilt by the PRs merged into the batch
-now (a red release's fix PR and the Closes #M of its body; the same — an = line), then its steps again; red — by its
-checks or by pr premerge on its head (its mark, premerges/) — the guilty task (the release's only task, the labels of the
-decisions of the files the failed jobs' logs and pr premerge's ❌ lines name, otherwise — a red check — a bisect by the
-task boundaries on the machine: the head, the base, then log2 N runs of the project's test script on the failed test files) and its fix in
-the batch, then the full run again on the same PR; merged — the closing steps, for the tasks of its Closes and of the PRs
-merged into the batch. Nothing merged — a refusal; a rebase
-conflict — a ! line, code 1, the branch unchanged. Merged — before the closing steps the batch executors' worktrees go
-with their branches (agents' worktrees on a closed task's branch, clean and merged — as before the queue): a dispatcher
-that stops runs no queue. From a checkout of the repository.
+Releases the dispatcher's batch — the session's or the named one — as one PR: sets the labels its tasks lack, rebases the
+branch onto the default one, opens the PR that closes every task merged into it. Called again, goes by the state: open —
+refreshes the body and prints the checks and the merge to do; red — finds the guilty task, by labels or by a bisect on this
+machine, and prints its fix; merged — removes the executors' worktrees and prints the closing steps. Run it in a checkout.
+Codes: 0 — the state and its step are printed, 1 — a rebase conflict or too many commits for GitHub, no PR, 2 — an error or
+nothing to release.
 
 Examples:
   github batch release
   github batch release batch/2026-10-22-1`,
   "pr labels": `github pr labels <N> [--repo owner/repo]
 
-Decision labels from the PR diff for the tasks from «Closes #N» (not linked yet — the task branch too) and their epics;
-doesn't remove earlier ones. A decision touched only mechanically (a deletion, a rename without changes, exceptions) and
-a decision with a slice label's name — an ○ line, no label. More than fit on an issue (GitHub allows
-${ISSUE_LABEL_LIMIT}) — only decisions whose <topic>.md, <section>.md or test names (the PR body's spec section) the PR changes, as
-many as fit; the rest — ○ lines. A batch's release PR — an ○ line, no labels: its tasks have theirs from their PRs into
-the batch.
+Puts the labels of the decisions the PR changes on its tasks and their epics; a new label is created, none is removed. A
+decision touched only mechanically — a deletion, a pure rename, an exceptions file — gets none, an ○ line. Past the ${ISSUE_LABEL_LIMIT}
+labels GitHub allows — first the decisions whose statements change.
+Codes: 0 — set, 2 — an error, a PR without a task among them.
 
 Examples:
   github pr labels 57`,
   "pr premerge": `github pr premerge <N> [--repo owner/repo]
 
-Before gh pr merge, after ci-wait PASS: the default branch moved after the PR's CI — the PR head merged with it in a
-temporary worktree and ${PREMERGE_SCRIPTS.join(", then ")} from package.json (those that exist, as in CI). Code 0 —
-merge (the Next line — the merge command; the mark premerges/ of ~/.config/elves lets task next name it), 1 — don't
-merge: red, a conflict, or main red by itself (the same check on bare main, a red check on its last commit — one bug
-for it, the Next line names its wait), 2 — couldn't check (the stack of the PR's task didn't come up: the checks get
-ELVES_TASK — the number of the PR's branch — for task-env up on the detached HEAD). A PR into a batch branch runs no
-CI, so no ci-wait before it: the head on a fresh origin/<batch> — code 0 without checks (the checks before a commit
-checked this tree), the batch moved on — the fast checks on the merge with it. The
-batch's release PR open — code 1 and the wait for its close, but red (its checks, or pr premerge on its head) with the PR
-of one of its tasks — the guilty task's fix, checked as usual; a PR closing an open «<base> is red…» bug — code 1 and
-the move into the default branch, its hand-out marked past the batch (@main): the release waits for that bug; merged —
-code 1 and the move: into the dispatcher's next batch or, without one, the default branch, then a rebase onto it. The
-PR's commits already in the base by their changes (git cherry) — code 1 and a rebase. The PR changes decisions whose
-labels its tasks or their epics lack (pr labels wasn't run) — code 1 and pr labels <N>, on every path to the merge. A PR
-with files in tests/ — red on base first, on every path too (spec-red of the spec skill): an added test green on the
-base code, or an existing-behavior mark on a test red there — code 1; into a batch — main the second base: a test green
-on the batch and red on main goes without the mark, the mark on it — code 1. Code 1 leaves the mark with the files of
-its ❌ lines: a batch's release with it is red — Next names batch release, its guilty task fixes it in the batch.
+The last check before the merge, from a checkout, after ci-wait passed (a PR into a batch has no CI to wait for): the tasks
+have the decision labels, the tests the PR adds are red on the base code, GitHub can rebase the PR, the default branch isn't
+red; if the base moved after CI — ${PREMERGE_SCRIPTS.join(" and ")} on a temporary merge with it.
+Codes: 0 — merge, the Next line has the command; 1 — don't: it names the fix in the PR, the bug to wait for when the default
+branch is red by itself, or the release to wait for; 2 — couldn't check, don't merge either.
 
 Examples:
   github pr premerge 57`,
   "hook guard": `github hook guard
 
-Claude Code's PreToolUse hook runs it — install -g puts it into ~/.claude/settings.json, one handler per bypass with its
-if rule: the Bash call from the hook's input on stdin, and a bypass of a flow command in it denied with the flow's
-command in the reason — the session repository's gh issue view <N> (task show), gh issue edit <N> --body… (task edit),
-gh run watch and gh pr checks --watch (wait-ci.sh pr <N> as a background command); the list — bypasses.ts next to this
-script: the rule, the replacement, the reason. Inside a compound command too; another repository (--repo, GH_REPO, a
-URL, a cd into another checkout) and a read the flow has no command for (--json, --web) pass, so does the hook's own
-error: code 0 always, no network — git remote get-url only.
+The PreToolUse hook of the plugin calls it: reads a Bash call from stdin and denies one that bypasses a flow command — the
+reason has the command to run instead. The list — bypasses.ts next to this script. Another repository and a read the flow
+has no command for pass. No network.
+Codes: 0 always, for its own errors too — the call goes through then.
 
 Examples:
   github hook guard`,
@@ -7961,7 +7863,7 @@ Examples:
 
 /** `github --help`: what the script is and the synopsis of each command. */
 const OVERVIEW = [
-  "github — the repository's GitHub project and tasks by the AGENTS.md canon",
+  "github — a repository's GitHub project, tasks and PRs, one command per step",
   "",
   ...Object.values(HELP).map((h) => h.split("\n\n")[0]!.replace(/^/gm, "  ")),
   "",
