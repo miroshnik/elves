@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
@@ -7,11 +7,39 @@ import { codeOnly } from "../../../skills/spec/scripts/harness.ts";
 import { parseJs, parseJunit, scanJs, type Test } from "../../../skills/spec/scripts/speclib.ts";
 import { REPO } from "../../lib/elves.ts";
 import { tmpDir } from "../../lib/spec.ts";
-import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
+import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
 const names = (src: string) => parseJs("tests/capabilities/x/a.test.ts", src).map((t) => [...t.describes, t.name].join(" › "));
+
+/** Preload, который пишет запуски процессов в журнал. */
+const SPAWN_JOURNAL = path.join(REPO, "tests/lib/spawn-journal.ts");
+
+/** Перечень тестов файлов `files` каталога `cwd`: `-t` с именем, которого нет, регистрирует тесты без запуска, JUnit перечисляет их пропущенными. */
+function list(cwd: string, files: string[]): { reported: Test[]; spawned: string[] } {
+  const { dir, cleanup } = tmpDir();
+  try {
+    const [xml, journal] = [path.join(dir, "list.xml"), path.join(dir, "spawned")];
+    writeFileSync(journal, "");
+    const args = ["test", "--preload", SPAWN_JOURNAL, "--reporter=junit", `--reporter-outfile=${xml}`, "-t", "(?!)", ...files.map((f) => `./${f}`)];
+    const r = spawnSync(process.execPath, args, { cwd, encoding: "utf8", env: { ...process.env, SPAWN_JOURNAL: journal } });
+    if (!existsSync(xml)) throw new Error(`перечня нет — bun test: ${exitOf(r)}; stderr: ${(r.stderr ?? "").slice(-2000)}`);
+    return { reported: parseJunit(readFileSync(xml, "utf8"), cwd), spawned: readFileSync(journal, "utf8").split("\n").filter(Boolean) };
+  } finally {
+    cleanup();
+  }
+}
+
+/** Файлы сверки глазами сканера и их перечень — один на оба теста: все тесты, кроме стандартов с реестром. */
+let listed: { scans: Map<string, ReturnType<typeof scanJs>>; reported: Test[]; spawned: string[] } | undefined;
+function listing() {
+  if (listed) return listed;
+  const files = [...new Bun.Glob("tests/**/*.test.ts").scanSync({ cwd: REPO })].sort();
+  const all = files.map((f) => [f, scanJs(f, readFileSync(path.join(REPO, f), "utf8"))] as const);
+  const scans = new Map(all.filter(([f, scan]) => !(f.startsWith("tests/standards/") && scan.checks.length)));
+  return (listed = { scans, ...list(REPO, [...scans.keys()]) });
+}
 
 /**
  * Прогон — минуты, поэтому имя теста берётся из исходника: строка, известная без прогона (литерал, шаблон без
@@ -233,28 +261,43 @@ describe("Названия берутся из исходников парсер
   /**
    * Тест, который сканер теряет молча, выпадает из спеки и диффа PR без следа. Тесты, которые харнесс порождает при
    * регистрации, и имена с подстановкой сканер не называет по замыслу: в таких файлах его тесты — часть отчёта, в
-   * остальных — весь отчёт.
+   * остальных — весь отчёт. Стандарты с реестром в сверку не входят: реестр собирается при загрузке файла.
    */
-  // сверка — на тестах самого Elves (#446; молча терялся it.each<T> — #275): `-t` с именем, которого нет, регистрирует
-  // все тесты без запуска, и JUnit перечисляет их пропущенными — полсекунды вместо минут прогона
+  // сверка — на тестах самого Elves (#446; молча терялся it.each<T> — #275); с реестрами стандартов перечень шёл минуту
+  // и на занятой машине не укладывался в срок (#967)
   it("сканер названий тестов видит столько же тестов, сколько отчёт JUnit", () => {
+    const { scans, reported } = listing();
+    const key = (t: Test) => [...t.describes, t.name].join(" › ");
+    expect(scans.size).toBeGreaterThan(40);
+    const gaps: string[] = [];
+    for (const [file, scan] of scans) {
+      const inReport = new Set(reported.filter((t) => t.path === file).map(key));
+      const seen = new Set(scan.tests.map(key));
+      for (const k of seen) if (!inReport.has(k)) gaps.push(`${file}: сканер видит, отчёт — нет: ${k}`);
+      if (scan.checks.length || scan.unnamed.length) continue;
+      for (const k of inReport) if (!seen.has(k)) gaps.push(`${file}: в отчёте, сканер не видит: ${k}`);
+    }
+    expect(gaps).toEqual([]);
+  });
+
+  // spec-existing #967: меняется сам перечень, а он — код теста: на коде базы тест зелёный вместе с ним
+  it("перечень тестов для сверки не запускает процессы при регистрации реестров стандартов", () => {
+    // фикстуры возможностей (git init, docker info) — наперечёт и со стандартами не растут
+    expect(listing().spawned.filter((line) => !line.startsWith("tests/capabilities/"))).toEqual([]);
+    // журнал видит запуск при загрузке файла, и после await тоже: без этого пустой журнал был бы зелёным всегда
     const { dir, cleanup } = tmpDir();
     try {
-      const xml = path.join(dir, "list.xml");
-      spawnSync(process.execPath, ["test", "--reporter=junit", `--reporter-outfile=${xml}`, "-t", "(?!)"], { cwd: REPO, encoding: "utf8" });
-      const key = (t: Test) => [...t.describes, t.name].join(" › ");
-      const reported = new Map<string, Set<string>>();
-      for (const t of parseJunit(readFileSync(xml, "utf8"), REPO)) reported.set(t.path, (reported.get(t.path) ?? new Set()).add(key(t)));
-      expect(reported.size).toBeGreaterThan(40);
-      const gaps: string[] = [];
-      for (const [file, inReport] of reported) {
-        const scan = scanJs(file, readFileSync(path.join(REPO, file), "utf8"));
-        const seen = new Set(scan.tests.map(key));
-        for (const k of seen) if (!inReport.has(k)) gaps.push(`${file}: сканер видит, отчёт — нет: ${k}`);
-        if (scan.checks.length || scan.unnamed.length) continue;
-        for (const k of inReport) if (!seen.has(k)) gaps.push(`${file}: в отчёте, сканер не видит: ${k}`);
-      }
-      expect(gaps).toEqual([]);
+      const src = [
+        'import { spawn, spawnSync } from "node:child_process";',
+        'import { it } from "bun:test";',
+        'spawnSync("true", ["1"]);',
+        "await Bun.sleep(1);",
+        'await new Promise((done) => spawn("true", ["2"]).on("close", done));',
+        'it("а", () => {});',
+      ].join("\n");
+      writeFileSync(path.join(dir, "a.test.ts"), src);
+      const { reported, spawned } = list(dir, ["a.test.ts"]);
+      expect([reported.map((t) => t.name), spawned.map((line) => line.replace(/^.*?: /, ""))]).toEqual([["а"], ['"true 1"', '"true 2"']]);
     } finally {
       cleanup();
     }
