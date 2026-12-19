@@ -3,7 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "bun:test";
 
+import { proseLines } from "../../../skills/github/scripts/markdown.ts";
 import { invariant, sources } from "../../../skills/spec/scripts/harness.ts";
+import { flowDocs } from "../../lib/documents.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
@@ -27,19 +29,6 @@ const SKILLS = readdirSync(path.join(ROOT, "skills")).filter((n) =>
   existsSync(path.join(ROOT, "skills", n, "SKILL.md")),
 );
 
-/** Документы флоу — то, что ставит install (AGENTS.md, claude/, docs/*.md, *.md скиллов), и README. */
-function flowDocs(): string[] {
-  const docs = readdirSync(path.join(ROOT, "docs"))
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => `docs/${f}`);
-  const skills = SKILLS.flatMap((s) =>
-    readdirSync(path.join(ROOT, "skills", s))
-      .filter((f) => f.endsWith(".md"))
-      .map((f) => `skills/${s}/${f}`),
-  );
-  return ["AGENTS.md", "claude/CLAUDE.md", "README.md", ...docs, ...skills];
-}
-
 /** Описания тем и разделов спеки — `tests/<корень>/<тема>/*.md`: они тоже ссылаются на разделы AGENTS.md. */
 const decisionDocs = (): string[] =>
   ["capabilities", "architecture", "standards"]
@@ -54,10 +43,8 @@ const decisionDocs = (): string[] =>
 
 /** Где ищут ссылки: документы флоу, решения спеки и код — установщик и скрипты скиллов (комментарии, JSDoc, строки вывода). */
 const sourcesOfRefs = (): Source[] => [
-  ...[...flowDocs(), ...decisionDocs()].map((file) => ({
-    file,
-    text: read(file),
-  })),
+  ...flowDocs(),
+  ...decisionDocs().map((file) => ({ file, text: read(file) })),
   ...sources(ROOT, ["bin", "skills"]).filter(
     (f) => !f.file.includes("/vendor/"),
   ),
@@ -158,18 +145,12 @@ function refsIn(src: Source): Ref[] {
  * так разбит `canon.md` спеки.
  */
 function headings(md: string): string[] {
-  let fenced = false;
-  const out: string[] = [];
-  for (const line of md.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    else if (!fenced) {
-      const h =
-        /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1] ??
-        /^\s*[-*]\s+\*\*(.+?)\*\*/.exec(line)?.[1];
-      if (h) out.push(h);
-    }
-  }
-  return out;
+  return proseLines(md).flatMap((line) => {
+    const h =
+      /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1] ??
+      /^\s*[-*]\s+\*\*(.+?)\*\*/.exec(line)?.[1];
+    return h ? [h] : [];
+  });
 }
 
 /**

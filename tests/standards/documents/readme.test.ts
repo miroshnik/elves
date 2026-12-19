@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
+import { proseLines } from "../../../skills/github/scripts/markdown.ts";
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
 import { clis, commandsOf, isolated, mapLimit } from "../../lib/cli.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
@@ -94,20 +95,11 @@ const subcommandsOf = (scriptName: string, overview: string): Part[] =>
 const subcommands = (): Part[] =>
   SKILL_CLIS.flatMap((c) => subcommandsOf(c.name, OVERVIEWS.get(c.name) ?? ""));
 
-/** Строки вне блоков кода: ссылка и заголовок в ``` — пример, а не разметка. */
-function prose(md: string): string[] {
-  let fenced = false;
-  return md.split("\n").filter((line) => {
-    if (/^\s*(```|~~~)/.test(line)) return ((fenced = !fenced), false);
-    return !fenced;
-  });
-}
-
 /** Якоря заголовков, как их строит GitHub: текст без разметки и пунктуации, пробел — дефис, повтор — `-1`, `-2`. */
 function anchors(md: string): Set<string> {
   const seen = new Map<string, number>();
   const out = new Set<string>();
-  for (const line of prose(md)) {
+  for (const line of proseLines(md)) {
     const h = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
     if (!h) continue;
     const text = h
@@ -129,7 +121,7 @@ function brokenLinks(
   md: string,
   file: (rel: string) => string | null,
 ): string[] {
-  const links = prose(md).flatMap((line) =>
+  const links = proseLines(md).flatMap((line) =>
     [
       ...line.matchAll(
         /\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(?:href|src)="([^"]+)"/g,
@@ -166,7 +158,7 @@ function repoFile(rel: string): string | null {
 
 /** Раздел `## <title>` вне блоков кода — его строки до следующего `## `; нет раздела — "". */
 function sectionOf(md: string, title: string): string {
-  const lines = prose(md);
+  const lines = proseLines(md);
   const start = lines.findIndex((l) => l.trim() === `## ${title}`);
   if (start < 0) return "";
   const end = lines.findIndex((l, i) => i > start && /^##\s/.test(l));
@@ -177,7 +169,7 @@ const README = read("README.md");
 
 describe("README представляет флоу по имени", () => {
   it("README начинается с заголовка Elves и слогана Elves at work", () => {
-    const lines = prose(README)
+    const lines = proseLines(README)
       .map((l) => l.trim())
       .filter((l) => l && !/^<[^>]*>$/.test(l));
     expect(lines[0]).toBe("# Elves");

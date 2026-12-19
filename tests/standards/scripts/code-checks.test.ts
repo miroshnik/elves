@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
+import { markdownLines } from "../../../skills/github/scripts/markdown.ts";
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
 import { flowDocs } from "../../lib/documents.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
@@ -107,7 +108,6 @@ const decisionDocs = (): Doc[] =>
     .filter((file) => existsSync(path.join(ROOT, file)))
     .map((file) => ({ file, text: read(file) }));
 
-const FENCE = /^\s*(?:```|~~~)/;
 const ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
 /** Inline-код: открывающие кавычки, тело и столько же закрывающих. */
 const CODE = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g;
@@ -116,17 +116,14 @@ const CODE = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g;
 function tornCode(text: string): string[] {
   const out: string[] = [];
   let item: { line: number; lines: string[] } | null = null;
-  let fence = false;
   const close = () => {
     for (const m of item?.lines.join("\n").matchAll(CODE) ?? [])
       if (m[2]!.includes("\n"))
         out.push(`${item!.line}: ${m[0].replace(/\n\s*/g, "⏎")}`);
     item = null;
   };
-  for (const [i, line] of text.split("\n").entries()) {
-    const mark = FENCE.test(line);
-    if (mark) fence = !fence;
-    if (mark || fence || !line.trim()) close();
+  for (const [i, { text: line, kind }] of markdownLines(text).entries()) {
+    if (kind !== "prose" || !line.trim()) close();
     else if (ITEM.test(line)) {
       close();
       item = { line: i + 1, lines: [line] };
