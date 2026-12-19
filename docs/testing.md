@@ -26,10 +26,10 @@ config of a task's stack — `docs/parallel-checkouts.md`.
     (`grep -rl <file> tests`); a path next to `--changed` narrows the set, not
     widens it;
   - a test that builds a file's name from parts or reads a whole folder;
-  - e2e — the changed specs (`bun --bun playwright test
-    --only-changed=origin/main --pass-with-no-tests`) and, after a change of a
-    fixture or a page object, the specs that import it: under Bun Playwright
-    doesn't follow a spec's imports;
+  - e2e — the changed specs
+    (`bun --bun playwright test --only-changed=origin/main --pass-with-no-tests`)
+    and, after a change of a fixture or a page object, the specs that import it:
+    under Bun Playwright doesn't follow a spec's imports;
   - `test:slow` — when the change touches what it checks.
 
   The runner config, its global setup or the lock file changed — `test` in
@@ -45,10 +45,10 @@ config of a task's stack — `docs/parallel-checkouts.md`.
 - **A long run — as a background command** with a generous timeout, by the
   project's script: it waits in the machine queue, and the tool's timeout
   kills it there.
-- **A timeout suspected of load** — the run's output has `slot: the machine is
-  overloaded — …`: the same run on an idle machine, no fix in the test. No
-  such line, or red again — the cause is in the test or the code. A flake is
-  repeated (`--repeat-each`) by the project's script too.
+- **A timeout suspected of load** — the run's output has
+  `slot: the machine is overloaded — …`: the same run on an idle machine, no fix
+  in the test. No such line, or red again — the cause is in the test or the
+  code. A flake is repeated (`--repeat-each`) by the project's script too.
 - **A failed test's artifacts — set aside at once:** Playwright clears
   `test-results/` at the start of the next run.
 

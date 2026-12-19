@@ -99,10 +99,10 @@ The Elves canon: each rule names the mechanism that holds it or stands in
 - **Heavy runs wait in the machine queue.** `elves install` wraps the
   project's checks in `slot`; I run them by the `package.json` scripts, a full
   run in the background.
-- **A task's services run in its own stack.** Apps, databases and e2e run in
-  the task's Compose stack by `task-env up` and `task-env e2e`, not on a host
-  port; `elves check` holds the compose file to the isolation rules, `github
-  task close` takes the stack down.
+- **A task's services run in its own stack.** Apps, databases and e2e run in the
+  task's Compose stack by `task-env up` and `task-env e2e`, not on a host port;
+  `elves check` holds the compose file to the isolation rules,
+  `github task close` takes the stack down.
 - **A fresh worktree gets its files.** Claude Code copies `.env*.local` by
   the `.worktreeinclude` of `elves install`; dependencies I install.
 

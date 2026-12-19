@@ -87,14 +87,14 @@ Without this the coverage will be `partial` or `none`:
   (`backend/fix/42-…`); `Closes #263` in the PR body, without a PR — in the
   commit message;
 - **the assignment of every subagent of the task** names it after the word
-  «Task» or at the very start (`Task #263 (epic #250). …`, `#263 …`): `look at
-  #263 and #261` links to neither; a repository after the number makes it that
-  repository's task;
+  «Task» or at the very start (`Task #263 (epic #250). …`, `#263 …`):
+  `look at #263 and #261` links to neither; a repository after the number makes
+  it that repository's task;
 - work in the session's own checkout, switching the branch: work on a
   "foreign" branch in a neighboring worktree doesn't count;
-- don't silence `git commit`, `git push`, `git worktree add` and `gh pr
-  create` with `-q`: their output links the session by the branch and the
-  hashes. A listing (`git log`, `git worktree list`) links nothing; print
+- don't silence `git commit`, `git push`, `git worktree add` and `gh pr create`
+  with `-q`: their output links the session by the branch and the hashes. A
+  listing (`git log`, `git worktree list`) links nothing; print
   `gh pr view <N> --json headRefName,mergeCommit,commits` in a separate call
   before `est fact` when the link is missing.
 

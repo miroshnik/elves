@@ -25,8 +25,7 @@ tasks again.
   into `ports`: only those services get an address.
 - **A heavy service** (ClickHouse, Kafka) — in `profiles`: every task gets a
   copy of its own, so only the tasks that need it start it.
-- **Four entries break isolation silently;** after an edit — `task-env
-  check`:
+- **Four entries break isolation silently;** after an edit — `task-env check`:
 
 | Not | Because | Instead |
 |---|---|---|
@@ -112,6 +111,6 @@ export default defineConfig({
 - **`reuseExistingServer: !process.env.CI`** of the Playwright template
   silently picks up the neighbor's server: the tests run against someone
   else's code and database.
-- **A busy port outside the stack** — first its owner: `lsof -nP -iTCP:<port>
-  -sTCP:LISTEN`, then the process's directory (`lsof -a -p <PID> -d cwd
-  -Fn`). Someone else's I don't kill.
+- **A busy port outside the stack** — first its owner:
+  `lsof -nP -iTCP:<port> -sTCP:LISTEN`, then the process's directory
+  (`lsof -a -p <PID> -d cwd -Fn`). Someone else's I don't kill.

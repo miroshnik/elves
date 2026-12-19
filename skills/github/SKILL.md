@@ -99,8 +99,9 @@ again.
   answers again. Failed — a comment in the task, no restart unless the owner
   asks. After the app restarts the stopped executors are continued with
   `SendMessage`, not replaced.
-- **Worktrees** of finished executors only the queue removes, not `git worktree
-  remove`: a subagent still at work there isn't visible in `git status`.
+- **Worktrees** of finished executors only the queue removes, not
+  `git worktree remove`: a subagent still at work there isn't visible in
+  `git status`.
 - **A batch project** (`"batch": true` in `.agents/elves.json`) — the tasks
   reach `main` together: `batch release` when the queue's `Next:` names it or
   on the owner's word «release»; «past the batch» — `--assignment N --main`.
@@ -124,13 +125,13 @@ Waiting for checks and for a merge that deploys — the `elves:ci-wait` skill.
   local `main`.
 - **The merge in auto mode** — the whole call is `gh pr merge <N> --rebase`;
   exit code `0` — merged. Refused — I neither retry it nor push it through in
-  another form, and don't widen my own permissions: `Remaining: merge — from
-  the owner`.
+  another form, and don't widen my own permissions:
+  `Remaining: merge — from the owner`.
 - **No `gh pr view` after the merge:** the next commands read the PR
   themselves, and the app may refuse the read as an unreviewed merge. Still
   needed — `--json state` alone, not repeated once refused.
 - **What was merged I delete without asking** — `task close` does. Merged is
-  what the PR or `git cherry origin/main <branch>` says, not `git branch
-  --merged`: a rebase merge changes the SHAs.
+  what the PR or `git cherry origin/main <branch>` says, not
+  `git branch --merged`: a rebase merge changes the SHAs.
 - **`--delete-branch` from a worktree** leaves the local branch and may report
   an error — the merge itself went through.
