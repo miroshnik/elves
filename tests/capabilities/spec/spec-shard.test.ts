@@ -97,6 +97,7 @@ describe("Шард CI получает файлы по длительностя�
     }
   });
 
+  // spec-existing #832: часть Playwright прежнего теста об отчётах bun test и Playwright, ветка bun удалена
   it("длительность файла в отчёте Playwright — все результаты его тестов: проекты, повторы, вложенный describe", () => {
     const file = "tests/capabilities/checkout/checkout.e2e.ts";
     writeTree(dir, {
@@ -450,6 +451,7 @@ function ranIn(k: number): string[] {
 const timesOf = (file: string) => Object.keys((JSON.parse(readFileSync(path.join(dir, file), "utf8")) as { files: Record<string, number> }).files).sort();
 
 describe("Шаблон CI делит шарды по длительностям: Playwright — фильтрами spec-shard, bun test — сам", () => {
+  // spec-existing #832: прежний тест шага Playwright; пустой шард до удаления ветки bun проверял тест её шага
   it("шаг шарда Playwright передаёт раннеру фильтры spec-shard, шард без файлов раннер не запускает", () => {
     const listing = { config: { rootDir: `${realpathSync(dir)}/e2e` }, suites: [{ file: "a.spec.ts", specs: [] }, { file: "b.spec.ts", specs: [] }] };
     const got = [1, 2, 3].map((k) => e2eStep(k, 3, listing));
