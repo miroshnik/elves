@@ -4042,7 +4042,10 @@ The actual of a task from session transcripts: all of its time except waits for 
 --gap minutes counts only inside a CI or checks wait — split by waits, and its tokens; --write — the actual comment and,
 where the repository has a board, its fields (github task close runs it). An epic — the sum of its subtasks.
 --sweep — the actuals of closed tasks without one; with --recompute — every recorded actual of the window and their
-epics (an actual whose transcripts are gone stays).
+epics (an actual whose transcripts are gone stays — «kept»).
+A rerun updates the comment in place, the human's line «+ manually: N h» stays. No sessions found: <N> --write records
+«actual unavailable», --sweep --write skips the task. A gh network failure is retried after 2, 5 and 15 s; what didn't
+get written — «not written: …» with the command to retry, exit code 1.
 
 Examples:
   est fact 42
@@ -4051,7 +4054,9 @@ Examples:
   period: `est period --since DATE [--until DATE] [--since DATE [--until DATE]] [--repo o/r] [--gap 30]
 
 All of the repo's sessions over the period: hours, tokens, turns by kind (work, the flow's overhead, the harness,
-checks) and cache rewrites after a pause; two periods — side by side, «after / before».
+checks) and cache rewrites after a pause; two periods — side by side, «after / before». The i-th --until closes the i-th
+--since, without it — up to now; DATE — YYYY-MM-DD (local midnight), an ISO time or 90d. The totals and the same per PR
+merged in the period; agent hours — the sum over sessions, machine hours — their union.
 
 Examples:
   est period --since 2026-09-01
@@ -4059,9 +4064,11 @@ Examples:
   usage: `est usage [--since 30d] [--repo o/r | --all-repos]
 
 The flow's use over the period from the sessions' transcripts, their subagents too: calls of the flow scripts'
-commands and of them --help, reads of the flow's references (SKILL.md, reference.md, docs/), bypasses of its commands
+commands and of them --help, reads of the flow's references (the skills' md files, docs/), bypasses of its commands
 by the guard hook's list; the commands and references without a call — candidates for removal. --all-repos — the
 sessions of every registry repository. Reads only transcripts: no network for a registry repository, nothing written.
+A call — a flow script run by its path or through the installer, a denied bypass too; a read — the Read tool, cat, head,
+tail, sed or less, the Skill tool; a file of the session's own repository is its work, not a read.
 
 Examples:
   est usage

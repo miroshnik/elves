@@ -23,6 +23,10 @@
 (`SKILL.md, «Docker and the sandbox»` в `task-env.ts` — `skills/task-env/SKILL.md`); с именем — `SKILL.md est`,
 `reference.md of the github skill`; `README` — `README.md`, `CLAUDE.md` — `claude/CLAUDE.md`.
 
+md-файл скилла, названный без раздела, тоже обязан существовать (#961): полный путь `skills/<скилл>/<файл>.md` — в любом
+документе и скрипте, `reference.md` — в файлах скилла. Иначе удалённая справка остаётся в тексте, и агент ищет файл,
+которого нет.
+
 Инвариант — в файле есть раздел, который называется так: заголовок `#…` или жирное начало пункта списка
 (`- **A decision is a topic with sections…**` — так разбит `canon.md` спеки). Название — начало заголовка до конца или
 знака препинания: `"Task tracking"` находит `## Task tracking — structure`, `"Task"` — нет.
