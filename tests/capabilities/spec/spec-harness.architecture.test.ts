@@ -176,6 +176,18 @@ describe("Модель архитектуры проверяется кодом:
     expect(workspacePackages(path.join(dir, "deep"))).toEqual(["apps/api", "packages/group/inner", "packages/ui"]);
     expect(workspacePackages(path.join(dir, "object"))).toEqual(["libs/core"]);
     expect(workspacePackages(path.join(dir, "apps"))).toEqual([]);
+    // шаблоны Bun.Glob — те же каталоги, что берёт bun install: apps/** — и сам apps
+    const matched = (...workspaces: string[]) => {
+      writeTree(path.join(dir, "glob"), { "package.json": JSON.stringify({ workspaces }) });
+      return workspacePackages(path.join(dir, "glob"));
+    };
+    writeTree(path.join(dir, "glob"), Object.fromEntries(["apps", "apps/web", "libs/2", "libs/a", "libs/aa", "libs/b"].map((d) => [`${d}/package.json`, "{}"])));
+    expect(matched("apps/**")).toEqual(["apps", "apps/web"]);
+    expect(matched("libs/{a,b}")).toEqual(["libs/a", "libs/b"]);
+    expect(matched("{apps,libs}/*", "!libs/a*")).toEqual(["apps/web", "libs/2", "libs/b"]);
+    expect(matched("libs/{1..3}")).toEqual(["libs/2"]);
+    expect(matched("libs/*(a)")).toEqual(["libs/a", "libs/aa"]);
+    expect(matched("libs/!(a)")).toEqual(["libs/2", "libs/aa", "libs/b"]);
 
     const ws: Model = {
       roots: ["apps/web/src", "packages"],

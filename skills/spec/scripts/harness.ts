@@ -1357,42 +1357,36 @@ function packageJson(root: string, dir: string): { name: string | undefined; dep
 
 /**
  * Workspace patterns — `workspaces` of the root package.json, an array or `{ packages }` (Bun's workspaces, epic #906);
- * `!pattern` excludes. The harness's env checks and the architecture model (`workspacePackages`) take them here.
+ * `!pattern` excludes.
  */
-export function workspacePatterns(root: string): string[] {
+function workspacePatterns(root: string): string[] {
   const ws = packageJson(root, ".")?.workspaces;
   const list: unknown = Array.isArray(ws) ? ws : (ws as { packages?: unknown } | undefined)?.packages;
   if (!Array.isArray(list)) return [];
   return list.filter((x): x is string => typeof x === "string").map((p) => p.trim().replace(/^\.\//, "").replace(/\/+$/, "")).filter(Boolean);
 }
 
-/** Workspace pattern → path regexp: `*` — one level, `**` — any depth. */
-function globRegExp(pattern: string): RegExp {
-  const segs = pattern.split("/");
-  const re = segs.map((s, i) => {
-    const last = i === segs.length - 1;
-    if (s === "**") return last ? ".*" : "(?:[^/]+/)*";
-    return s.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]") + (last ? "" : "/");
-  });
-  return new RegExp(`^${re.join("")}$`);
-}
-
-/** Workspace packages by name: directory from the root and `dependencies`. A pattern with `!` is an exclusion. */
-function workspacePackages(root: string): Map<string, { dir: string; dependencies: string[] }> {
+/**
+ * Workspace package directories, from the root: with a package.json and matching the workspace patterns. As in
+ * `bun install`, a pattern is a `Bun.Glob` of the packages' `package.json`: `apps/**` takes `apps` itself too. The
+ * harness's env checks and the architecture model take the packages here.
+ */
+export function workspaceDirs(root: string): string[] {
   const patterns = workspacePatterns(root);
   const include = patterns.filter((p) => !p.startsWith("!"));
-  const yes = include.map(globRegExp);
-  const no = patterns.filter((p) => p.startsWith("!")).map((p) => globRegExp(p.slice(1)));
+  const matcher = (p: string) => new Bun.Glob(`${p}/package.json`);
+  const yes = include.map(matcher);
+  const no = patterns.filter((p) => p.startsWith("!")).map((p) => matcher(p.slice(1)));
   // walk only under the patterns' constant part and no deeper than them: without `**` it doesn't descend into the
   // packages' code directories
   const bases = include.map((p) => {
     const segs = p.split("/");
-    const glob = segs.findIndex((s) => /[*?]/.test(s));
+    const glob = segs.findIndex((s) => /[*?[\]{}()!\\]/.test(s));
     return (glob < 0 ? segs : segs.slice(0, glob)).join("/");
   });
   const depth = include.some((p) => p.includes("**")) ? Infinity : Math.max(0, ...include.map((p) => p.split("/").length));
   const near = (d: string) => bases.some((b) => !b || b === d || b.startsWith(d + "/") || d.startsWith(b + "/"));
-  const out = new Map<string, { dir: string; dependencies: string[] }>();
+  const out: string[] = [];
   const walk = (rel: string, level: number): void => {
     let entries;
     try {
@@ -1400,18 +1394,26 @@ function workspacePackages(root: string): Map<string, { dir: string; dependencie
     } catch {
       return;
     }
+    const manifest = `${rel}/package.json`;
+    if (rel && entries.some((e) => e.isFile() && e.name === "package.json") && yes.some((g) => g.match(manifest)) && !no.some((g) => g.match(manifest))) out.push(rel);
+    if (level >= depth) return;
     for (const e of entries) {
       if (!e.isDirectory() || e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
       const child = rel ? `${rel}/${e.name}` : e.name;
-      if (!near(child)) continue;
-      if (yes.some((r) => r.test(child)) && !no.some((r) => r.test(child))) {
-        const p = packageJson(root, child);
-        if (p?.name) out.set(p.name, { dir: child, dependencies: p.dependencies });
-      }
-      if (level + 1 < depth) walk(child, level + 1);
+      if (near(child)) walk(child, level + 1);
     }
   };
   if (include.length) walk("", 0);
+  return out;
+}
+
+/** Workspace packages by name: directory from the root and `dependencies`. */
+function workspacePackages(root: string): Map<string, { dir: string; dependencies: string[] }> {
+  const out = new Map<string, { dir: string; dependencies: string[] }>();
+  for (const dir of workspaceDirs(root)) {
+    const p = packageJson(root, dir);
+    if (p?.name) out.set(p.name, { dir, dependencies: p.dependencies });
+  }
   return out;
 }
 
