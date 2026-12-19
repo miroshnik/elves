@@ -6,97 +6,56 @@ allowed-tools: Bash(bun *skills/est/scripts/est.ts *) Bash(gh issue view *) Bash
 
 # est — the actual from transcripts
 
-The actual of a task is measured from Claude Code's transcripts, not reported
-from memory — the flow is measured by it. Tasks have no
-estimate: they take 15–30 minutes, and an estimate from analogs landed within
-×0.5…×2 in only 48–67 % of tasks. The script `scripts/est.ts` does everything
-deterministic (transcripts, GraphQL, project fields, the comment); the agent's
-part is linking the work to the task (section "So the actual is found").
-Syntax, flags and what each command counts — `est --help` and `est <command>
---help`.
+The actual of a task is measured, not estimated or reported from memory: the
+flow is judged by it. `scripts/est.ts` does everything deterministic; the
+agent's part is linking the work to the task (section "So the actual is
+found"). Commands, flags and what each counts — `est --help` and
+`est <command> --help`; why — `tests/capabilities/est/` in Elves.
 
-**Unit:** «Actual, h» (in the project language —
-`locales/<language>.json` of the `elves:github` skill) = the agent's active
-hours on the task: all of its time except waits for the user's input (a
-prompt, a command, a permission approved in the dialog, a dispatcher's
-answer to its executor), however long; a wait for CI or checks counts whole,
-another pause — up to 30 min (section "Waits"). Not person-hours, not
-calendar time. Manual work outside the agent (> 0.5 h) the human
-adds themselves as a line «+ manually: N h» in the actual
-comment. The comment is in the project language of the current checkout.
+```bash
+bun --no-env-file <skill dir>/scripts/est.ts <command> …
+```
 
-**The source of the actual is the agent's transcripts** (local Claude Code
-sessions), not memory and not a number by eye. A task done by an agent whose
-transcripts `est` doesn't read has its actual "unavailable" until its source is
-added. The flow doesn't run in a Claude Code cloud session
-(`CLAUDE_CODE_REMOTE=true`): `est` answers there with one line and exit code 2.
+In the repository's folder `--repo owner/repo` isn't needed. Without `--write`
+`fact` only prints — look at what it found before writing. The list of
+repositories for `--all-repos` and for sessions started in a neighboring
+folder — `~/.config/elves/repos.json` (the format — at the top of `est.ts`).
 
-**Project fields are set only by the script:** «Actual, h», «Tokens, M» —
-`est fact --write` inside `github task close`; never touch them by
-hand. The fields are where the repository has a board; without one the actual
-is the comment alone.
+**«Actual, h»** — the agent's active hours, subagents included: not
+person-hours, not calendar time. Work outside the agent longer than half an
+hour the human adds as a line «+ manually: N h» in the actual comment. Names
+are in the project language.
 
-Run: `bun --no-env-file <skill folder>/scripts/est.ts <subcommand> …` (Bun, no
-dependencies) — the skill folder is the one holding this file (the plugin's
-`~/.claude/skills/elves/skills/est` or an Elves clone; in Claude Code —
-`${CLAUDE_SKILL_DIR}`); below abbreviated to `est`. `--repo
-owner/repo` can be omitted when you work in the repository's folder: the
-repository comes from `git remote origin`. Which repositories exist and where
-they live locally — the personal registry `~/.config/elves/repos.json` (the
-format — at the top of `est.ts`; `--all-repos` and sessions from a neighboring
-repository's folder need it). Without `--write` everything is
-only printed — check what the script found before writing to GitHub; a rerun
-updates the same comment, and the human's «+ manually: N h» line stays.
+**The project's fields are set only by the script** — «Actual, h» and
+«Tokens, M», where the repository has a board; never by hand. The script found
+no actual — "no data" is worth more than a number by eye.
 
 ## What to run when
 
 | Moment | Action |
 |---|---|
-| PR merged / issue closed | `github task close <N>` — runs `est fact <N> --write` inside; recomputing the actual — `est fact <N> --write` |
-| `est fact --sweep --since 90d` (without `--write`) prints «closed without an actual in <window>: N» | `est fact --sweep --since 90d --write` — fill in the actuals of closed tasks |
-| The actual's definition changed (the counting of time, the split) | `est fact --sweep --recompute --since <window> --write` — every recorded actual of the window and their epics; an actual whose transcripts are gone stays |
-| The actual says «Not counted again: N h already in the actual of #M» or «Overlap with the actual of #M … — recompute #M», and #M's actual is the wrong one | `est fact M --write`, then this task again: one record goes to one task, and a weak link (the session's name, its first prompt) yields to an actual already recorded |
-| `--write` ended with «not written: …» (exit code 1) | the command to retry it prints |
-| Compare the flow before and after a change, spend over a period without tasks | `est period --since <before> --until <change> --since <change>` — section "Period summary" |
+| PR merged and deployed, or the issue closed without a PR | `github task close <N>` — it runs `est fact <N> --write` inside |
+| `est fact --sweep --since 90d` prints «closed without an actual in <window>: N» | the same with `--write` |
+| The actual's definition changed | `est fact --sweep --recompute --since <window> --write` |
+| The actual says «Not counted again: N h already in the actual of #M» or «Overlap with the actual of #M … — recompute #M», and #M's is the wrong one | `est fact M --write`, then this task again: a record goes to one task, and a weak link (the session's name, its first prompt) yields to an actual already recorded |
+| `--write` ended with «not written: …» | the command to retry it prints |
+| Compare the flow before and after a change, spend without tasks | `est period` with two periods, each longer than a typical task: `--since <before> --until <change> --since <change>` |
 | Once a month, before a task for a new flow capability | `est usage --all-repos` — section "The flow's use" |
 
-An epic's actual is the sum of its subtasks' actuals (`est fact <epic>` sums
-them itself and says how many subtasks have no actual).
+`<N>` is the issue's number, not the PR's. Tasks we "won't do" and duplicates
+get no actual.
 
-## Actual at closing
+## How to read the actual
 
-After the PR is merged and deployed (or the issue is closed without a PR) —
-`github task close <N>` (the `elves:github` skill: actual, status, epic, milestone,
-branch in one call); the actual in it is computed by:
-
-```bash
-est fact <N> --repo <r> --write
-```
-
-The number is the **issue** number, not a PR's. The script finds the task's
-sessions — first by pinning (the session in which `github task status` set the
-task to In progress, with its subagents but another task's executors), the rest
-by features (the PR's commits, the branch, `#N` in the session's name, first
-prompt or a subagent's
-assignment). It computes active
-hours — including subagents and workflows — and writes a comment of five lines:
-the actual (sessions, prompts, subagents, wall clock, coverage), the model spend,
-turns with context, the flow's overhead turns with the cache rewrites, and
-the waits — CI, after the merge, checks with the slot
-queue, the rest, plus the fields «Actual, h», «Tokens, M». Most tokens are
-always cache reads, and they grow quadratically with the turns, each of which
-re-reads the context — look at the output and the turns, not at the total. A
-commit or a PR that closed several tasks is split among them equally («shared
-commit … (share 1/k)»).
-
-Coverage: `full` — all of the task's PRs are visible in transcripts; `partial` —
-part of the work went past Claude Code (a second developer, another tool); `none`
-— no sessions, the field isn't set, the comment says «actual unavailable».
-Don't add a number by eye if the script found no actual — "no data" is worth
-more than a made-up number.
-
-Tasks we "won't do" and duplicates get no actual (they are no longer in the
-project).
+- **Coverage:** `full` — all of the task's PRs are visible in transcripts;
+  `partial` — part of the work went past Claude Code; `none` — no sessions,
+  the comment says «actual unavailable».
+- **Tokens** are mostly cache reads, and they grow quadratically with the
+  turns: look at the output and the turns, not at the total.
+- **A commit or a PR that closed several tasks** is split among them equally
+  («shared commit … (share 1/k)»).
+- **Suspiciously small** — the work was in a session with fewer than 3 prompts
+  and no PR or commits (the script skips those) or on someone else's branch.
 
 ### Waits
 
@@ -110,83 +69,34 @@ project).
 - **Any other pause** — up to `--gap`: a longer one is the machine asleep or a
   background process killed days later.
 
-## Period summary — the flow before and after
-
-A task's actual sees only the work linked to the task — you can't compare the
-flow before and after a change by it. `est period` takes **all of the repo's
-sessions over the period**, without linking:
-
-```bash
-est period --since 2026-08-01 --until 2026-09-05 --since 2026-09-05   # before the flow change and after
-```
-
-The flow's effect shows in tokens, output and hours per PR, its overhead — in
-turns by kind (work, the flow, the harness, checks) and cache rewrites after a
-pause longer than the cache's TTL. A PR's work may have started before the
-period: compare periods longer than a typical task.
-
 ## The flow's use — what to remove
 
-The flow has a way to add (an incident becomes a rule) and this one to remove:
-
-```bash
-est usage [--since 30d] [--repo o/r | --all-repos]
-```
-
-counts over the transcripts, subagents included, the calls of the flow
-scripts' commands and of them `--help`, the reads of its references (the
-skills' md files, `docs/`) and the bypasses of its commands by the
-guard hook's list, and names the commands and references nothing called — the
-candidates for removal. Each candidate gets a removal task (`github task new`)
-or a «keep, because …» line in its decision's md: a command only a hook or CI
-calls is never in transcripts. What counts as a call and a read — `est usage
---help`.
+Each candidate `est usage` names gets a removal task (`github task new`) or a
+«keep, because …» line in its decision's md: a command only a hook or CI calls
+is never in transcripts.
 
 ## So the actual is found — linking work to the task
 
-Without this the coverage will be `partial`/`none`, and the task's work is lost
-from its actual:
+Without this the coverage will be `partial` or `none`:
 
-- the task is taken into work (`github task status <N> "In progress"`)
-  in the session that does it: pinning links the whole session directly; the
-  features below are a fallback for sessions without it and for sessions before it;
-- the session is named `#<number> <task title>` — the name links to the task
-  explicitly (stronger than the first prompt). A new task isn't this
-  session's: `github task status` won't take a second one into work, a queued
-  one goes to an executor — a subagent with «Task #N» in its assignment, its
-  records go to task N, not to the session's pin;
-- one session — one task; a branch by the convention `<type>/<issue>-<slug>`
-  (`feat/42-invoice-export`, an area prefix is fine: `backend/fix/42-…`) — the
-  script takes from it both the task number and the type (the actual's marker);
-- the task number (`#263` or a link) — in the session's first prompt (the only
-  `#N` there: several numbers link it to no task) **and in the
-  assignment of every subagent / workflow agent** that does this task, after the
-  word «Task» or at the very start (`Task #263 (epic #250). …`, `#263 …`; two
-  numbers without that — `look at #263 and #261` — link to neither); a
-  repository after the number makes it that repository's task;
-- `Closes #263` in the PR body; in a repo where tasks are closed by commits
-  without a PR — `Closes #N` in the commit message;
-- commit in logical steps, not one commit per PR;
-- work in the session's folder, switching the branch, not in a neighboring
-  worktree from the same session: work on a "foreign" branch doesn't get into the
-  actual (coverage `none`);
-- don't silence the output of `git commit`, `git push`, `git worktree add`,
-  `gh pr create` with `-q`: a session is linked by the branch name and commit
-  hashes in tool **outputs** — its own: a listing (`git log`, `git worktree
-  list`) with someone else's commit links nothing; before `est fact` it helps
-  to print
-  `gh pr view <N> --json headRefName,mergeCommit,commits` in a separate call.
+- the session that does the task takes it (`github task start`): the pin links
+  the whole session, the features below are the fallback;
+- the session is named `#<number> <task title>`; its first prompt has the
+  task's `#N` and no other — several numbers link it to no task;
+- the branch — `<type>/<issue>-<slug>`, an area prefix is fine
+  (`backend/fix/42-…`); `Closes #263` in the PR body, without a PR — in the
+  commit message;
+- **the assignment of every subagent of the task** names it after the word
+  «Task» or at the very start (`Task #263 (epic #250). …`, `#263 …`): `look at
+  #263 and #261` links to neither; a repository after the number makes it that
+  repository's task;
+- work in the session's own checkout, switching the branch: work on a
+  "foreign" branch in a neighboring worktree doesn't count;
+- don't silence `git commit`, `git push`, `git worktree add` and `gh pr
+  create` with `-q`: their output links the session by the branch and the
+  hashes. A listing (`git log`, `git worktree list`) links nothing; print
+  `gh pr view <N> --json headRefName,mergeCommit,commits` in a separate call
+  before `est fact` when the link is missing.
 
-## Pitfalls
-
-- Project fields are looked up by exact name via GraphQL; in the JSON of
-  `gh project item-list` the keys of fields with Cyrillic names are mangled —
-  don't rely on them.
-- Claude Code transcripts live in `~/.claude/projects/<path-with-dashes>*/` and
-  are cleaned up per `cleanupPeriodDays` (`settings.json` must have 365;
-  `elves check -g` names a smaller one with the owner's command). The
-  actual comment and the field are already the archive of the result; transcripts
-  are needed only for recomputing.
-- Sessions with < 3 prompts and no PR or commits (automatic routines) the script
-  skips; if a task's actual is suspiciously small — check whether the work was in
-  such a session or on someone else's branch.
+Transcripts are cleaned up per `cleanupPeriodDays`; the comment is the archive
+of the result, they are needed only to recompute it.

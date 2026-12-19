@@ -1,5 +1,0 @@
-{
-  "item": "skills/task-env/SKILL.md",
-  "issue": 966,
-  "reason": "повторы на 2026-12-19 — 18: docs/parallel-checkouts.md (10), docs/bun.md (1), docs/installation.md (1), elves check --help (1), task-env check --help (1), task-env down --help (1), task-env e2e --help (1), task-env prune --help (1), task-env up --help (1)"
-}

@@ -15,17 +15,16 @@ into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
   names one under 365 with the owner's command — I pass it on, not run it.
 - **Auto-fix is off.** Its conflict event wants the base merged in, which
   breaks the rebase merge: `github task finish` stops right after opening
-  the PR with the step — `set_monitor` with `auto_fix: false` and the PR's
-  url — and on a conflict I rebase onto a fresh `origin/main`.
+  the PR for `set_monitor` — its url and `auto_fix: false` — and on a
+  conflict I rebase onto a fresh `origin/main`.
 - **CI waits are background commands.** `ci-wait` runs with
   `run_in_background`, and its completion wakes the session; the PreToolUse
-  hook denies `gh run watch` and `gh pr checks --watch`, and I put no
+  hook denies `gh run watch` and its like, and I put no
   `Monitor`, watcher loop or `ScheduleWakeup` on top — an armed wakeup keeps
   `archive_session` refused.
-- **A merge in auto mode is a separate call.** `gh pr merge <N> --rebase`
-  without `cd`, `|` or `;`, as `github task finish` prints it: otherwise the
-  owner's `Bash(gh pr merge *)` rule doesn't match and the classifier
-  rejects the merge.
+- **A merge in auto mode is a separate call.** As `github task finish`
+  prints it, without `cd`, `|` or `;`: otherwise the owner's
+  `Bash(gh pr merge *)` rule doesn't match and the classifier rejects it.
 - **gh fails in the sandbox.** On TLS (`x509: OSStatus -26276`): the flow's
   scripts on `gh` then print the whole command — I run it, or a script that
   calls Docker, at once as a separate call with `dangerouslyDisableSandbox`.
@@ -38,6 +37,5 @@ into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
 
 - **A subagent that writes gets `isolation: worktree`.** Without it the
   agent inherits its parent's checkout, and the paths in its prompt lead into
-  its worktree; one cut off by a limit leaves
-  uncommitted work in its worktree, so `git status` there comes before
-  resuming.
+  its worktree; one cut off by a limit leaves uncommitted work there, so `git status` comes before resuming. Temp files
+  shared with subagents get a unique prefix.

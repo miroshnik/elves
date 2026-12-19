@@ -1,5 +1,0 @@
-{
-  "item": "docs/parallel-checkouts.md",
-  "issue": 966,
-  "reason": "повторы на 2026-12-19 — 12: skills/task-env/SKILL.md (10), task-env check --help (1), task-env down --help (1)"
-}

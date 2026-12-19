@@ -1,5 +1,0 @@
-{
-  "item": "docs/installation.md",
-  "issue": 966,
-  "reason": "повторы на 2026-12-19 — 29: README.md (8), elves install --help (7), elves check --help (3), skills/spec/reference.md (3), elves update --help (2), elves pack --help (1), elves release --help (1), skills/github/SKILL.md (1), skills/spec/SKILL.md (1), skills/spec/checks.md (1), skills/task-env/SKILL.md (1)"
-}

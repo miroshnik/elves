@@ -71,8 +71,8 @@ Examples:
 
 The e2e stack <project>-<N>-e2e anew with clean volumes (its own addresses in the interpolation), then the command with
 its addresses in TASK_ENV_PROJECT, TASK_ENV_<SERVICE>_URL, TASK_ENV_<SERVICE>_<PORT>; the exit code is the command's,
-a stack that isn't up — as in up; the stack stays until the next run. The bring-up takes a place in the machine queue
-(slot) until the containers are healthy, the command runs outside it; the Docker VM's memory is checked as in up.
+a stack that isn't up — as in up; the stack stays until the next run. The queue and the Docker VM's memory — as in up;
+the command itself runs outside the queue.
 
 Examples:
   task-env e2e -- bun run test:e2e
