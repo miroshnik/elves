@@ -4116,7 +4116,7 @@ function usageRows(head: string[], rows: string[][]): string[] {
 /** The mark of a called command the script's --help doesn't name: removed or mistyped. */
 const NOT_IN_HELP = " (not in --help)";
 const USAGE_NOTE =
-  "A command only a hook or CI calls (github hook guard, spec-publish) has no calls in transcripts; a reference with paths: loads as a Claude Code rule, without a read, and isn't listed. A candidate gets a removal task or a «keep, because …» line in its decision's md.";
+  "A command only a hook or CI calls (github hook guard, spec-shard) has no calls in transcripts; a reference with paths: loads as a Claude Code rule, without a read, and isn't listed. A candidate gets a removal task or a «keep, because …» line in its decision's md.";
 
 /** The report: the commands by calls, the --help share, reads, bypasses and the candidates for removal. */
 export function usageTable(u: Usage, title: string): string[] {

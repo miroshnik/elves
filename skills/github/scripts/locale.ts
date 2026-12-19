@@ -377,7 +377,6 @@ interface SpecNames {
     files: Plural;
     summary: string;
     folder: string;
-    harnessColumn: string;
     total: string;
     outsideFiles: string;
     notStatements: string;
@@ -390,11 +389,6 @@ interface SpecNames {
     extraListed: string;
     extraFull: string;
     harnessCheck: string;
-    fromReport: string;
-    harnessNote: string;
-    harnessGap: string;
-    noSpecBase: string;
-    partialReport: string;
     modelModule: string;
     modelDependency: string;
     modelPackage: string;

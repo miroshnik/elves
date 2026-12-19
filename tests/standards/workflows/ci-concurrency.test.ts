@@ -154,7 +154,7 @@ describe("Каждый блок concurrency с общей группой — que
       },
       {
         name: "job с общей группой без queue: max",
-        item: one("ci.yml", "on: push\njobs:\n  publish:\n    concurrency: { group: spec-publish, cancel-in-progress: false }\n"),
+        item: one("ci.yml", "on: push\njobs:\n  publish:\n    concurrency: { group: docs-publish, cancel-in-progress: false }\n"),
       },
     ],
     // блок, ушедший от разбора (другой отступ, другой вид фрагмента), выпал бы из реестра молча
@@ -162,7 +162,7 @@ describe("Каждый блок concurrency с общей группой — que
       ".github/workflows/ci.yml concurrency «ci-${{ github.event.pull_request.number || github.run_id }}»",
       "docs/ci-concurrency.md concurrency «cd-${{ github.ref }}»",
       "docs/ci-concurrency.md jobs.deploy-dev.concurrency «deploy-dev»",
-      "skills/spec/ci.md jobs.spec-publish.concurrency «spec-publish»",
+      "skills/spec/ci.md concurrency «ci-${{ github.event.pull_request.number || github.run_id }}»",
     ],
     outside: [{ item: "docs/ci-concurrency.md concurrency «${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}»", reason: ONE_WORKFLOW }],
   });

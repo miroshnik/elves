@@ -418,7 +418,7 @@ describe("Проверки проекта идут очередью машины
 
   /**
    * `bun` читает bin пакета сам, мимо шебанга: без `--no-env-file` Bun подгрузил бы env-файлы рабочего каталога, и
-   * скрипт отдал бы их ключи дальше — `spec-break` проверяемой команде, `spec-run` и `spec-publish` — `gh` и `git`
+   * скрипт отдал бы их ключи дальше — `spec-break` проверяемой команде, `spec-run` и `spec-diff` — `gh` и `git`
    * (tests/standards/scripts/no-env-file, #596). Скрипт `package.json` идёт как у npm: `sh -c` в корне проекта,
    * `node_modules/.bin` первым в PATH.
    */

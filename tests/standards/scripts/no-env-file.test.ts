@@ -109,7 +109,7 @@ describe("Скрипты флоу под bun не подгружают env-фа�
       "run: node_modules/.bin/elves spec-diff",
       `"test": "elves slot 'bun test'"`,
       "ELVES_SLOT_EXPORT=$(elves slot --for $$)",
-      "bunx elves spec-publish",
+      "bunx elves spec-claims",
       `elves="bunx @miroshnik/elves@1.2.3"; $elves spec-diff`,
       "bunx @miroshnik/elves install -g",
     ];

@@ -299,7 +299,7 @@ repository, nothing written to GitHub.
   attempt.
 - **Candidates for removal** — the commands of the scripts' `--help` and the
   references without a call over the period. A command only a hook or CI calls
-  (`github hook guard`, `spec-publish`) is never in transcripts: a candidate
+  (`github hook guard`, `spec-shard`) is never in transcripts: a candidate
   gets a removal task or a «keep, because …» line in its decision's md.
 
 ## Linking — details

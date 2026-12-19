@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
@@ -25,16 +25,6 @@ const ARCH = "tests/architecture/modules/modules.test.ts";
 
 function diffFrom(base: string, ...args: string[]) {
   return runScript("spec-diff", ["--base", base, ...args], dir);
-}
-
-// ветка spec как её пишет spec-publish: корень — docs/spec, в сообщении — Source: <sha исходника>
-function publishSpec(source: string, tests: object[]) {
-  repo.git("checkout", "-q", "--orphan", "spec");
-  repo.git("rm", "-rq", "--cached", ".");
-  writeTree(dir, { "tests.json": JSON.stringify(tests) });
-  repo.git("add", "tests.json");
-  repo.git("-c", "user.email=spec@example.test", "-c", "user.name=spec", "-c", "commit.gpgsign=false", "commit", "-q", "-m", `spec: ${source.slice(0, 12)}\n\nSource: ${source}\n`);
-  repo.git("checkout", "-q", "-f", "main");
 }
 
 describe("Снятые требования — первыми, потом изменённые и добавленные", () => {
@@ -323,8 +313,8 @@ describe("Изменённые тесты вне дерева видны по и
 
 /**
  * Название, которое не вычислить без прогона (шаблон с подстановкой, переменная), в списки не идёт: с названием из
- * отчёта оно не совпало бы. Но тест не пропадает молча — место и выражение строкой в stderr; с `--report` он виден
- * под настоящим названием. Файл, который не разобрать, — так же, с местом ошибки.
+ * отчёта оно не совпало бы. Но тест не пропадает молча — место и выражение строкой в stderr. Файл, который не
+ * разобрать, — так же, с местом ошибки.
  */
 describe("Тест, которого не видно статически, назван в stderr — не пропадает молча", () => {
   it("название, которое не вычислить статически (шаблон с подстановкой, переменная), — строкой в stderr с местом, один раз на базу и голову", () => {
@@ -672,37 +662,6 @@ describe("Сценарий стандарта «реестр + инвариан�
     });
   });
 
-  // CI передаёт отчёт всегда, а ветки spec в новом проекте ещё нет: тестов харнесса дифф не видит, сценарий — видит
-  it("сценарий стандарта сверяется без отчёта раннера", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    repo.commit({ [STD]: audit("мутации"), "issue.md": ISSUE });
-    writeFileSync(path.join(dir, "r.xml"), junitReport(dir, { [STD]: [[["каждая мутация пишет аудит"], "a пишет аудит"]] }));
-    for (const args of [[], ["--report", "r.xml", "--spec-branch", "spec"]]) {
-      const out = diffFrom(base, ...args, "--scenarios", "issue.md").stdout;
-      expect(out).toContain(AUDIT_LINE);
-      expect(out).not.toContain("❌");
-    }
-  });
-
-  it("тесты, порождённые проверкой харнесса, — тесты её сценария, а не сверх сценариев", () => {
-    const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    publishSpec(base, [{ path: BILLING, describes: [], name: "x" }]);
-    repo.commit({ [STD]: audit("мутации") + `describe("каждая мутация пишет аудит", () => { it("журнал хранится год", () => {}); });\n`, "issue.md": ISSUE });
-    const names: [string[], string][] = [
-      [["каждая мутация пишет аудит"], "a пишет аудит"],
-      [["каждая мутация пишет аудит"], "реестр «мутации» не пуст"],
-      [["каждая мутация пишет аудит"], "журнал хранится год"],
-      [["Логи", "console запрещён"], "нельзя: console.log"],
-    ];
-    writeFileSync(path.join(dir, "r.xml"), junitReport(dir, { [STD]: names }));
-    const out = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec", "--scenarios", "issue.md").stdout;
-    expect(out).toContain("**Добавлены (4):**");
-    expect(out).toContain(AUDIT_LINE);
-    // тест, написанный руками, — своё требование, даже внутри describe проверки
-    expect(out).toContain("- `tests/standards/audit` · каждая мутация пишет аудит › журнал хранится год — сверх сценариев");
-    expect(out).toContain("**Тесты сверх сценариев (1):** в списках выше, с пометкой «сверх сценариев».");
-  });
-
   it("сценарий совпадает с describe, в котором вызван deadCode или architecture", () => {
     const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
     repo.commit({
@@ -723,24 +682,6 @@ describe("Сценарий стандарта «реестр + инвариан�
       ].join("\n"),
     );
     expect(out).not.toContain("❌");
-  });
-
-  // spec-claims сверяет журнал после прогона и пишет отчёт сам: вызова в исходниках нет, describe есть только в отчёте
-  it("сценарий совпадает с describe новых тестов из отчёта без вызова в исходниках (spec-claims)", () => {
-    const DESCRIBE = "Каждая точка входа вызывается хотя бы одним тестом capability";
-    const base = repo.commit({ [BILLING]: ts(`it("x", () => {});`) });
-    publishSpec(base, [{ path: BILLING, describes: [], name: "x" }]);
-    repo.commit({ "issue.md": `## Сценарии\n\n- ${DESCRIBE}\n` });
-    writeTree(dir, {
-      "entries.json": JSON.stringify(["GET /invoices"]),
-      ".spec-journal/1.jsonl": JSON.stringify({ id: "GET /invoices", test: BILLING }) + "\n",
-    });
-    expect(runScript("spec-claims", ["--entries", "entries.json"], dir).code).toBe(0);
-    const out = diffFrom(base, "--report", ".spec-claims.xml", "--spec-branch", "spec", "--scenarios", "issue.md").stdout;
-    expect(out).toContain(`- ✅ \`tests/standards/entry-points\` · ${DESCRIBE} — проверка харнесса: по отчёту`);
-    expect(out).not.toContain("сверх сценариев");
-    // без отчёта describe не видно — сценарий не закрыт
-    expect(diffFrom(base, "--scenarios", "issue.md").stdout).toContain(`- ❌ ${DESCRIBE} — теста нет`);
   });
 
   // как с тестами: сценарий закрывает то, что PR добавил или переименовал, а не то, что уже было
@@ -926,185 +867,34 @@ describe("Решения вне названий тестов — модель, 
 
 /**
  * Тесты, которые порождает харнесс (по элементу реестра, «не пуст», нарушитель, исключения), в исходниках не названы
- * — их видит только отчёт раннера. База для них — `tests.json` ветки `spec`, собранный из отчёта на SHA мержа.
+ * — их называет только прогон. Дифф идёт по исходникам двух ревизий и таких тестов не называет: базу для них давал
+ * `tests.json` опубликованной ветки `spec`, а публикацию флоу не делает (#960) — формат, который никто не пишет,
+ * сломался бы молча. Смена такой проверки видна в разделе «Проверки харнесса» и в диффе кода её реестра.
  */
-describe("Тесты харнесса — в диффе спеки: названия по отчёту, база — ветка spec", () => {
+describe("Названия сравниваются по исходникам двух ревизий: отчёт прогона и ветка spec диффу не нужны", () => {
   const STD = "tests/standards/audit/audit.test.ts";
   const registry = ts(`import { invariant } from "../../../harness.ts";\ninvariant(it, { registry: "мутации", items, name: (m) => m + " пишет аудит" });`);
-  const t = (name: string) => ({ path: STD, describes: [] as string[], name });
-  const report = (names: string[]) => writeFileSync(path.join(dir, "r.xml"), junitReport(dir, { [STD]: names.map((n) => [[], n] as [string[], string]) }));
 
-  it("тесты, которые порождает харнесс, видны в диффе спеки — новый элемент реестра добавлен, снятый удалён", () => {
-    const base = repo.commit({ [STD]: registry });
-    publishSpec(base, [t("a пишет аудит"), t("b пишет аудит")]);
-    repo.commit({ [STD]: registry + "// реестр сменился\n" });
-    report(["a пишет аудит", "импорт платежей из банка"]);
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec");
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain("**Удалены (1):**\n\n- `tests/standards/audit` · b пишет аудит");
-    expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/standards/audit` · импорт платежей из банка");
-    expect(r.stdout).toContain(`\n\n_Тесты харнесса — по отчёту; база — ветка spec (исходник ${base.slice(0, 12)})._\n`);
-  });
-
-  // отчёт прогона одной папки (`bun test tests/standards/<папка>`): тестов харнесса остальных папок в нём нет, а ветка
-  // spec их знает — без пометки они шли бы «удалёнными» (#486); снятой проверку делает исходник головы без её вызова
-  it("отчёт без тестов харнесса папки, чьи проверки есть в исходниках, — не удаление, а пометка о неполном отчёте", () => {
-    const NAMING = "tests/standards/naming/naming.test.ts";
-    const LEGACY = "tests/standards/legacy/legacy.test.ts";
-    const naming = ts(`import { examples } from "../../../harness.ts";\nexamples(it, { rule: "id-length", bad: [] });`);
-    const base = repo.commit({ [STD]: registry, [NAMING]: naming, [LEGACY]: registry });
-    publishSpec(base, [
-      t("a пишет аудит"),
-      t("b пишет аудит"),
-      { path: NAMING, describes: [], name: "нельзя: x" },
-      { path: LEGACY, describes: [], name: "старое пишет аудит" },
-    ]);
-    repo.commit({ [STD]: registry + "// реестр сменился\n", [LEGACY]: null });
-    report(["a пишет аудит"]);
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec");
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain(
-      [
-        `_Тесты харнесса — по отчёту; база — ветка spec (исходник ${base.slice(0, 12)})._`,
-        "",
-        "⚠️ **Отчёт неполный:** в нём нет тестов из `tests/standards/naming`, чьи названия знает только прогон, — их тесты не сравнивались (1 в ветке spec) и в «Удалены» не попали; полный дифф — с отчётом прогона всех тестов.",
-      ].join("\n"),
-    );
-    // файл папки audit в отчёте есть — снятый элемент реестра удалён; вызова в legacy больше нет — её тесты удалены
-    expect(r.stdout).toContain("**Удалены (2):**\n\n- `tests/standards/audit` · b пишет аудит\n- `tests/standards/legacy` · старое пишет аудит\n");
-    expect(r.stdout).not.toContain("нельзя: x");
-    const j = JSON.parse(diffFrom(base, "--report", "r.xml", "--spec-branch", "spec", "--json").stdout);
-    expect(j.unreported).toEqual([{ file: NAMING, folder: "tests/standards/naming", describes: [], name: "нельзя: x" }]);
-    expect(j.removed.map((x: { name: string }) => x.name)).toEqual(["b пишет аудит", "старое пишет аудит"]);
-  });
-
-  // название-шаблон с подстановкой в цикле статически не вычислить: тесты файла, как и тесты харнесса, знает только
-  // отчёт (#498); снятыми их делает голова без такого теста — файл удалён
-  it("отчёт без тестов файла, чьи названия вычисляет только прогон, — не удаление, а пометка о неполном отчёте", () => {
-    const WAIT = "tests/capabilities/ci-wait/ci-wait.test.ts";
-    const OLD = "tests/capabilities/legacy/legacy.test.ts";
-    const loop = ts('for (const title of ["a", "b"]) it(`ждёт (${title})`, () => {});');
-    const base = repo.commit({ [STD]: registry, [WAIT]: loop, [OLD]: loop });
-    const named = (p: string, n: string) => ({ path: p, describes: [], name: n });
-    publishSpec(base, [t("a пишет аудит"), named(WAIT, "ждёт (a)"), named(WAIT, "ждёт (b)"), named(OLD, "ждёт (a)")]);
-    repo.commit({ [STD]: registry + "// реестр сменился\n", [OLD]: null });
-    report(["a пишет аудит"]);
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec");
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain(
-      "⚠️ **Отчёт неполный:** в нём нет тестов из `tests/capabilities/ci-wait`, чьи названия знает только прогон, — их тесты не сравнивались (2 в ветке spec) и в «Удалены» не попали; полный дифф — с отчётом прогона всех тестов.",
-    );
-    expect(r.stdout).toContain("**Удалены (1):**\n\n- `tests/capabilities/legacy` · ждёт (a)\n");
-    const j = JSON.parse(diffFrom(base, "--report", "r.xml", "--spec-branch", "spec", "--json").stdout);
-    expect(j.unreported.map((x: { name: string }) => x.name)).toEqual(["ждёт (a)", "ждёт (b)"]);
-  });
-
-  // публикация на мерж отставшего PR пропускается: ближайшая публикация-предок — до чужих PR, влитых после неё
-  it("публикация в ветке spec старше базы диффа — под «База» названы оба коммита и сказано, что в списках возможны тесты уже влитых PR", () => {
-    const published = repo.commit({ [STD]: registry });
-    publishSpec(published, [t("a пишет аудит")]);
-    const base = repo.commit({ [STD]: registry + "// чужой PR добавил b, его публикация пропущена\n" });
-    repo.commit({ [STD]: registry + "// реестр сменился\n" });
-    report(["a пишет аудит", "b пишет аудит", "c пишет аудит"]);
-    const note = `_Тесты харнесса — по отчёту; база — ветка spec (исходник ${published.slice(0, 12)} старше базы диффа ${base.slice(0, 12)}: в списках возможны тесты PR, влитых между ними)._`;
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec");
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain(`_База: \`${base} (merge-base)\`._\n\n${note}\n`);
-    // база — имя ветки, а не SHA: сравнивается коммит, а не написание
-    repo.git("branch", "base", base);
-    expect(diffFrom("base", "--no-merge-base", "--report", "r.xml", "--spec-branch", "spec").stdout).toContain(note);
-  });
-
-  // ветку spec пишет сам spec-publish: мерж без изменений спеки он подтверждает новым `Source:` — иначе строка о
-  // разрыве шла бы после каждого такого мержа и настоящий пропуск публикации в ней бы не читался
-  it("мерж не менял спеку, публикация подтверждена — под «База» разрыва нет", () => {
-    const origin = tmpDir();
-    try {
-      repo.git("init", "-q", "--bare", origin.dir);
-      repo.git("remote", "add", "origin", origin.dir);
-      repo.commit({ [STD]: registry, ".gitignore": "docs/spec/\n" });
-      writeTree(dir, { "docs/spec/tests.json": JSON.stringify([t("a пишет аудит")]) });
-      expect(runScript("spec-publish", [], dir).code).toBe(0);
-      const base = repo.commit({ "src/app.ts": "export const a = 1;\n" }, "мерж без изменений спеки");
-      expect(runScript("spec-publish", [], dir).code).toBe(0);
-      repo.commit({ [STD]: registry + "// реестр сменился\n" });
-      report(["a пишет аудит", "c пишет аудит"]);
-      const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "origin/spec");
-      expect(r.code).toBe(0);
-      expect(r.stdout).toContain(`_База: \`${base} (merge-base)\`._\n\n_Тесты харнесса — по отчёту; база — ветка origin/spec (исходник ${base.slice(0, 12)})._\n`);
-      expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/standards/audit` · c пишет аудит");
-    } finally {
-      origin.cleanup();
-    }
-  });
-
-  // `Source:` разбирают два скрипта — spec-publish (гард «уже новее») и spec-diff: выражение у них одно (speclib)
-  it("в репозитории с SHA-256 публикация находится по Source: из 64 знаков", () => {
-    rmSync(path.join(dir, ".git"), { recursive: true, force: true });
-    repo.git("init", "-q", "-b", "main", "--object-format=sha256");
-    const base = repo.commit({ [STD]: registry });
-    expect(base).toHaveLength(64);
-    publishSpec(base, [t("a пишет аудит")]);
-    repo.commit({ [STD]: registry + "// реестр сменился\n" });
-    report(["a пишет аудит", "c пишет аудит"]);
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec");
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain(`\n\n_Тесты харнесса — по отчёту; база — ветка spec (исходник ${base.slice(0, 12)})._\n`);
-    expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/standards/audit` · c пишет аудит");
-  });
-
-  it("перевод примеров на реестр не выглядит в диффе спеки как одни удаления", () => {
-    const base = repo.commit({ [STD]: ts(`it("a пишет аудит", () => {});\nit("b пишет аудит", () => {});`) });
-    publishSpec(base, [t("a пишет аудит"), t("b пишет аудит")]);
-    repo.commit({ [STD]: registry });
-    report(["a пишет аудит", "b пишет аудит", "реестр «мутации» не пуст", "нарушитель не проходит: без аудита"]);
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec");
-    expect(r.stdout).toContain("**Удалены:** нет.");
-    expect(r.stdout).toContain("**Добавлены (2):**");
-    expect(r.stdout).toContain("нарушитель не проходит: без аудита");
-  });
-
-  // setup-проекты Playwright в tests/lib отчёт называет, а tests.json ветки spec — нет: без фильтра каждый PR
-  // «добавлял» бы их заново
-  it("служебные тесты tests/lib из отчёта — не спека и в дифф не попадают", () => {
-    const base = repo.commit({ [STD]: registry });
-    publishSpec(base, [t("a пишет аудит")]);
-    repo.commit({ [STD]: registry + "// реестр сменился\n" });
-    writeFileSync(
-      path.join(dir, "r.xml"),
-      junitReport(dir, { [STD]: [[[], "a пишет аудит"]], "tests/lib/e2e/auth.setup.ts": [[[], "authenticate"]] }),
-    );
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec");
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain("Тесты не менялись.");
-  });
-
-  // ветку spec проект публикует по желанию (#838): без неё CI всё равно передаёт отчёт — раздел идёт по исходникам, а
-  // что тесты харнесса не сравнивались, говорит одна строка
-  it("`spec-diff` без ветки `spec` печатает раздел по статическому разбору и одной строкой говорит, что тесты харнесса не сравнивались", () => {
+  it("У `spec-diff` нет `--report` и `--spec-branch`: названия сравниваются по исходникам; `tests.json`, если его читал только этот режим, `spec-doc` не пишет", () => {
     const base = repo.commit({ [STD]: ts(`it("a пишет аудит", () => {});`), [BILLING]: ts(`it("x", () => {});`) });
     repo.commit({ [STD]: registry, [BILLING]: ts(`it("x", () => {}); it("y", () => {});`) });
-    report(["a пишет аудит", "c пишет аудит"]);
-    for (const [branch, ...args] of [["origin/spec"], ["spec", "--spec-branch", "spec"]]) {
-      const r = diffFrom(base, "--report", "r.xml", ...args);
-      expect(r.code).toBe(0);
-      // по исходникам: тест, который теперь порождает реестр, — удалён, тестов из отчёта в списках нет
-      expect(r.stdout).toContain("**Удалены (1):**\n\n- `tests/standards/audit` · a пишет аудит\n");
-      expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/capabilities/billing` · y\n");
-      expect(r.stdout).not.toContain("c пишет аудит");
-      const note = `_Тесты харнесса не сравнивались: нет ветки ${branch} с tests.json для базы — дифф по исходникам._`;
-      expect(r.stdout.split("\n").filter((l) => l.includes("Тесты харнесса"))).toEqual([note]);
+    writeFileSync(path.join(dir, "r.xml"), junitReport(dir, { [STD]: [[[], "a пишет аудит"], [[], "c пишет аудит"]], [BILLING]: [[[], "x"], [[], "y"]] }));
+    for (const flag of [["--report", "r.xml"], ["--spec-branch", "spec"]]) {
+      const r = diffFrom(base, ...flag);
+      expect([r.code, r.stdout]).toEqual([2, ""]);
+      expect(r.stderr).toStartWith(`spec-diff: Unknown option '${flag[0]}'`);
     }
-  });
-
-  it("в сводке по папкам видно, сколько тестов порождено харнессом", () => {
-    const base = repo.commit({ [STD]: registry });
-    publishSpec(base, [t("a пишет аудит")]);
-    repo.commit({ [STD]: registry + 'it("журнал хранится год", () => { expect(1).toBe(1); });\n' });
-    report(["a пишет аудит", "b пишет аудит", "журнал хранится год"]);
-    const r = diffFrom(base, "--report", "r.xml", "--spec-branch", "spec", "--limit", "1");
-    expect(r.stdout).toContain("| Папка | Удалены | Изменены | Добавлены | Из них харнесса |");
-    expect(r.stdout).toContain("| `tests/standards/audit` | 0 | 0 | 2 | 1 |");
+    // по исходникам: тест, который теперь порождает реестр, — удалён, названий из прогона в списках нет
+    const r = diffFrom(base);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("**Удалены (1):**\n\n- `tests/standards/audit` · a пишет аудит\n");
+    expect(r.stdout).toContain("**Добавлены (1):**\n\n- `tests/capabilities/billing` · y\n");
+    expect(r.stdout).not.toContain("c пишет аудит");
+    expect(r.stdout).toContain("**Проверки харнесса — добавлено (1):**\n\n- `tests/standards/audit` · реестр «мутации»\n");
+    // spec-doc собирает страницы из того же отчёта, списка тестов для диффа рядом с ними нет
+    expect(runScript("spec-doc", ["r.xml", "--root", dir], dir).code).toBe(0);
+    expect(existsSync(path.join(dir, "docs/spec/README.md"))).toBe(true);
+    expect(existsSync(path.join(dir, "docs/spec/tests.json"))).toBe(false);
   });
 });
 

@@ -78,7 +78,7 @@ An agent writes code fast; everything around the code is what becomes slow and e
 | **What keeps the spec true** | the agent's discipline; `validate` checks structure, not truth | CI: behavior changed without a test — red |
 | **Agreement before code** | `proposal.md`, `tasks.md` | the issue: `## Questions` and `## Scenarios` — future test names |
 | **A change in the PR** | ADDED / MODIFIED / REMOVED deltas — separate files written by the agent | `spec-diff` from git: added, changed and removed requirements |
-| **Documentation** | the specs themselves — read them whole | the `tests/` tree: a decision's prose next to its tests; pages from test names — into the `spec` branch, if the project publishes them |
+| **Documentation** | the specs themselves — read them whole | the `tests/` tree: a decision's prose next to its tests; pages from test names — built by `spec-doc` |
 
 **What a live project showed.** A product project on OpenSpec — 68 specs, ≈1000 requirements, 3 MB of Markdown — with `openspec validate --strict` green: 6 of 11 requirements checked were stale, and in a measured task ≈26% of what the agent read was OpenSpec artifacts. Its 1052 requirements moved into tests in 13 PRs: only 56% had a test; check by breaking found at least 165 tests that counted as coverage but didn't catch the breakage, and 70 bugs turned up along the way. How to migrate — [`skills/spec/migration.md`](skills/spec/migration.md). The spec format isn't the main token cost, though: subagents and what they are told to read cost more.
 
@@ -95,7 +95,7 @@ bunx @miroshnik/elves check -g     # is the flow behind the latest release: 0 �
 bunx @miroshnik/elves update -g    # bring it to the latest release
 ```
 
-Without `-g` — the same for the project. `install` in a project asks whether the agent runs a task entirely by itself, up to merging its own PR on green checks (`auto`, no by default), and which language it works in; in Claude Code the `SessionStart` hook puts the `check` output at the start of every session. The flow follows releases — date tags that `elves release` cuts as the owner's step and CI publishes to npm with `elves pack <tag>`. In a project the skills' scripts run at its package version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves spec-publish`, `elves spec-run`, `elves spec-shard`, `elves spec-claims`, `elves spec-break`, `elves spec-red`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
+Without `-g` — the same for the project. `install` in a project asks whether the agent runs a task entirely by itself, up to merging its own PR on green checks (`auto`, no by default), and which language it works in; in Claude Code the `SessionStart` hook puts the `check` output at the start of every session. The flow follows releases — date tags that `elves release` cuts as the owner's step and CI publishes to npm with `elves pack <tag>`. In a project the skills' scripts run at its package version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves spec-run`, `elves spec-shard`, `elves spec-claims`, `elves spec-break`, `elves spec-red`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
 
 What goes where, the agent's sandbox, the mode and the language, releases, the package in a project and working from a clone — [`docs/installation.md`](docs/installation.md).
 
@@ -117,9 +117,9 @@ The actual of a task, set by `github task close` itself — active hours, tokens
 
 ### [`spec`](skills/spec/SKILL.md) — specification from tests
 
-The spec from tests: documentation from runner reports (into the `spec` branch, if the project publishes it), the PR's requirement diff, CI shards, entry points called by tests, check by breaking, the PR's new tests red on the base code, the checks before a commit and the harness of deterministic checks.
+The spec from tests: documentation from runner reports, the PR's requirement diff, CI shards, entry points called by tests, check by breaking, the PR's new tests red on the base code, the checks before a commit and the harness of deterministic checks.
 
-`spec-doc` · `spec-diff` · `spec-publish` · `spec-run` · `spec-shard` · `spec-claims` · `spec-break` · `spec-red` · `precommit` · `harness.ts`
+`spec-doc` · `spec-diff` · `spec-run` · `spec-shard` · `spec-claims` · `spec-break` · `spec-red` · `precommit` · `harness.ts`
 
 ### [`ci-wait`](skills/ci-wait/SKILL.md) — wait for checks, don't guess
 

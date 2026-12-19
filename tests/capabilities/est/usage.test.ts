@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
@@ -221,5 +221,30 @@ describe("Отчёт использования флоу — что из ком�
     const u = summary([scanUsage(file)]);
     expect(u.bypasses).toEqual({ "gh issue view": 3, "gh issue edit --body": 1, "gh pr checks --watch": 1, "gh run watch": 1 });
     expect(cells(usageTable(u, "o/r"), "  gh issue view")).toEqual(["gh issue view", "3"]);
+  });
+
+  /**
+   * Пояснение отчёта и строки «Оставить, потому что …» в описаниях решений называют команды, которые зовёт не агент.
+   * Скрипт ушёл — ушёл и из них: иначе кандидата объясняют командой, которой нет (#960: публикация спеки).
+   */
+  it("Строки «Оставить, потому что (#934 …)» о `spec-publish` и `spec-run` приведены к новому составу", () => {
+    const root = fileURLToPath(new URL("../../../", import.meta.url));
+    const scripts = readdirSync(path.join(root, "skills/spec/scripts")).flatMap((f) => /^(spec-[a-z]+)\.ts$/.exec(f)?.[1] ?? []);
+    expect(scripts).toContain("spec-run");
+    expect(scripts).not.toContain("spec-publish");
+    // пояснение отчёта: команда, которую зовёт CI, — существующий скрипт
+    const note = usageTable(summary([]), "o/r").find((l) => l.startsWith("A command only a hook or CI calls"));
+    expect(note?.match(/spec-[a-z]+/g)).toEqual(["spec-shard"]);
+    // строки решений: каждая названная в них команда spec-… — скрипт скилла
+    const keep = [...new Bun.Glob("tests/**/*.md").scanSync(root)].sort().flatMap((file) =>
+      readFileSync(path.join(root, file), "utf8")
+        .split("\n\n")
+        .filter((p) => p.startsWith("Оставить, потому что (#934"))
+        .map((p) => ({ file, named: [...new Set(p.match(/spec-[a-z]+/g))] })),
+    );
+    expect(keep.length).toBeGreaterThan(5);
+    expect(keep.filter((k) => k.named.some((n) => !scripts.includes(n)))).toEqual([]);
+    expect(keep.find((k) => k.file === "tests/capabilities/spec/spec-shard.md")?.named).toEqual(["spec-shard", "spec-run"]);
+    expect(readFileSync(path.join(root, "tests/capabilities/est/usage.md"), "utf8")).toContain("или CI (`spec-shard`, `spec-run`)");
   });
 });
