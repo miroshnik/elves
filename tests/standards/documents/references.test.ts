@@ -63,6 +63,7 @@ describe("Справки, которую агент не открывает, у 
     expect(existsSync(path.join(skills, "spec/migration.md"))).toBe(false);
   });
 
+  // spec-existing #961: строки лежат в tests/, а их spec-red берёт из головы — на коде базы они уже исправлены
   it("Строки «Оставить, потому что (#934 …)» называют только существующие md скилла", () => {
     const keep = [...new Bun.Glob("tests/capabilities/*/*.md").scanSync(ROOT)].sort().flatMap((file) =>
       readFileSync(path.join(ROOT, file), "utf8")

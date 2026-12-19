@@ -224,6 +224,7 @@ describe("Ссылка на раздел документа флоу по наз
       expect(check({ file: "skills/github/scripts/github.ts", text: '// (SKILL.md, "Docker and the sandbox")' })[0]).toContain("в skills/github/SKILL.md нет раздела «Docker and the sandbox»");
     });
 
+    // spec-existing #961: пример разбора самого стандарта — разбор лежит в tests/, его spec-red берёт из головы
     it("md-файл скилла без раздела — тоже ссылка: полный путь — везде, `reference.md` — в файлах скилла, свой или названного скилла", () => {
       expect(skillFilesIn({ file: "docs/x.md", text: "Waits — `skills/ci-wait/reference.md`; `reference.md`; `skills/x/SKILL.md`." }).map((r) => r.target)).toEqual(["skills/ci-wait/reference.md"]);
       expect(skillFilesIn({ file: "skills/est/SKILL.md", text: "Tokens (reference.md); the board — `reference.md` of the\n`elves:github` skill; `spec/reference.md`." }).map((r) => r.target)).toEqual(["skills/est/reference.md", "skills/github/reference.md"]);
