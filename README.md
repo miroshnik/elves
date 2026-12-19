@@ -190,6 +190,7 @@ bun run test:spec     # Elves standards — tests/standards, once: test doesn't 
 bun run test          # fast level: script tests without standards, Docker and live servers
 bun run test --changed=origin/main   # before a commit — what the change affects; a changed script — its tests by path; in full — CI
 bun run test:slow     # slow level — *.slow.test.ts: Docker, live servers; CI runs both levels
+bun run lint          # bun lint with Bun's defaults; the format — bun fmt, CI runs bun fmt --check
 bun run typecheck     # bun check — Bun's own type checker, the Bun of packageManager
 bun run spec:doc      # docs/spec from test names, --strict
 ```
