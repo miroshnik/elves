@@ -160,12 +160,10 @@ added to the project right on creation (`github task new`). Required:
 - **No estimate field:** tasks aren't estimated (`AGENTS.md`, section
   "Task tracking"); a project that still has the old «Estimate, h»
   gets an `○` line from `project check`, `project fix --confirm` deletes it.
-- **The `Actual, h`, `Tokens, M`, `Cost, $` fields** (Number) — the actual:
-  the agent's active hours, all tokens
+- **The `Actual, h`, `Tokens, M` fields** (Number) — the actual:
+  the agent's active hours and all tokens
   of the linked model responses (input, output, cache write and read,
-  including subagents) and their price at public API rates — an **API
-  equivalent**: not charged on a subscription, but comparable across tasks
-  and models. Filled only by `est fact --write` when the task is closed,
+  including subagents). Filled only by `est fact --write` when the task is closed,
   never touched by hand; for an epic — the sum of its subtasks.
 - **Priority — the issue's built-in `Priority` field** (an organization Issue
   field it has by default: `Urgent` → `High` → `Medium` → `Low`), **not** a
@@ -231,7 +229,7 @@ on the epics themselves), **an epic's stage** (a set of its subtasks).
 The task's PR is merged — right after the merge **a subagent with a fresh
 context** goes through all open tasks of the same epic and brings them in line
 with what shipped; the session at peak context doesn't do it itself — each of
-its turns costs several times more. This is part of closing the task, not a
+its turns takes several times more tokens. This is part of closing the task, not a
 separate request. The refresh doesn't depend on the deploy: the subagent and
 the deploy wait (`ci-wait`) run in the background in parallel,
 `github task close` — after both. What needs no judgment `github task
@@ -279,7 +277,7 @@ line `○ refresh not needed`, no subagent. Five checks:
    a search among the open `Standard · …`: one exists — don't file another; an
    extension of a neighboring one — a comment in it. The result names where
    the finding went: «appended to #N» or «filed #M». A standard's priority —
-   by the cost of the mistake it prevents; standards of one area — as an epic:
+   by the weight of the mistake it prevents; standards of one area — as an epic:
    otherwise they are born faster than they are worked off (#636: seven tasks
    in a day on one helper's copies, each refresh finding the next). Something
    deferred as "not in this PR" — an issue or dropped explicitly, not
@@ -380,7 +378,7 @@ outside git — ❌, `update` puts it into its commit.
    columns aren't compared: the API gives it the default ones.
 3. `Status`: `Backlog` → `In progress` → `Done`, colors `GREEN`, `YELLOW`,
    `PURPLE`; descriptions aren't compared.
-4. Fields «Actual, h», «Tokens, M», «Cost, $» (Number), no custom fields
+4. Fields «Actual, h», «Tokens, M» (Number), no custom fields
    beyond the canon; the old «Estimate, h» (in any dictionary language) isn't
    a discrepancy — an `○` line, the item stays ✅, its `Table` column isn't
    «extra»; `fix --confirm` deletes it (with the column), `fix` without it
@@ -1810,7 +1808,7 @@ gh api -X PATCH repos/{owner}/{repo}/milestones/<number> -f state=closed
 
 ### Numeric project fields
 
-`Actual, h`, `Tokens, M`, `Cost, $` are set only by the `est` script
+`Actual, h`, `Tokens, M` are set only by the `est` script
 (`github task close` runs it), never by hand; an epic's — the sum of its
 subtasks', `est fact <epic> --write`. Project, field and option IDs — `gh
 project view` / `gh project field-list` (in the JSON of `gh project item-list` the keys of Cyrillic-named fields are

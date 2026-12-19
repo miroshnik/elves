@@ -171,7 +171,7 @@ describe("Поле оценки — не канон проекта", () => {
     const r = check(withoutEstimate(fake()));
     expect(r.code).toBe(0);
     expect(marks(r.out)).toMatchObject({ Views: "✅", Fields: "✅" });
-    expect(r.out).toContain("✅ Fields «Факт, ч», «Токены, млн», «Стоимость, $» (Number), no other custom ones");
+    expect(r.out).toContain("✅ Fields «Факт, ч», «Токены, млн» (Number), no other custom ones");
     expect(r.out).not.toContain("Оценка, ч");
   });
 
@@ -195,6 +195,30 @@ describe("Поле оценки — не канон проекта", () => {
     expect(byOp(f, "DeleteField")).toEqual([{ fieldId: old }]);
     expect(confirmed.out).toContain("+ delete field «Оценка, ч» (the old estimate)");
     expect(check(f).out).not.toContain("Оценка, ч");
+  });
+});
+
+/**
+ * Стоимости в факте нет (#959), и числовых полей канона два: поле прежних версий «Стоимость, $» — лишнее, как любое
+ * своё. Значения по задачам остаются в комментариях «Факт», поэтому удаляет его `fix --confirm`, а не строка `○`.
+ */
+describe("Поле «Стоимость, $» — не канон проекта", () => {
+  it("`project check` даёт ❌ за поле «Стоимость, $», `project fix` называет его удаление на подтверждение", () => {
+    const f = fake();
+    f.project().fields.nodes.push({ __typename: "ProjectV2Field", id: "PVTF_cost", name: "Стоимость, $", dataType: "NUMBER", isIssueField: false });
+    const r = check(f);
+    expect(r.code).toBe(1);
+    expect(marks(r.out).Fields).toBe("❌");
+    expect(r.out).toContain("· extra «Стоимость, $» (NUMBER)");
+
+    const plain = fix(f);
+    expect(f.mutations).toEqual([]);
+    expect(plain.out).toMatch(/Confirmation needed from the user — then fix --confirm:\n(.*\n)*?.*delete field «Стоимость, \$»/);
+
+    const confirmed = fix(f, { confirm: true });
+    expect(confirmed.code).toBe(0);
+    expect(byOp(f, "DeleteField")).toContainEqual({ fieldId: "PVTF_cost" });
+    expect(marks(confirmed.out).Fields).toBe("✅");
   });
 });
 
@@ -314,7 +338,7 @@ describe("fix доводит проект до канона: через API — 
       { viewId: created.views.nodes[0].id, configuration: { visibleFieldIds: fieldIds(f, TABLE_COLUMNS) } },
     ]);
     expect(byOp(f, "CreateView").map((v) => v.name)).toEqual(["Доска", "Роадмэп"]);
-    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual(["Факт, ч", "Токены, млн", "Стоимость, $"]);
+    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual(["Факт, ч", "Токены, млн"]);
     expect(marks(r.out)).toMatchObject({ Project: "✅", Views: "❌", Status: "✅", Fields: "✅", Workflows: "❌", Open: "✅" });
     expect(r.out).toContain(`«Таблица»: View options → Group by → Status → Save — ${created.url}/views/1`);
   });
@@ -913,7 +937,7 @@ describe("Канон проекта — на языке проекта из .age
     expect(status.options.map((o: { name: string }) => o.name)).toEqual(["Backlog", "In progress", "Done"]);
     expect(byOp(f, "UpdateView")[0]).toEqual({ viewId: f.project().views.nodes[0].id, name: "Table" });
     expect(byOp(f, "CreateView").map((v) => v.name)).toEqual(["Board", "Roadmap"]);
-    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual(["Actual, h", "Tokens, M", "Cost, $"]);
+    expect(byOp(f, "CreateField").map((v) => v.name)).toEqual(["Actual, h", "Tokens, M"]);
     expect(marks(r.out)).toMatchObject({ Project: "✅", Status: "✅", Fields: "✅", Open: "✅" });
     expect(r.out).toContain("«Table»: View options → Group by → Status → Save");
   });
@@ -923,7 +947,7 @@ describe("Канон проекта — на языке проекта из .age
     const en = checkout(EN);
     const ids = (names: string[]) => names.map((n) => f.field(n)?.id ?? null);
     const options = f.field("Status").options.map((o: { id: string }) => o.id);
-    const fields = ids(["Факт, ч", "Токены, млн", "Стоимость, $"]);
+    const fields = ids(["Факт, ч", "Токены, млн"]);
     const before = f.items().map((it: { status: { name: string } | null }) => it.status?.name ?? null);
     expect(marks(check(f, REPO, en).out)).toMatchObject({ Views: "❌", Status: "❌", Fields: "❌" });
 
@@ -931,7 +955,7 @@ describe("Канон проекта — на языке проекта из .age
     const r = fix(f, { confirm: true, cwd: en });
     expect(r.code).toBe(0);
     expect(f.field("Status").options.map((o: { id: string; name: string }) => [o.id, o.name])).toEqual(options.map((id: string, i: number) => [id, ["Backlog", "In progress", "Done"][i]]));
-    expect(ids(["Actual, h", "Tokens, M", "Cost, $"])).toEqual(fields);
+    expect(ids(["Actual, h", "Tokens, M"])).toEqual(fields);
     // старое поле оценки — на любом языке словаря: --confirm его удаляет, а не переименовывает (#835)
     expect(ids(["Оценка, ч", "Estimate, h"])).toEqual([null, null]);
     expect(f.project().views.nodes.map((v: { name: string }) => v.name).sort()).toEqual(["Board", "Roadmap", "Table"]);

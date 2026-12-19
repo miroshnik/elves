@@ -42,7 +42,7 @@ export interface Names {
   labels: { questions: string; questionsDescription: string; epicDescription: string; externalBlocker: string };
   status: { backlog: string; inProgress: string; done: string };
   /** `estimate` — the old estimate field (#835): not the canon's, `project check` recognizes it to name it. */
-  fields: { estimate: string; actual: string; tokens: string; cost: string };
+  fields: { estimate: string; actual: string; tokens: string };
   views: { board: string; table: string; roadmap: string };
   labelMarkers: { decision: string; slice: string; architecturePath: string };
   /** `externalBlocker` — the start of the comment with the reason of the label of the same name. */
@@ -208,10 +208,8 @@ export interface Names {
       overlap: string;
       tokens: string;
       tokensSplit: string;
-      cost: string;
-      unpriced: string;
       steps: string;
-      /** The flow's overhead in the actual (est, #664): turns {flow}, {harness}, {checks} of {n}; cache rewrites {rewrites}, $ {usd}. */
+      /** The flow's overhead in the actual (est, #664): turns {flow}, {harness}, {checks} of {n}; cache rewrites {rewrites}, {mtok} M tokens. */
       overhead: string;
       /** The actual's split by waits, minutes (est, #518): {ci}, {merged}, {checks}, {slot} — `waitsSlot` or empty, {rest}. */
       waits: string;

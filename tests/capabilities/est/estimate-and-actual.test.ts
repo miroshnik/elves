@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "
 import {
   branchHasIssue, branchIssueNumber, branchType, computeFact, EstError, extractKeptLines, factCommentBody,
   fmtH, guestTranscripts, hashMatches, inRepo, loadPins, sidKey, mergeIntervals, parseMarker, parseSessionFile, parseSince, pinnedTranscripts, plural, resolveLinks,
-  factsWithModel, parsePeriods, periodSummary, periodTable, priceFor, PRICES, selectPeriodSessions, selectSessions, sweepOverlapWarning, usageCost, waitKind,
+  parsePeriods, periodSummary, periodTable, selectPeriodSessions, selectSessions, sweepOverlapWarning, waitKind,
 } from "../../../skills/est/scripts/est.ts";
-import type { FactRepo, Period, PR, Row, Session } from "../../../skills/est/scripts/est.ts";
+import type { FactRepo, Period, PR, Session } from "../../../skills/est/scripts/est.ts";
 import { codeOnly } from "../../../skills/spec/scripts/harness.ts";
 import locale from "../../../skills/github/scripts/locale.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
@@ -80,7 +80,7 @@ const pr77 = (): PR => ({
  * несколько задач делится поровну.
  */
 describe("Факт — активные часы работы над задачей по её сессиям", () => {
-  it("записи на ветке задачи и субагента с подсказкой считаются, паузы ≤ gap — время, токены и цена — с долей", () => {
+  it("записи на ветке задачи и субагента с подсказкой считаются, паузы ≤ gap — время и токены — с долей", () => {
     const s = parseSessionFile(claudeFixture());
     const res = computeFact(stubRepo([s], [pr77()]), 42, [{ ...pr77(), why: "closed the issue" }], []);
     // 10:00 → 10:06 сессия и 10:07 → 10:08 субагент; с 10:06 сессия ждёт ввода — вставка приложения и два промпта
@@ -90,7 +90,7 @@ describe("Факт — активные часы работы над задач�
     expect(res.prompts).toBe(3);
     expect(res.details[0]!.rules).toEqual({ branch: 7, subagent: 2 });
     expect(res.tok).toEqual({ in: 110, out: 55, cw: 1000, cr: 5000, total: 6165 });
-    expect(res.usd).toBe(0.02);
+    expect(res).not.toHaveProperty("usd");
     expect(res.diff).toBe(12);
     expect(res.commits).toBe(1);
     expect(res.shared).toEqual([]);
@@ -108,7 +108,7 @@ describe("Факт — активные часы работы над задач�
   it("сессия на чужой ветке не привязывается — покрытие none, факт недоступен", () => {
     const foreign: Session = {
       sid: "f", cwd: "/repo", n_human: 3, ev: [[ts("12:00"), "fix/7-login", 1, "", -1], [ts("12:05"), "fix/7-login", 0, "", -1], [ts("12:06"), "fix/7-login", 1, "", -1], [ts("12:07"), "fix/7-login", 1, "", -1]],
-      prlinks: [], commits: [], first_refs: [7], first_urls: [], usage: [], models: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: false,
+      prlinks: [], commits: [], first_refs: [7], first_urls: [], usage: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: false,
     };
     const pr78: PR = { ...pr77(), number: 78, headRefName: "fix/7-login", closing: [7], commits: [], body: "" };
     const res = computeFact(stubRepo([foreign], [pr77(), pr78]), 42, [{ ...pr77(), why: "closed the issue" }], []);
@@ -121,7 +121,7 @@ describe("Факт — активные часы работы над задач�
     // пауза кончается не вводом, а ответом модели — сон машины посреди вызова: не время задачи, хоть ввода и не ждали
     const s: Session = {
       sid: "g", cwd: "/repo", n_human: 3, ev: [[ts("10:00"), "feat/42-x", 1, "", -1], [ts("10:10"), "feat/42-x", 0, "", -1], [ts("12:00"), "feat/42-x", 0, "", -1], [ts("12:05"), "feat/42-x", 0, "", -1]],
-      prlinks: [], commits: [], first_refs: [42], first_urls: [], usage: [], models: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: false,
+      prlinks: [], commits: [], first_refs: [42], first_urls: [], usage: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: false,
     };
     const res = computeFact(stubRepo([s], []), 42, [], [], 30);
     expect(res.h).toBe(0.25); // 10 + 5 минут, без двух часов паузы
@@ -132,7 +132,7 @@ describe("Факт — активные часы работы над задач�
   it("первый промпт с несколькими `#N` — сессия по промпту не связана ни с одной задачей", () => {
     const session = (refs: number[]): Session => ({
       sid: "m", cwd: "/repo", n_human: 1, ev: [[ts("10:00"), "claude/export-x", 1, "", -1], [ts("10:06"), "claude/export-x", 0, "", -1], [ts("10:12"), "claude/export-x", 0, "", -1]],
-      prlinks: [], commits: [], first_refs: refs, first_urls: [], usage: [], models: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: false,
+      prlinks: [], commits: [], first_refs: refs, first_urls: [], usage: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: false,
     });
     expect(computeFact(stubRepo([session([42])], []), 42, [], []).h).toBe(0.2);
     for (const n of [40, 41, 42, 43]) expect(computeFact(stubRepo([session([40, 41, 42, 43])], []), n, [], []).h).toBeNull();
@@ -315,7 +315,7 @@ describe("Параллельные субагенты сессии считаю�
   const at = (min: number, sec = 0) => ts("10:00") + min * 60 + sec;
   const iso = (min: number, sec = 0) => new Date(at(min, sec) * 1000).toISOString();
   const session = (ev: Session["ev"]): Session => ({
-    sid: SID, cwd: "/repo", n_human: 1, ev, prlinks: [], commits: [], first_refs: [], first_urls: [], usage: [], models: [], title: "", title_refs: [], title_urls: [], n_subagents: 2, source: "claude", routine: false,
+    sid: SID, cwd: "/repo", n_human: 1, ev, prlinks: [], commits: [], first_refs: [], first_urls: [], usage: [], title: "", title_refs: [], title_urls: [], n_subagents: 2, source: "claude", routine: false,
   });
 
   it("субагенты сессии работают параллельно — интервалы каждого считаются по его собственным записям, а не по соседним в общем потоке сессии", () => {
@@ -805,7 +805,7 @@ describe("Закреплённая сессия целиком — задаче 
   it("закреплённая сессия не отбрасывается как рутина и вне каталогов репозитория; незакреплённая рутина — отбрасывается", () => {
     const routine = (sid: string): Session => ({
       sid, cwd: "/elsewhere", n_human: 1, ev: [[ts("10:00"), "HEAD", 1, "", -1], [ts("10:10"), "HEAD", 0, "", -1]],
-      prlinks: [], commits: [], first_refs: [], first_urls: [], usage: [], models: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: true,
+      prlinks: [], commits: [], first_refs: [], first_urls: [], usage: [], title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: true,
     });
     const parsed = { "/p/a.jsonl": routine("a"), "/p/b.jsonl": routine("b") };
     expect(selectSessions(parsed, ["/repo"], new Set(), new Set(["/p/a.jsonl"]))).toEqual([routine("a")]);
@@ -1134,9 +1134,8 @@ describe("Транскрипт Claude Code даёт привязки к зада
     expect(s.n_human).toBe(3); // служебная вставка и промпт субагента — не человек
     expect(s.prlinks).toEqual([[ts("10:10"), 77]]);
     expect(s.commits.map((c) => c[1])).toEqual(["a1b2c3d"]);
-    expect(s.models).toEqual(["claude-fable-5-1", "claude-haiku-4-5-20251001"]);
     expect(s.usage).toHaveLength(2);
-    expect(s.usage[0]).toEqual(["msg_top_0001", 0, 100, 50, 1000, 0, 5000, 0]);
+    expect(s.usage[0]).toEqual(["msg_top_0001", 100, 50, 1000, 0, 5000]);
     expect(s.ev.filter((e) => e[3] === "42")).toHaveLength(2);
     expect(s.n_subagents).toBe(1);
     expect(s.routine).toBe(false);
@@ -1159,7 +1158,7 @@ describe("Транскрипт Claude Code даёт привязки к зада
       part("05", 486, { type: "tool_use", id: "tu1", name: "Bash", input: { command: "bun test" } }),
     ]));
     const s = parseSessionFile(file);
-    expect(s.usage).toEqual([["msg_sub_0660", 0, 10, 486, 0, 0, 1000, 0]]);
+    expect(s.usage).toEqual([["msg_sub_0660", 10, 486, 0, 0, 1000]]);
     expect(computeFact(stubRepo([s], []), 42, [], []).tok).toEqual({ in: 10, out: 486, cw: 0, cr: 1000, total: 1496 });
   });
 
@@ -1335,8 +1334,7 @@ describe("Комментарий «Факт» обновляется на мес
     res.type = "feat";
     const body = factCommentBody(res, ["+ вручную: 1 ч"], 1);
     expect(body).toContain("Факт: 0.12 ч активных в Claude Code. 1 сессия, 3 промпта, 1 субагент, стена 0.2 ч, покрытие full. PR #77; 1 коммит, дифф 12 строк.");
-    // разбивка по моделям в скобках — только когда ценой обладают две и больше; у haiku здесь $0.00
-    expect(body).toContain("Токены: 0.01 млн (вход 0 · выход 0 · запись кэша 0 · чтение кэша 0.01); стоимость по API-тарифам ≈ $0.02.\n");
+    expect(body).toContain("Токены: 0.01 млн (вход 0 · выход 0 · запись кэша 0 · чтение кэша 0.01).\n");
     expect(body).toContain("\n+ вручную: 1 ч\n");
     const marker = parseMarker(body, "fact");
     expect(marker.h).toBe(0.12);
@@ -1350,7 +1348,7 @@ describe("Комментарий «Факт» обновляется на мес
     const res = computeFact(stubRepo([s], [pr77()]), 42, [{ ...pr77(), why: "closed the issue" }], []);
     const body = factCommentBody(res, ["+ manually: 1 h"], 1, "en");
     expect(body).toContain("Actual: 0.12 h active in Claude Code. 1 session, 3 prompts, 1 subagent, wall 0.2 h, coverage full. PR #77; 1 commit, diff 12 lines.");
-    expect(body).toContain("Tokens: 0.01 M (input 0 · output 0 · cache write 0 · cache read 0.01); cost at API rates ≈ $0.02.\n");
+    expect(body).toContain("Tokens: 0.01 M (input 0 · output 0 · cache write 0 · cache read 0.01).\n");
     expect(parseMarker(body, "fact")).toMatchObject({ h: 0.12, manual: 1, prs: [77] });
   });
 
@@ -1366,88 +1364,52 @@ describe("Комментарий «Факт» обновляется на мес
   });
 });
 
-/** На подписке эти деньги не списываются, но стоимость сравнима между задачами и моделями. */
-describe("Стоимость — API-эквивалент по публичным тарифам", () => {
-  const table = { "claude-fable-5-1": [10, 50, 0.25] as [number, number, number] };
+/**
+ * Стоимости в факте нет (#959): родного источника стоимости по задаче у Claude Code нет, а своя таблица цен отставала от
+ * моделей — факт выходил со строкой «no price» и нулём долларов. Расход задачи — токены, накладные флоу — ходы и
+ * перезаписи кэша. Факт, записанный прежде, читается: его `usd` и `models` в маркере не учитываются.
+ */
+describe("Факт — часы, токены и накладные, без стоимости", () => {
+  /** Упоминание стоимости: доллары, цена, тариф. */
+  const MONEY = /\$|\busd\b|\bcost|\bprice|стоимост|тариф|прайс|без цены/i;
 
-  it("вход, выход, запись кэша ×1.25 (5 мин) и ×2 (1 ч), чтение кэша — по тарифу модели", () => {
-    expect(usageCost("claude-fable-5-1-20260101", [1e6, 0, 0, 0, 0], false, table)).toBe(10);
-    expect(usageCost("claude-fable-5-1", [0, 1e6, 0, 0, 0], false, table)).toBe(50);
-    expect(usageCost("claude-fable-5-1", [0, 0, 1e6, 0, 0], false, table)).toBe(12.5);
-    expect(usageCost("claude-fable-5-1", [0, 0, 0, 1e6, 0], false, table)).toBe(20);
-    expect(usageCost("claude-fable-5-1", [0, 0, 0, 0, 1e6], false, table)).toBe(0.25);
+  it("`est fact` и комментарий «Факт» называют токены по видам и накладные — без долларов и строки «no price»", () => {
+    const r = withFakeGh(factWorld(), ["fact", "42", "--repo", "o/r", "--write"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("\nTokens: 0 M (input 0 · output 0 · cache write 0 · cache read 0).\n");
+    expect(r.stdout).toContain("cache rewrites after a pause 0 — 0 M tokens.");
+    expect(r.comment).toContain("\nТокены: 0 млн (вход 0 · выход 0 · запись кэша 0 · чтение кэша 0).\n");
+    expect(r.comment).toContain("перезаписей кэша после паузы 0 — 0 млн токенов.");
+    for (const text of [r.stdout, r.comment!]) expect(text).not.toMatch(MONEY);
   });
 
-  it("модель вне прайса — без цены (null), а не ноль", () => {
-    expect(usageCost("claude-nova-1", [1e6, 0, 0, 0, 0], false, table)).toBeNull();
-  });
-
-  /** Модель вне прайса — любая (#836): прежде справка называла так модели `gpt-*` Codex, теперь Codex в est нет. */
-  it("Модель без цены в прайсе даёт токены без стоимости — и без упоминания Codex", () => {
+  it("Модель, которой est не знает, факту не мешает, а личный `prices.json` не читается", () => {
     const world = factWorld();
     const transcript = path.join(dir, ".claude", "projects", "-repo", "42000000-0000-4000-8000-000000000000.jsonl");
     writeFileSync(transcript, readFileSync(transcript, "utf8").replaceAll("claude-opus-5-5", "claude-nova-1"));
+    mkdirSync(path.join(dir, "elves"), { recursive: true });
+    writeFileSync(path.join(dir, "elves", "prices.json"), JSON.stringify({ "claude-nova-1": [5, 25, 0.5] }));
     const r = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--write"]);
     expect(r.code).toBe(0);
-    expect(r.comment).toContain("\nТокены: 0 млн (вход 0 · выход 0 · запись кэша 0 · чтение кэша 0); без цены (нет в прайсе): claude-nova-1.\n");
-    expect(r.comment).not.toContain("стоимость по API-тарифам");
-    expect(parseMarker(r.comment!, "fact")).toMatchObject({ tok: { total: 20 }, usd: null, models: { "claude-nova-1": { usd: null } } });
-    const skill = ["SKILL.md", "reference.md"].map((f) => readFileSync(path.join(path.dirname(path.dirname(EST)), f), "utf8")).join("\n");
-    for (const text of [r.stdout, r.comment!, skill]) expect(text).not.toMatch(/codex|gpt-/i);
+    for (const text of [r.stdout, r.comment!]) expect(text).not.toMatch(/claude-nova-1/);
+    const marker = parseMarker(r.comment!, "fact");
+    expect(marker).toMatchObject({ cov: "partial", tok: { in: 10, out: 10, cw: 0, cr: 0, total: 20 }, rewrites: 0, rewrite_tok: 0 });
+    for (const key of ["usd", "models", "rewrite_usd"]) expect(Object.keys(marker)).not.toContain(key);
   });
 
-  /** Ключ прайса — id модели без даты, а не префикс: `claude-opus-5-5` продолжает имя `claude-opus-5`, но тариф у него свой. */
-  it("модель новой версии с именем-продолжением старой не получает тариф старой — она без цены, как модель вне прайса", () => {
-    const old = { "claude-opus-5": [5, 25, 0.5] as [number, number, number] };
-    expect(usageCost("claude-opus-5-5", [1e6, 0, 0, 0, 0], false, old)).toBeNull();
-    expect(usageCost("claude-opus-5-7", [1e6, 0, 0, 0, 0], true, PRICES)).toBeNull(); // и fast-тариф старой версии не достаётся
+  it("Таблицы цен в est нет, а `--model` — неизвестный флаг: пересчитывать по тарифу нечего", () => {
+    expect(codeOnly(readFileSync(EST, "utf8"), "est.ts")).not.toMatch(/prices?\b|usd|cost/i);
+    const r = withFakeGh(factWorld(), ["fact", "--sweep", "--model", "claude-opus-5-5", "--repo", "o/r"]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--model");
+    expect(r.calls).toEqual([]);
   });
 
-  /** Сторож перекоррекции: граница версии не отрезает дату — через дефис у API (`claude-haiku-4-5-20251001`), через `@` у Vertex AI (`claude-opus-4-5@20251101`). */
-  it("модель с датой в имени получает тариф своей версии", () => {
-    const both = { "claude-opus-5": [5, 25, 0.5] as [number, number, number], "claude-opus-5-5": [4, 20, 0.2] as [number, number, number] };
-    expect(priceFor("claude-opus-5-5-20261001", false, both)).toEqual([4, 20, 0.2]);
-    expect(priceFor("claude-opus-5-5@20261001", false, both)).toEqual([4, 20, 0.2]);
-    expect(priceFor("claude-opus-5-20260101", false, both)).toEqual([5, 25, 0.5]);
-  });
-
-  it("стоимость ответа Opus 5.5 — по тарифу $4 / $20 / $0,20, Sonnet 5.5 — $2 / $10 / $0,20", () => {
-    expect(usageCost("claude-opus-5-5", [1e6, 1e6, 0, 0, 1e6], false, PRICES)).toBeCloseTo(24.2, 6);
-    expect(usageCost("claude-sonnet-5-5", [1e6, 1e6, 0, 0, 1e6], false, PRICES)).toBeCloseTo(12.2, 6);
-  });
-
-  it("fast-режим Opus 5.5 — по своему fast-тарифу $8 / $40, чтение кэша ×0,1 входа", () => {
-    expect(usageCost("claude-opus-5-5", [1e6, 1e6, 0, 0, 1e6], true, PRICES)).toBeCloseTo(48.8, 6);
-  });
-});
-
-/**
- * Факт, записанный по неверному тарифу, исправляет `est fact --sweep --model <id> --write`: пересчитываются закрытые
- * задачи окна, в расходе которых (маркер факта, `models`) есть эта версия модели, затем их закрытые эпики — их
- * стоимость складывается из фактов подзадач и должна сложиться из уже исправленных.
- */
-describe("Пересчёт записанных фактов по модели", () => {
-  const DAY = 86400;
-  const now = Date.parse("2026-10-06T00:00:00Z") / 1000;
-  const row = (number: number, x: Partial<Row>): Row => ({
-    item_id: `PI_${number}`, issue_id: `I_${number}`, number, title: `#${number}`, state: "CLOSED", stateReason: "COMPLETED",
-    closedAt: now - DAY, createdAt: now - 2 * DAY, labels: [], fact: 1, status: "Готово", fact_marker: null, ...x,
-  });
-  const used = (...models: string[]) => ({ h: 1, models: Object.fromEntries(models.map((m) => [m, { mtok: 1, usd: 1 }])) });
-
-  it("берёт закрытые задачи, в расходе которых есть модель этой версии, и их закрытые эпики — эпики после задач", () => {
-    const rows = [
-      row(10, { labels: ["epic"], closedAt: now - DAY / 2, fact_marker: { h: 2 } }),
-      row(11, { issueType: "Эпик", fact_marker: { h: 3 } }), // эпик без подзадач с этой моделью
-      row(1, { parent: 10, closedAt: now - 3 * DAY, fact_marker: used("claude-opus-5-5", "claude-haiku-4-5-20251001") }),
-      row(2, { closedAt: now - 2 * DAY, fact_marker: used("claude-opus-5-5-20261001") }),
-      row(3, { parent: 11, fact_marker: used("claude-opus-5") }), // другая версия
-      row(4, { state: "OPEN", closedAt: null, fact_marker: used("claude-opus-5-5") }),
-      row(5, { closedAt: now - 120 * DAY, fact_marker: used("claude-opus-5-5") }), // вне окна
-      row(6, { stateReason: "NOT_PLANNED", fact_marker: used("claude-opus-5-5") }),
-      row(7, { fact: null, fact_marker: null }),
-    ];
-    expect(factsWithModel(rows, "claude-opus-5-5", 90 * DAY, now).map((r) => r.number)).toEqual([2, 1, 10]);
+  it("`SKILL.md` и `reference.md` скиллов est и github не упоминают стоимость и цены", () => {
+    const skills = path.dirname(path.dirname(path.dirname(EST)));
+    const doc = (skill: string) => ["SKILL.md", "reference.md"].map((f) => readFileSync(path.join(skills, skill, f), "utf8")).join("\n");
+    for (const skill of ["est", "github"]) expect(doc(skill)).not.toMatch(/\bcost|\bpric(e|ing)|API rates?|\bUSD\b|\$ ?\d/i);
+    expect(doc("est")).not.toMatch(/codex|gpt-/i); // и прежнего примера модели вне прайса (#836)
   });
 });
 
@@ -1473,7 +1435,7 @@ const world = JSON.parse(readFileSync(dir + "/world.json", "utf8"));
 const current = (full) => (world[full] ? full : Object.keys(world).find((k) => (world[k].formerly ?? []).includes(full)));
 const print = (x) => console.log(JSON.stringify(x));
 const num = (name, number) => ({ __typename: "ProjectV2ItemFieldNumberValue", number, field: { name } });
-const factMarker = (i) => "<!-- fact " + JSON.stringify({ v: 1, h: i.fact, cov: i.cov ?? "full", tok: { total: 2000000 }, usd: 1.5, type: i.type ?? "fix", ...(i.models ? { models: i.models } : {}) }) + " -->";
+const factMarker = (i) => "<!-- fact " + JSON.stringify({ v: 1, h: i.fact, cov: i.cov ?? "full", tok: { total: 2000000 }, type: i.type ?? "fix" }) + " -->";
 const issueOf = (i) => ({ __typename: "Issue", id: "I_" + i.number, number: i.number, title: i.title, state: i.state, stateReason: null,
   closedAt: i.closedAt ?? null, createdAt: i.createdAt ?? null, body: i.body ?? "", labels: { nodes: (i.labels ?? []).map((name) => ({ name })) },
   comments: { nodes: i.fact ? [{ databaseId: i.number, body: factMarker(i) }] : [] } });
@@ -1689,7 +1651,7 @@ describe("Неверный вызов — справка или ошибка д�
   it("проверки аргументов — до обращения к GitHub", () => {
     expect(run("fact", "1", "--repo", "o/r", "--gap", "0").stderr).toContain("--gap must be ≥ 1 minute");
     expect(run("fact", "1", "--sweep", "--repo", "o/r").stderr).toContain("an issue number and --sweep are incompatible");
-    expect(run("fact", "1", "--model", "claude-opus-5-5", "--repo", "o/r").stderr).toContain("--model — only with --sweep");
+    expect(run("fact", "1", "--recompute", "--repo", "o/r").stderr).toContain("--recompute — only with --sweep");
     expect(exitOf(run("fact", "--repo", "o/r", "--bogus"))).toBe(2);
   });
 
@@ -1716,7 +1678,7 @@ describe("Неверный вызов — справка или ошибка д�
 });
 
 /**
- * Цена задачи растёт квадратично от числа ходов: каждый ход заново читает весь контекст. Факт показывает ходы,
+ * Токены задачи растут квадратично от числа ходов: каждый ход заново читает весь контекст. Факт показывает ходы,
  * преамбулу (контекст первого хода), контекст в конце и хвост (ходы на контексте больше 400 тыс.) — иначе эффект
  * правил про субагентов и число ходов невидим.
  */
@@ -1775,7 +1737,7 @@ describe("Факт — ходы и контекст задачи", () => {
     expect(parseMarker(noSteps, "fact").steps).toBeUndefined();
   });
 
-  it("факт задачи показывает ходы обвязки и $ перезаписей одной строкой", () => {
+  it("факт задачи показывает ходы обвязки и токены перезаписей одной строкой", () => {
     const call = (hms: string, id: string, name: string, command?: string, cw5 = 0) => ({
       type: "assistant", timestamp: `2026-09-01T${hms}Z`, gitBranch: "feat/42-x",
       message: {
@@ -1790,11 +1752,11 @@ describe("Факт — ходы и контекст задачи", () => {
       call("10:02:00", "f2", "Bash", `bun --no-env-file ~/.agents/skills/github/scripts/github.ts task status 42 "В работе"`), done("10:02:10", "f2"),
       call("10:03:00", "f3", "ToolSearch"), done("10:03:10", "f3"),
       call("10:04:00", "f4", "Bash", "bun test tests/x"), done("10:12:00", "f4"), // тесты — 8 минут: кэш на 5 минут истёк
-      call("10:12:10", "f5", "Bash", "gh pr merge 77 --rebase", 160_000), // запись кэша 160 тыс. — $1 у claude-opus-5
+      call("10:12:10", "f5", "Bash", "gh pr merge 77 --rebase", 160_000), // запись кэша 160 тыс.
     ]);
     const body = factCommentBody(fact(s), [], 0);
-    expect(body).toContain("\nОбвязка: ходов флоу 2, харнесса 1, проверок 1 из 5; перезаписей кэша после паузы 1 — $1.00.\n");
-    expect(parseMarker(body, "fact")).toMatchObject({ kinds: { work: 1, flow: 2, harness: 1, checks: 1 }, rewrites: 1, rewrite_usd: 1 });
+    expect(body).toContain("\nОбвязка: ходов флоу 2, харнесса 1, проверок 1 из 5; перезаписей кэша после паузы 1 — 0.16 млн токенов.\n");
+    expect(parseMarker(body, "fact")).toMatchObject({ kinds: { work: 1, flow: 2, harness: 1, checks: 1 }, rewrites: 1, rewrite_tok: 160_000 });
   });
 });
 
@@ -1861,18 +1823,18 @@ describe("Кэш est переживает параллельные запуск�
  * Факт задачи видит только работу, привязанную к задаче: во флоу без задач (PR без issue, ветка worktree до
  * переименования, общая ветка нескольких PR) он занижен или делится неверно, и сравнить по нему флоу до и после правки
  * нельзя. Сводка периода берёт все сессии репозитория за период, без привязки к задачам: часы агента (сумма по
- * сессиям), часы машины (объединение сессий) и их отношение — параллельность, токены, выход, стоимость, ходы,
- * субагентов, промпты человека, — и то же на влитой за период PR. Два периода — рядом, с отношением «после / до».
+ * сессиям), часы машины (объединение сессий) и их отношение — параллельность, токены, выход, ходы, субагентов,
+ * промпты человека, — и то же на влитой за период PR. Два периода — рядом, с отношением «после / до».
  *
- * Мера трат флоу (эпик #663): ходы и их $ по видам — работа, обвязка флоу (его скрипты, gh, git, ожидания CI), харнесс
+ * Мера трат флоу (эпик #663): ходы по видам — работа, обвязка флоу (его скрипты, gh, git, ожидания CI), харнесс
  * (инструменты приложения, ToolSearch) и проверки (lint, typecheck, тесты), — и перезаписи кэша: ход после паузы
- * дольше TTL записи кэша пишет весь контекст заново по цене записи, а не чтения.
+ * дольше TTL записи кэша пишет весь контекст заново, а не читает.
  */
 describe("Сводка периода — все сессии репозитория без привязки к задачам", () => {
-  const opus = (mid: string): unknown[] => [mid, 0, 0, 40_000, 0, 0, 2_000_000, 0]; // $1 выхода + $1 чтения кэша
-  const haiku = (mid: string): unknown[] => [mid, 1, 0, 100_000, 0, 0, 0, 0]; // $0.5 выхода
+  const opus = (mid: string): unknown[] => [mid, 0, 40_000, 0, 0, 2_000_000];
+  const haiku = (mid: string): unknown[] => [mid, 0, 100_000, 0, 0, 0];
   const sess = (sid: string, ev: unknown[][], usage: unknown[][], o: Partial<Session> = {}): Session => ({
-    sid, cwd: "/repo", n_human: 3, ev, prlinks: [], commits: [], first_refs: [], first_urls: [], usage, models: ["claude-opus-5", "claude-haiku-4-5"],
+    sid, cwd: "/repo", n_human: 3, ev, prlinks: [], commits: [], first_refs: [], first_urls: [], usage,
     title: "", title_refs: [], title_urls: [], n_subagents: 0, source: "claude", routine: false, ...o,
   });
   // задача #42: промпт и ответ — 10 мин, ответ субагента, ожидание следующего промпта (не в счёт), промпт и ответ — 10 мин
@@ -1886,12 +1848,9 @@ describe("Сводка периода — все сессии репозитор
   const outside = sess("s3", [[ts("08:00"), "main", 1, "", -1, 0], [ts("08:10"), "main", 0, "", 0, 0], [ts("12:00"), "main", 0, "", 1, 0]], [opus("m5"), opus("m6")]);
   const merged = (number: number, hhmm: string): PR => ({ ...pr77(), number, mergedAt: ts(hhmm) });
 
-  it("сводка периода считает часы, токены и стоимость всех сессий репо, а не только привязанных к задачам", () => {
+  it("сводка периода считает часы, токены и ходы всех сессий репо, а не только привязанных к задачам", () => {
     const p = periodSummary([task, loose, outside], [merged(1, "09:00"), merged(2, "10:30"), merged(3, "11:50"), merged(4, "12:00")], ts("09:30"), ts("12:00"));
-    expect(p).toMatchObject({ sessions: 2, prs: 2, h: 40 * 60, machine: 35 * 60, tok: 6_220_000, out: 220_000, steps: 4, agents: 1, prompts: 3, unpriced: [] });
-    expect(p.usd).toBeCloseTo(6.5, 9);
-    expect(p.models["claude-opus-5"]).toBeCloseTo(6, 9);
-    expect(p.models["claude-haiku-4-5"]).toBeCloseTo(0.5, 9);
+    expect(p).toMatchObject({ sessions: 2, prs: 2, h: 40 * 60, machine: 35 * 60, tok: 6_220_000, out: 220_000, steps: 4, agents: 1, prompts: 3 });
   });
 
   it("в сводку идут все сессии каталогов репозитория — и короткие без коммитов, и закреплённые за его задачами; гость другого репозитория — нет", () => {
@@ -1907,15 +1866,14 @@ describe("Сводка периода — все сессии репозитор
   /** Строка таблицы по началу подписи — ячейки, разделённые двумя и более пробелами. */
   const cells = (lines: string[] | string, label: string) => (typeof lines === "string" ? lines.split("\n") : lines).find((l) => l.startsWith(label))?.trim().split(/\s{2,}/);
   const period = (o: Partial<Period>): Period => ({
-    since: ts("00:00"), until: ts("12:00"), sessions: 5, prs: 4, h: 4 * 3600, machine: 2 * 3600, tok: 40e6, out: 400_000, usd: 40,
-    models: { "claude-fable-5": 30, "claude-opus-5": 10 }, unpriced: [], steps: 400,
-    kinds: { work: { steps: 300, usd: 30 }, flow: { steps: 60, usd: 6 }, harness: { steps: 20, usd: 2 }, checks: { steps: 20, usd: 2 } }, rewrites: 0, rewrite_usd: 0,
+    since: ts("00:00"), until: ts("12:00"), sessions: 5, prs: 4, h: 4 * 3600, machine: 2 * 3600, tok: 40e6, out: 400_000, steps: 400,
+    kinds: { work: 300, flow: 60, harness: 20, checks: 20 }, rewrites: 4, rewrite_tok: 2e6,
     agents: 8, prompts: 12, ...o,
   });
 
   it("сводка периода делит итоги на влитые за период PR", () => {
     const before = period({});
-    const after = period({ since: ts("12:00"), until: ts("18:00"), prs: 2, machine: 3600, tok: 30e6, out: 300_000, usd: 10, models: { "claude-opus-5-5": 10 }, steps: 300, agents: 2, prompts: 4 });
+    const after = period({ since: ts("12:00"), until: ts("18:00"), prs: 2, machine: 3600, tok: 30e6, out: 300_000, steps: 300, agents: 2, prompts: 4 });
     const lines = periodTable([before, after]);
     expect(lines[0]).toContain("after / before");
     expect(cells(lines, "merged PRs")).toEqual(["merged PRs", "4", "2", "×0.5"]);
@@ -1924,14 +1882,10 @@ describe("Сводка периода — все сессии репозитор
     expect(cells(lines, "  machine hours")).toEqual(["machine hours", "0.5", "0.5", "×1"]);
     expect(cells(lines, "  tokens, M")).toEqual(["tokens, M", "10", "15", "×1.5"]);
     expect(cells(lines, "  output, K")).toEqual(["output, K", "100", "150", "×1.5"]);
-    expect(cells(lines, "  cost, $")).toEqual(["cost, $", "10.00", "5.00", "×0.5"]);
+    expect(cells(lines, "  turns")).toEqual(["turns", "100", "150", "×1.5"]);
+    expect(cells(lines, "    their cache write, M")).toEqual(["their cache write, M", "0.5", "1", "×2"]);
     expect(cells(lines, "  subagents")).toEqual(["subagents", "2", "1", "×0.5"]);
     expect(cells(lines, "  human prompts")).toEqual(["human prompts", "3", "2", "×0.67"]);
-    expect(cells(lines, "$ per 1M tokens")).toEqual(["$ per 1M tokens", "1.00", "0.33", "×0.33"]);
-    // тариф отдельно от флоу: доля $ по моделям у каждого периода и напоминание сравнивать флоу по токенам и выходу
-    expect(lines.filter((l) => l.startsWith("$ by model"))).toHaveLength(2);
-    expect(lines.join("\n")).toContain("claude-fable-5 75 %, claude-opus-5 25 %");
-    expect(lines.join("\n")).toContain("the $ trend mixes the flow with the model rate");
     // без влитых PR делить не на что; один период — без отношения
     const alone = periodTable([period({ prs: 0 })]);
     expect(alone[0]).not.toContain("after / before");
@@ -1952,7 +1906,7 @@ describe("Сводка периода — все сессии репозитор
     expect(() => parsePeriods(["2026-09-01"], ["2026-09-02", "2026-09-03"], now)).toThrow("--until without its --since");
   });
 
-  it("est period печатает два периода рядом по транскриптам и влитым PR — в GitHub не пишет", () => {
+  it("est period сравнивает два периода по часам, токенам и ходам, без стоимости — в GitHub не пишет", () => {
     const proj = path.join(dir, ".claude", "projects", "-repo");
     mkdirSync(proj, { recursive: true });
     const at = (hhmm: string) => `2026-09-01T${hhmm}:00Z`;
@@ -1968,13 +1922,14 @@ describe("Сводка периода — все сессии репозитор
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("after / before");
     expect(cells(r.stdout, "merged PRs")).toEqual(["merged PRs", "1", "2", "×2"]);
-    expect(cells(r.stdout, "cost, $")).toEqual(["cost, $", "2.00", "4.00", "×2"]);
-    expect(cells(r.stdout, "  cost, $")).toEqual(["cost, $", "2.00", "2.00", "×1"]);
-    expect(r.stdout).toContain("claude-opus-5 100 %");
+    expect(cells(r.stdout, "agent hours")).toEqual(["agent hours (sum over sessions)", "0.17", "0.33", "×2"]);
+    expect(cells(r.stdout, "tokens, M")).toEqual(["tokens, M", "2", "4.1", "×2"]);
+    expect(cells(r.stdout, "turns")).toEqual(["turns", "1", "2", "×2"]);
+    expect(r.stdout).not.toMatch(/\$|\bcost|\bprice|claude-opus/i);
     expect(r.writes).toEqual([]);
   });
 
-  /** Транскрипт из записей: ход — ответ модели с вызовами инструментов [имя, команда?], без вызовов — текст; $1 выхода. */
+  /** Транскрипт из записей: ход — ответ модели с вызовами инструментов [имя, команда?], без вызовов — текст. */
   const transcript = (records: unknown[]) => {
     const file = path.join(dir, "66466466-0000-4000-8000-000000000664.jsonl");
     writeFileSync(file, jsonl(records));
@@ -2004,20 +1959,17 @@ describe("Сводка периода — все сессии репозитор
       turn("10:11", "m11", []),
     ]);
     const p = periodSummary([s], [merged(1, "10:30"), merged(2, "11:00")], ts("09:30"), ts("12:00"));
-    expect(Object.fromEntries(Object.entries(p.kinds).map(([k, v]) => [k, v.steps]))).toEqual({ work: 4, flow: 4, harness: 2, checks: 1 });
-    expect(p.kinds.flow.usd).toBeCloseTo(4, 9); // $ хода — его виду
+    expect(p.kinds).toEqual({ work: 4, flow: 4, harness: 2, checks: 1 });
     const lines = periodTable([p]);
     expect(cells(lines, "turns")).toEqual(["turns", "11"]);
     expect(cells(lines, "  work turns")).toEqual(["work turns", "4"]);
     expect(cells(lines, "  flow turns")).toEqual(["flow turns", "4"]);
     expect(cells(lines, "  harness turns")).toEqual(["harness turns", "2"]);
     expect(cells(lines, "  check turns")).toEqual(["check turns", "1"]);
-    expect(cells(lines, "  flow turns, $")).toEqual(["flow turns, $", "4.00"]);
     // на влитую PR
     expect(cells(lines, "    work turns")).toEqual(["work turns", "2"]);
     expect(cells(lines, "    flow turns")).toEqual(["flow turns", "2"]);
     expect(cells(lines, "    check turns")).toEqual(["check turns", "0.5"]);
-    expect(cells(lines, "    flow turns, $")).toEqual(["flow turns, $", "2.00"]);
     expect(lines.join("\n")).toContain("Turn kinds: flow — the flow's scripts, gh, git, CI waits");
   });
 
@@ -2029,18 +1981,16 @@ describe("Сводка периода — все сессии репозитор
     ]);
     const p = periodSummary([s], [], ts("09:30"), ts("12:00"));
     expect(p.steps).toBe(2);
-    expect(p.kinds.work.steps).toBeCloseTo(1 / 2, 9);
-    expect(p.kinds.flow.steps).toBeCloseTo(1 / 2 + 1 / 3, 9);
-    expect(p.kinds.harness.steps).toBeCloseTo(1 / 3, 9);
-    expect(p.kinds.checks.steps).toBeCloseTo(1 / 3, 9);
-    expect(p.kinds.work.usd).toBeCloseTo(0.5, 9);
-    expect(p.kinds.checks.usd).toBeCloseTo(1 / 3, 9);
+    expect(p.kinds.work).toBeCloseTo(1 / 2, 9);
+    expect(p.kinds.flow).toBeCloseTo(1 / 2 + 1 / 3, 9);
+    expect(p.kinds.harness).toBeCloseTo(1 / 3, 9);
+    expect(p.kinds.checks).toBeCloseTo(1 / 3, 9);
   });
 
   // ход: [время, uidx, агент]; записи до хода — результат инструмента или промпт, с ними уходит запрос модели
   const rec = (hms: string, uidx = -1, agent = 0, input = 0) => [Date.parse(`2026-09-01T${hms}Z`) / 1000, "main", input, "", uidx, agent];
-  // запись кэша: cw5 — на 5 минут ($6.25 за 1M у claude-opus-5), cw1 — на час ($10 за 1M)
-  const write = (mid: string, cw5: number, cw1 = 0): unknown[] => [mid, 0, 0, 0, cw5, cw1, 0, 0];
+  // запись кэша: cw5 — на 5 минут, cw1 — на час
+  const write = (mid: string, cw5: number, cw1 = 0): unknown[] => [mid, 0, 0, cw5, cw1, 0];
 
   it("est period считает перезапись кэша после паузы дольше TTL записи", () => {
     // кэш на 5 минут: после ожидания CI 9 минут ход пишет контекст заново; первый ход агента — не перезапись
@@ -2052,12 +2002,12 @@ describe("Сводка периода — все сессии репозитор
     const hour = sess("s1", [rec("10:00:00", -1, 0, 1), rec("10:01:00", 0), rec("11:11:00", -1, 0, 1), rec("11:11:10", 1)], [write("c1", 0, 100_000), write("c2", 0, 100_000)]);
     const p = periodSummary([five, hour], [], ts("09:30"), ts("12:00"));
     expect(p.rewrites).toBe(3);
-    expect(p.rewrite_usd).toBeCloseTo(1 + 0.5 + 1, 9);
+    expect(p.rewrite_tok).toBe(160_000 + 80_000 + 100_000);
     // пауза — от хода до периода: перезапись в периоде считается и тогда
     expect(periodSummary([five], [], ts("10:05"), ts("12:00")).rewrites).toBe(2);
     const lines = periodTable([p]);
     expect(cells(lines, "cache rewrites after a pause > TTL")).toEqual(["cache rewrites after a pause > TTL", "3"]);
-    expect(cells(lines, "  their cache write, $")).toEqual(["their cache write, $", "2.50"]);
+    expect(cells(lines, "  their cache write, M")).toEqual(["their cache write, M", "0.34"]);
   });
 
   it("запись после паузы короче TTL — не перезапись", () => {
@@ -2066,7 +2016,7 @@ describe("Сводка периода — все сессии репозитор
     const hour = sess("s1", [rec("10:00:00", -1, 0, 1), rec("10:01:00", 0), rec("10:40:00", -1, 0, 1), rec("10:40:10", 1)], [write("c1", 0, 100_000), write("c2", 0, 100_000)]);
     const p = periodSummary([five, hour], [], ts("09:30"), ts("12:00"));
     expect(p.rewrites).toBe(0);
-    expect(p.rewrite_usd).toBe(0);
+    expect(p.rewrite_tok).toBe(0);
   });
 });
 
@@ -2150,9 +2100,10 @@ describe("Сбой сети gh повторяется, ошибка запрос
     expect(r.code).toBe(1);
   });
 
-  it("пересчёт по модели называет повтор по задаче — повтор свипа пересчитал бы и записанные", () => {
-    const world = factWorld({ fact: 0.5, models: { "claude-opus-5-5": { mtok: 1, usd: 1 } } });
-    const r = withFakeGh(world, ["fact", "--sweep", "--model", "claude-opus-5-5", "--repo", "o/r", "--write"], [{ match: "issues/43/comments", times: -1, stderr: "HTTP 422: Validation Failed" }]);
+  // spec-existing #959: повтор по задаче был и у --recompute — тест переписан с флага --model, который ушёл
+  it("пересчёт записанных фактов называет повтор по задаче — повтор свипа пересчитал бы и записанные", () => {
+    const world = factWorld({ fact: 0.5 });
+    const r = withFakeGh(world, ["fact", "--sweep", "--recompute", "--repo", "o/r", "--write"], [{ match: "issues/43/comments", times: -1, stderr: "HTTP 422: Validation Failed" }]);
     expect(callsWith(r, "issues/42/comments")).toBe(1);
     expect(r.stdout).toContain("not written: 1 — #43\nretry task by task, in order (a sweep would recompute the written ones too): est fact <N> --repo o/r --write — #43");
     expect(r.code).toBe(1);
