@@ -62,7 +62,7 @@ describe("Старого имени ai-dev в файлах флоу нет", () 
     },
     violator: [
       { name: "скрипт читает прежний манифест", item: area("skills", [source("skills/github/scripts/locale.ts", 'const auto = () => read(".agents/ai-dev.json").auto;\n')]) },
-      { name: "справочник называет прежний каталог", item: area("README.md", [source("README.md", "Prices — `~/.config/ai-dev/prices.json`.\n")]) },
+      { name: "справочник называет прежний каталог", item: area("README.md", [source("README.md", "Registry — `~/.config/ai-dev/repos.json`.\n")]) },
       { name: "файл скилла под прежним именем", item: area("skills", [source("skills/x/scripts/ai-dev.ts", "export {};\n")]) },
       { name: "установщик называет симлинки переименования", item: area("bin", [source("bin/elves.ts", 'const RENAME_LINKS = [".config/ai-dev", ".claude/est"];\n')]) },
       { name: "часть флоу без файлов", item: area("skill", []) },

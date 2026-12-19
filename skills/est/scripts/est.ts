@@ -29,7 +29,7 @@ import type { Names, Plural } from "../../github/scripts/locale.ts";
 type Any = any;
 
 const HOME = os.homedir();
-// The skill's personal state (repository registry, prices, cache) lives in an agent-neutral directory:
+// The skill's personal state (repository registry, cache) lives in an agent-neutral directory:
 // $ELVES_CONFIG_DIR, otherwise ~/.config/elves — one expression in all scripts (the Elves config-dir standard):
 // github pins a task to a session in the same directory.
 export const EST_DIR = process.env.ELVES_CONFIG_DIR || path.join(HOME, ".config", "elves");
@@ -51,8 +51,7 @@ function ensureConfigDir(): void {
 // in any.
 export const FIELD_FACT = "actual";
 export const FIELD_STATUS = "status";
-export const FIELD_TOK = "tokens"; // optional fields: present in the project — filled in, absent — skipped
-export const FIELD_USD = "cost";
+export const FIELD_TOK = "tokens"; // an optional field: present in the project — filled in, absent — skipped
 
 /** Key of a project field by its name in any dictionary language; not an est field — null. */
 function fieldKey(name: string | undefined): string | null {
@@ -60,7 +59,6 @@ function fieldKey(name: string | undefined): string | null {
   for (const n of locale.everyNames()) {
     if (name === n.fields.actual) return FIELD_FACT;
     if (name === n.fields.tokens) return FIELD_TOK;
-    if (name === n.fields.cost) return FIELD_USD;
   }
   return null;
 }
@@ -69,72 +67,8 @@ const projectNames = (): Names => locale.names(locale.projectLanguage());
 /** Field name in output: as in the project; no field — in the project language. */
 function fieldShown(meta: Meta, key: string): string {
   const n = projectNames();
-  const byKey: Record<string, string> = { [FIELD_FACT]: n.fields.actual, [FIELD_TOK]: n.fields.tokens, [FIELD_USD]: n.fields.cost, [FIELD_STATUS]: "Status" };
+  const byKey: Record<string, string> = { [FIELD_FACT]: n.fields.actual, [FIELD_TOK]: n.fields.tokens, [FIELD_STATUS]: "Status" };
   return meta.fields[key]?.name ?? byKey[key] ?? key;
-}
-
-// Anthropic public API rates, $ per 1M tokens: (input, output, cache read).
-// Cache write = input × 1.25 (TTL 5 min) or × 2 (TTL 1 h). The key is the model id without the date: a date after the
-// key in the model id (-YYYYMMDD, on Vertex AI @YYYYMMDD) doesn't change the rate, another continuation is another
-// version (claude-opus-5-5 with the key claude-opus-5), it has no price until it is in the price list (#345).
-// This is the API equivalent: on a subscription this money isn't charged, but the value is comparable between tasks.
-// Override/extension — <state directory>/prices.json in the same format:
-// {"<model id>": [input, output, cache_read]}.
-export const PRICES_DATE = "2026-10-06";
-type Price = [number, number, number];
-export const PRICES: Record<string, Price> = {
-  "claude-fable-5-1": [10.0, 50.0, 0.25],
-  "claude-mythos-5-1": [10.0, 50.0, 0.25],
-  "claude-fable-5": [10.0, 50.0, 1.0],
-  "claude-mythos-5": [10.0, 50.0, 1.0],
-  "claude-opus-5-5": [4.0, 20.0, 0.2],
-  "claude-opus-5": [5.0, 25.0, 0.5],
-  "claude-opus-4-8": [5.0, 25.0, 0.5],
-  "claude-opus-4-7": [5.0, 25.0, 0.5],
-  "claude-opus-4-6": [5.0, 25.0, 0.5],
-  "claude-sonnet-5-5": [2.0, 10.0, 0.2],
-  "claude-sonnet-5": [2.0, 10.0, 0.2],
-  "claude-sonnet-4-6": [3.0, 15.0, 0.3],
-  "claude-haiku-4-5": [1.0, 5.0, 0.1],
-};
-// speed=fast; cache read — ×0.1 of input; for other models a fast rate isn't published
-const FAST_PRICES: Record<string, Price> = { "claude-opus-5-5": [8.0, 40.0, 0.8], "claude-opus-5": [10.0, 50.0, 1.0] };
-const PRICES_PATH = path.join(EST_DIR, "prices.json");
-let pricesCache: Record<string, Price> | null = null;
-
-/**
- * Model version — its id without the date: `claude-haiku-4-5-20251001` and `claude-opus-4-5@20251101` —
- * `claude-haiku-4-5`, `claude-opus-4-5`.
- */
-const modelVersion = (model: string) => model.replace(/[-@]\d{8}$/, "");
-
-/** A model's rate in the table: by the whole id, otherwise by version; a prefix of another version doesn't count. */
-const priceIn = (table: Record<string, Price>, model: string): Price | null =>
-  Object.hasOwn(table, model) ? table[model]! : Object.hasOwn(table, modelVersion(model)) ? table[modelVersion(model)]! : null;
-
-/** (input, output, cache read) $/M for the model, or null if the model isn't in the price list. */
-export function priceFor(model: string, fast = false, table?: Record<string, Price>): Price | null {
-  if (!table) {
-    if (pricesCache === null) {
-      const t: Record<string, Price> = { ...PRICES };
-      const extra = loadJson<Record<string, unknown>>(PRICES_PATH, {});
-      for (const [k, v] of Object.entries(extra)) {
-        if (Array.isArray(v) && v.length === 3) t[k] = [Number(v[0]), Number(v[1]), Number(v[2])];
-      }
-      pricesCache = t;
-    }
-    table = pricesCache;
-  }
-  return (fast ? priceIn(FAST_PRICES, model) : null) ?? priceIn(table, model);
-}
-
-/** Cost of one model response in $; vals = (input, output, cache write 5m, cache write 1h, cache read). */
-export function usageCost(model: string, vals: [number, number, number, number, number], fast = false, table?: Record<string, Price>): number | null {
-  const p = priceFor(model, fast, table);
-  if (!p) return null;
-  const [pin, pout, pcr] = p;
-  const [i, o, cw5, cw1, cr] = vals;
-  return (i * pin + o * pout + cw5 * pin * 1.25 + cw1 * pin * 2.0 + cr * pcr) / 1e6;
 }
 
 // Task types = conventional commit types + research (a spike without code). The same words are
@@ -147,13 +81,14 @@ const BRANCH_CONV_RE = new RegExp("^(?:[\\p{L}\\p{N}_.-]+/)?(" + EST_TYPES.join(
 const PR_PAGE = 50;
 const PR_MAX = 500;
 const ISSUES_MAX = 500; // how many closed issues the index of closing commits keeps
-const SESSION_CACHE_V = 25; // transcript cache format version (changed — reparse); 11 = session name history
+const SESSION_CACHE_V = 26; // transcript cache format version (changed — reparse); 11 = session name history
 // (title_hist), 12 = cloud sessions, 13 = all session directories (cwds), 14 = PR repository on pr-link, 16 = git and
 // gh listing hashes — only own ones, 17 = shell keywords in a listing, 18 = agent number on a record (task fan-out),
 // 19 = a subagent's branch in its own worktree — from that checkout, not gitBranch, 20 = a record in the session's
 // folder on the branch of its subagent's worktree — neutral, 21 = the scope of a record and a hash — a subagent's own
 // worktree, 22 = waits for input on records and wait calls (calls, perm), 23 = a response's output — by its final
-// record, not the first partial one, 24 = the kinds of a response's tool calls (call_kinds)
+// record, not the first partial one, 24 = the kinds of a response's tool calls (call_kinds), 26 = usage
+// without the model and the fast mode
 const PROJECT_META_TTL = 86400; // a day: reread the cache of project/field ids
 const OPEN_PRS_TTL = 3600; // an hour: the list of open PRs (their branches are someone else's)
 // Long-lived branches: "neutral" — by themselves they don't link a task, but inside an anchor window they count.
@@ -553,10 +488,9 @@ export interface Session {
   commits: [number, string, number?][]; // [ts, hash, scope? — of the record whose output has it]
   first_refs: number[];
   first_urls: string[];
-  usage: Any[][]; // [mid, model_idx, in, out, cw5, cw1, cr, fast]
+  usage: Any[][]; // [mid, in, out, cw5, cw1, cr]
   call_kinds?: number[]; // the kinds of each response's tool calls, by usage row: a mask over CALL_KINDS (kindBit), 0 —
   // no calls; absent — no response with calls
-  models: string[];
   title: string; // the latest name
   title_refs: number[];
   title_urls: string[];
@@ -1097,7 +1031,6 @@ interface Acc {
   first_urls: string[];
   usage: Any[][];
   kinds: number[]; // the kinds of each response's tool calls (Session.call_kinds), by usage row
-  models: string[];
   mids: Map<string, number>; // a response's id → its row in usage
   title: string;
   titles: [number, string][];
@@ -1114,7 +1047,7 @@ interface Acc {
 /** A commit hash from a tool's output: [ts, hash, scope?] — scope as on a record (Session.ev), absent — the session's. */
 type Hash = [number, string, number?];
 
-const newAcc = (): Acc => ({ cwd: null, cwds: [], n_human: 0, ev: [], prlinks: [], commits: [], listed: [], first_refs: null, first_urls: [], usage: [], kinds: [], models: [], mids: new Map(), title: "", titles: [], topCwds: new Set(), checkouts: new Map(), switched: new Map(), written: [], wtDirs: [], wtBranches: [], calls: [], perm: null });
+const newAcc = (): Acc => ({ cwd: null, cwds: [], n_human: 0, ev: [], prlinks: [], commits: [], listed: [], first_refs: null, first_urls: [], usage: [], kinds: [], mids: new Map(), title: "", titles: [], topCwds: new Set(), checkouts: new Map(), switched: new Map(), written: [], wtDirs: [], wtBranches: [], calls: [], perm: null });
 
 interface Checkout {
   root: string;
@@ -1602,7 +1535,7 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
       const seen = mid ? acc.mids.get(mid) : undefined;
       if (seen !== undefined && u && typeof u === "object") {
         const row = acc.usage[seen]!;
-        row[3] = Math.max(row[3], Math.trunc(u.output_tokens || 0));
+        row[2] = Math.max(row[2], Math.trunc(u.output_tokens || 0));
       } else if (u && typeof u === "object" && mid && model && model !== "<synthetic>") {
         acc.mids.set(mid, acc.usage.length);
         const cc = u.cache_creation ?? {};
@@ -1610,9 +1543,8 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
         const cw1 = Math.trunc(cc.ephemeral_1h_input_tokens || 0);
         let cw5 = Math.trunc(cc.ephemeral_5m_input_tokens || 0);
         if (cw1 + cw5 === 0) cw5 = cw;
-        if (!acc.models.includes(model)) acc.models.push(model);
         uidx = acc.usage.length;
-        acc.usage.push([mid.slice(-12), acc.models.indexOf(model), Math.trunc(u.input_tokens || 0), Math.trunc(u.output_tokens || 0), cw5, cw1, Math.trunc(u.cache_read_input_tokens || 0), u.speed === "fast" ? 1 : 0]);
+        acc.usage.push([mid.slice(-12), Math.trunc(u.input_tokens || 0), Math.trunc(u.output_tokens || 0), cw5, cw1, Math.trunc(u.cache_read_input_tokens || 0)]);
         acc.kinds.push(0);
       }
     }
@@ -1708,7 +1640,6 @@ export function parseSessionFile(file: string): Session {
     first_urls: acc.first_urls,
     usage: acc.usage,
     ...kindsOf(acc),
-    models: acc.models,
     title: acc.title,
     title_refs: refsIn(acc.title),
     title_urls: urlsIn(acc.title),
@@ -2212,11 +2143,11 @@ export interface Fact {
   // predates the feature
   steps_agents?: number; // of them, subagents'
   tail?: number; // turns with context larger than TAIL_CTX — the most expensive
-  preamble?: number; // context of the first top-level turn of the earliest session — the price of rules and tools
+  preamble?: number; // context of the first top-level turn of the earliest session — the rules and tools
   ctx_end?: number; // context of the last top-level turn of the latest session
   kinds?: Record<CallKind, number>; // the turns by kind (CALL_KINDS, turnKinds): a turn of several — an equal share each
   rewrites?: number; // turns that rewrote the cache after a pause longer than its TTL (cacheRewrites)
-  rewrite_usd?: number; // their cache write, $ — by a shared PR's share, like the tokens
+  rewrite_tok?: number; // the tokens they wrote again — by a shared PR's share, like the tokens
   prs: number[];
   commits: number;
   diff: number;
@@ -2227,9 +2158,6 @@ export interface Fact {
   intervals: [number, number][];
   details: Detail[];
   tok: Any;
-  usd: number | null;
-  usd_partial?: string[];
-  models?: Record<string, { mtok: number; usd: number | null }>;
   title?: string;
   weak_links?: boolean;
   links?: { pr: number; branch: string; why: string }[];
@@ -2316,12 +2244,12 @@ const TTL_1H = 3600;
 /**
  * Turns that rewrote the cache after a pause (#664): since the previous turn of the same agent more time passed than
  * the TTL of the cache the response writes — 5 minutes or an hour, by its cache_creation (cw5, cw1), — the cache
- * expired, and the context is written again at the price of a write instead of a read. The pause — between the turns'
+ * expired, and the context is written again instead of read. The pause — between the turns'
  * requests: a request goes after the agent's record before the turn (a tool result, a prompt), and the cache's TTL
- * runs from the previous request. Index in ev of such a turn's first record → the rewritten tokens [cw5, cw1].
+ * runs from the previous request. Index in ev of such a turn's first record → the rewritten tokens.
  */
-export function cacheRewrites(s: Pick<Session, "ev" | "usage">, prev = prevOfSameAgent(s.ev)): Map<number, [number, number]> {
-  const out = new Map<number, [number, number]>();
+export function cacheRewrites(s: Pick<Session, "ev" | "usage">, prev = prevOfSameAgent(s.ev)): Map<number, number> {
+  const out = new Map<number, number>();
   const lastReq = new Map<number, number>(); // agent → its previous turn's request
   s.ev.forEach((e, i) => {
     const u = e.length > 4 && e[4] >= 0 ? s.usage?.[e[4]] : undefined;
@@ -2332,9 +2260,9 @@ export function cacheRewrites(s: Pick<Session, "ev" | "usage">, prev = prevOfSam
     const was = lastReq.get(agent);
     lastReq.set(agent, req);
     if (was === undefined) return;
-    const cw5 = req - was > TTL_5M ? u[4] : 0;
-    const cw1 = req - was > TTL_1H ? u[5] : 0;
-    if (cw5 + cw1 > 0) out.set(i, [cw5, cw1]);
+    const cw5 = req - was > TTL_5M ? u[3] : 0;
+    const cw1 = req - was > TTL_1H ? u[4] : 0;
+    if (cw5 + cw1 > 0) out.set(i, cw5 + cw1);
   });
   return out;
 }
@@ -2448,7 +2376,6 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
 
   const intervals: [number, number][] = []; // (a, b) without weight — for the union across sessions
   const tok = { in: 0.0, out: 0.0, cw: 0.0, cr: 0.0 }; // tokens of linked responses (with share)
-  const byModel = new Map<string, { tok: number; usd: number; priced: boolean }>();
   const seenMids = new Set<string>();
   let rawTotal = 0.0;
   let weightedTotal = 0.0;
@@ -2458,13 +2385,13 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
   let nSessions = 0;
   let nPrompts = 0;
   let nAgents = 0; // subagents whose work is linked to the task: a fan-out signal
-  // turns — model responses, one per message.id; a task's price grows quadratically with their number
+  // turns — model responses, one per message.id; a task's tokens grow quadratically with their number
   let steps = 0;
   let stepsAgents = 0;
   let tail = 0;
   const kinds = noKinds(); // the turns by kind and the cache rewrites after a pause — the flow's overhead (#664)
   let rewrites = 0;
-  let rewriteUsd = 0.0;
+  let rewriteTok = 0.0;
   let preamble: number | null = null;
   let preAt: number | null = null;
   let ctxEnd: number | null = null;
@@ -2731,10 +2658,9 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     const ivAgent = new Map<number, [number, number][]>(); // the same by agent number — for its wait calls
     const sessAgents = new Set<number>();
     // (usage record, share, whether a subagent, its calls' kinds, the rewritten cache) for linked model responses
-    const sessUsage: [Any[], number, boolean, number, [number, number] | undefined][] = [];
+    const sessUsage: [Any[], number, boolean, number, number | undefined][] = [];
     const sUsage = s.usage ?? [];
     const rewritten = cacheRewrites(s, prev);
-    const sModels = s.models ?? [];
     for (let i = 0; i < ev.length; i++) {
       const e = ev[i]!;
       const [ts, b, human] = [e[0] as number, e[1] as string, e[2] === INPUT_HUMAN ? 1 : 0];
@@ -2782,10 +2708,9 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     for (const [u, w, sub, mask, rw] of sessUsage) {
       if (seenMids.has(u[0])) continue; // a resumed session copies the history — don't count twice
       seenMids.add(u[0]);
-      const model: string = u[1] < sModels.length ? sModels[u[1]]! : "?";
-      const vals: [number, number, number, number, number] = [u[2], u[3], u[4], u[5], u[6]];
+      const [input, output, cw, cr]: [number, number, number, number] = [u[1], u[2], u[3] + u[4], u[5]];
       // a turn is whole for each task, only tokens are split by a shared PR's share
-      const ctx = vals[0] + vals[2] + vals[3] + vals[4];
+      const ctx = input + cw + cr;
       steps++;
       if (sub) stepsAgents++;
       else {
@@ -2793,23 +2718,17 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
         sLastTop = ctx;
       }
       if (ctx > TAIL_CTX) tail++;
-      // a turn's kinds — whole for each task, like the turn; the rewrite's $ — by the share, like the tokens
+      // a turn's kinds — whole for each task, like the turn; the rewritten tokens — by the share, like the rest
       const ks = turnKinds(mask);
       for (const k of ks) kinds[k] += 1 / ks.length;
       if (rw) {
         rewrites++;
-        rewriteUsd += (usageCost(model, [0, 0, rw[0], rw[1], 0], !!u[7]) ?? 0) * w;
+        rewriteTok += rw * w;
       }
-      tok.in += vals[0] * w;
-      tok.out += vals[1] * w;
-      tok.cw += (vals[2] + vals[3]) * w;
-      tok.cr += vals[4] * w;
-      if (!byModel.has(model)) byModel.set(model, { tok: 0.0, usd: 0.0, priced: true });
-      const m = byModel.get(model)!;
-      m.tok += vals.reduce((a, x) => a + x, 0) * w;
-      const c = usageCost(model, vals, !!u[7]);
-      if (c === null) m.priced = false;
-      else m.usd += c * w;
+      tok.in += input * w;
+      tok.out += output * w;
+      tok.cw += cw * w;
+      tok.cr += cr * w;
     }
     firstTs = firstTs === null ? sFirst : Math.min(firstTs, sFirst!);
     lastTs = lastTs === null ? sLast : Math.max(lastTs, sLast!);
@@ -2858,7 +2777,7 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     tail,
     kinds: roundKinds(kinds),
     rewrites,
-    rewrite_usd: round2(rewriteUsd),
+    rewrite_tok: pyRound(rewriteTok, 0),
     ...(preamble !== null ? { preamble } : {}),
     ...(ctxEnd !== null ? { ctx_end: ctxEnd } : {}),
     prs: prObjs.map((p) => p.number),
@@ -2870,14 +2789,12 @@ export function computeFact(repo: FactRepo, number: number, prObjs: PR[], closer
     last: lastTs,
     intervals: merged,
     details: [...details].sort((a, b) => a.start - b.start),
-    tok: null,
-    usd: null,
+    tok: cov !== "none" ? tokensResult(tok) : null,
     iv,
     taken: hoursByIssue(takenS),
     overlap: hoursByIssue(overlapS),
     perm_unknown: permUnknown,
   };
-  Object.assign(res, cov !== "none" ? tokensResult(tok, byModel) : { tok: null, usd: null });
   // the split of the actual by waits
   const waits = res.h !== null ? splitWaits(merged, waitIv, queueIv, res.h) : null;
   if (waits) res.waits = waits;
@@ -2892,22 +2809,15 @@ function hoursByIssue(m: Map<number, number>): { issue: number; h: number }[] {
   return [...m].sort((a, b) => a[0] - b[0]).map(([issue, sec]) => ({ issue, h: round2(sec / 3600) })).filter((x) => x.h > 0);
 }
 
-/** Fold tokens and cost into result fields: tok (integers), usd, usd_partial, models. */
-function tokensResult(tok: { in: number; out: number; cw: number; cr: number }, byModel: Map<string, { tok: number; usd: number; priced: boolean }>): Partial<Fact> {
+/** The tokens of the linked responses as the result's field: integers with their total; none — null. */
+function tokensResult(tok: { in: number; out: number; cw: number; cr: number }): Record<string, number> | null {
   const total = tok.in + tok.out + tok.cw + tok.cr;
-  if (total <= 0) return { tok: null, usd: null };
-  const t: Record<string, number> = { in: pyRound(tok.in, 0), out: pyRound(tok.out, 0), cw: pyRound(tok.cw, 0), cr: pyRound(tok.cr, 0), total: pyRound(total, 0) };
-  const priced = [...byModel.values()].filter((m) => m.priced);
-  const unpriced = [...byModel.entries()].filter(([, m]) => !m.priced).map(([n]) => n).sort();
-  const usd = priced.length ? round2([...byModel.values()].reduce((s, m) => s + m.usd, 0)) : null;
-  const models: Record<string, { mtok: number; usd: number | null }> = {};
-  for (const [name, m] of [...byModel.entries()].sort((a, b) => b[1].tok - a[1].tok)) models[name] = { mtok: round2(m.tok / 1e6), usd: m.priced ? round2(m.usd) : null };
-  return { tok: t, usd, usd_partial: unpriced, models };
+  if (total <= 0) return null;
+  return { in: pyRound(tok.in, 0), out: pyRound(tok.out, 0), cw: pyRound(tok.cw, 0), cr: pyRound(tok.cr, 0), total: pyRound(total, 0) };
 }
 
 const fmtMtok = (n: number | null | undefined) => fmtH((n || 0) / 1e6, 2);
 
-/** "Tokens: 12.3 M (input … · output … · cache write … · cache read …); cost at API rates ≈ $…". */
 /**
  * "Turns: 250 (subagents 2, their turns 120), preamble 104K, context at the end 581K, turns with context > 400K —
  * 31 %."
@@ -2920,13 +2830,13 @@ function stepsTxt(res: Fact, language = locale.projectLanguage()): string {
 }
 
 /**
- * "Overhead: flow turns 30, harness 12, checks 15 of 250; cache rewrites after a pause 4 — $2.10." — the turns of the
- * flow's overhead and the $ of the cache rewrites (#664), whole turns.
+ * "Overhead: flow turns 30, harness 12, checks 15 of 250; cache rewrites after a pause 4 — 0.64 M tokens." — the
+ * turns of the flow's overhead and the tokens the cache rewrites wrote again (#664), whole turns.
  */
 function overheadTxt(res: Fact, language = locale.projectLanguage()): string {
   const k = res.kinds ?? noKinds();
   const m = (v: number) => String(Math.round(v));
-  return locale.fill(locale.names(language).est.fact.overhead, { flow: m(k.flow), harness: m(k.harness), checks: m(k.checks), n: res.steps ?? 0, rewrites: res.rewrites ?? 0, usd: (res.rewrite_usd ?? 0).toFixed(2) });
+  return locale.fill(locale.names(language).est.fact.overhead, { flow: m(k.flow), harness: m(k.harness), checks: m(k.checks), n: res.steps ?? 0, rewrites: res.rewrites ?? 0, mtok: fmtMtok(res.rewrite_tok) });
 }
 
 /** "Waits: CI 4 min · after the merge 4 · checks 6 (slot queue 1) · rest 15." — whole minutes. */
@@ -2937,18 +2847,13 @@ export function waitsTxt(w: Waits, language = locale.projectLanguage()): string 
   return locale.fill(n.est.fact.waits, { ci: m(w.ci), merged: m(w.merged), checks: m(w.checks), slot, rest: m(w.rest) });
 }
 
+/** "Tokens: 12.3 M (input … · output … · cache write … · cache read …)." */
 function tokensTxt(res: Fact, language = locale.projectLanguage()): string {
   const t = res.tok;
   if (!t) return "";
   const n = locale.names(language);
   let s = locale.fill(n.est.fact.tokens, { total: fmtMtok(t.total) });
   if ("in" in t) s += locale.fill(n.est.fact.tokensSplit, { in: fmtMtok(t.in), out: fmtMtok(t.out), cw: fmtMtok(t.cw), cr: fmtMtok(t.cr) });
-  if (res.usd !== null && res.usd !== undefined) {
-    s += locale.fill(n.est.fact.cost, { usd: res.usd.toFixed(2) });
-    const ms = Object.entries(res.models ?? {}).filter(([, m]) => m.usd);
-    if (ms.length > 1) s += " (" + ms.map(([id, m]) => `${id} $${m.usd!.toFixed(2)}`).join(", ") + ")";
-  }
-  if (res.usd_partial?.length) s += locale.fill(n.est.fact.unpriced, { models: res.usd_partial.join(", ") });
   return s + ".";
 }
 
@@ -3075,13 +2980,9 @@ export function factCommentBody(res: Fact, keptLines: string[], manual: number, 
   if (res.waits) text += "\n" + waitsTxt(res.waits, language);
   const marker: Record<string, unknown> = { v: 1, h, manual, wall: res.wall, cov: res.cov, sessions: res.sessions, prompts: res.prompts, agents: res.agents ?? 0, prs: res.prs, commits: res.commits, diff: res.diff };
   if (res.waits) marker.waits = res.waits; // minutes, by kind of wait
-  if (res.tok) {
-    marker.tok = res.tok;
-    marker.usd = res.usd ?? null;
-    if (res.models) marker.models = res.models;
-  }
+  if (res.tok) marker.tok = res.tok;
   if (res.steps) Object.assign(marker, { steps: res.steps, steps_agents: res.steps_agents ?? 0, tail: res.tail ?? 0, preamble: res.preamble ?? null, ctx_end: res.ctx_end ?? null });
-  if (res.steps && res.kinds) Object.assign(marker, { kinds: res.kinds, rewrites: res.rewrites ?? 0, rewrite_usd: res.rewrite_usd ?? 0 });
+  if (res.steps && res.kinds) Object.assign(marker, { kinds: res.kinds, rewrites: res.rewrites ?? 0, rewrite_tok: res.rewrite_tok ?? 0 });
   if (res.type) marker.type = res.type; // type from the branch by the <type>/N-slug convention
   if (res.shared?.length) {
     const sh: Record<string, number[]> = {};
@@ -3197,8 +3098,6 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
   const board = repo.board();
   let total = 0.0;
   let tokTotal = 0;
-  let usdTotal = 0.0;
-  let usdAny = false;
   const parts: Any[] = [];
   let missing = 0;
   for (const s of subs) {
@@ -3207,7 +3106,6 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
     let cov: string;
     let src: string;
     let sTok: number | undefined;
-    let sUsd: number | null | undefined;
     if (row && row.fact !== null) {
       const fm = row.fact_marker ?? {};
       const manual = Number(fm.manual || 0);
@@ -3215,20 +3113,14 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
       cov = fm.cov || "field";
       src = (board ? `field «${fieldShown(board, FIELD_FACT)}»` : "the «Actual» comment") + (manual ? ` + manually ${fmtH(manual)} h` : "");
       sTok = fm.tok?.total;
-      sUsd = fm.usd;
     } else {
       const [, r] = factForIssue(repo, s.number, gap, true);
       h = r.h;
       cov = r.cov;
       src = "transcripts";
       sTok = r.tok?.total;
-      sUsd = r.usd;
     }
     tokTotal += Math.trunc(sTok || 0);
-    if (sUsd !== null && sUsd !== undefined) {
-      usdTotal += Number(sUsd);
-      usdAny = true;
-    }
     parts.push({ issue: s.number, state: s.state, h, cov, src, title: s.title });
     if (h === null) missing++;
     else total += h;
@@ -3255,7 +3147,6 @@ function factForEpic(repo: Repo, issue: Any, gap: number, quiet = false): [Any, 
     closers: [],
     weak_links: false,
     tok: tokTotal ? { total: tokTotal } : null,
-    usd: usdAny ? round2(usdTotal) : null,
   };
   return [issue, res];
 }
@@ -3314,14 +3205,10 @@ function writeFact(repo: Repo, issue: Any, res: Fact): string {
     setNumberField(repo, issue, FIELD_FACT, res.h);
     msg += `, field «${fieldShown(repo.projectMeta(), FIELD_FACT)}» = ${fmtH(res.h)}`;
   }
-  const extra: [string, number | null][] = [
-    [FIELD_TOK, res.tok ? round2(res.tok.total / 1e6) : null],
-    [FIELD_USD, res.usd ?? null],
-  ];
-  for (const [fname, val] of extra) {
-    if (val === null) continue;
-    if (setOptionalNumberField(repo, issue, fname, val)) msg += `, «${fieldShown(repo.projectMeta(), fname)}» = ${fmtH(val)}`;
-    else msg += ` (the project has no field «${fieldShown(repo.projectMeta(), fname)}» — skipped)`;
+  if (res.tok) {
+    const mtok = round2(res.tok.total / 1e6);
+    const name = `«${fieldShown(repo.projectMeta(), FIELD_TOK)}»`;
+    msg += setOptionalNumberField(repo, issue, FIELD_TOK, mtok) ? `, ${name} = ${fmtH(mtok)}` : ` (the project has no field ${name} — skipped)`;
   }
   console.log(msg);
   return body;
@@ -3330,22 +3217,6 @@ function writeFact(repo: Repo, issue: Any, res: Fact): string {
 const EPIC_TYPES = new Set(locale.every((n) => n.issueTypes.epic).map((t) => t.toLowerCase()));
 /** An epic's row: the issue type "Epic" in any dictionary language, the `epic` label — for repos without types. */
 const isEpicRow = (r: Row): boolean => r.labels.includes("epic") || EPIC_TYPES.has((r.issueType ?? "").toLowerCase());
-
-/**
- * Actuals to recompute for a model (#345): closed tasks of the window whose spend (the actual marker, `models`)
- * includes this model version, newest first, then their closed epics — an epic's cost is the sum of its subtasks'
- * actuals.
- */
-export function factsWithModel(rows: Row[], model: string, since: number, now: number): Row[] {
-  const version = modelVersion(model);
-  const done = (r: Row) => r.state === "CLOSED" && r.stateReason !== "NOT_PLANNED";
-  const tasks = rows
-    .filter((r) => done(r) && !isEpicRow(r) && (r.closedAt || 0) >= now - since)
-    .filter((r) => Object.keys(r.fact_marker?.models ?? {}).some((m) => modelVersion(m) === version))
-    .sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
-  const parents = new Set(tasks.map((r) => r.parent));
-  return [...tasks, ...rows.filter((r) => done(r) && isEpicRow(r) && parents.has(r.number))];
-}
 
 /**
  * Actuals to recompute after a change of the actual's definition (#518): closed tasks of the window with a recorded
@@ -3377,7 +3248,6 @@ interface FactArgs {
   json: boolean;
   sweep: boolean;
   since: string;
-  model?: string;
   recompute?: boolean;
 }
 
@@ -3386,9 +3256,7 @@ function cmdFact(args: FactArgs): number {
   const registry = loadRegistry();
   if (args.gap < 1) throw new EstError(`--gap must be ≥ 1 minute, got ${args.gap}`);
   if (args.sweep && args.number !== undefined) throw new EstError("an issue number and --sweep are incompatible: one or the other");
-  if (args.model !== undefined && !args.sweep) throw new EstError("--model — only with --sweep: recomputing the recorded actuals with this model");
   if (args.recompute && !args.sweep) throw new EstError("--recompute — only with --sweep: recomputing the recorded actuals of the window");
-  if (args.recompute && args.model !== undefined) throw new EstError("--recompute and --model are incompatible: --recompute takes every recorded actual of the window");
   const repo = new Repo(repoOf(args.repo), registry);
   // the board and its fields before the transcripts: a board without the fields — the error at once; no board — the
   // actual is the comment (#847)
@@ -3397,11 +3265,7 @@ function cmdFact(args: FactArgs): number {
     const since = parseSince(args.since);
     const now = nowTs();
     let rows: Row[];
-    const recompute = args.model !== undefined || !!args.recompute;
-    if (args.model !== undefined) {
-      rows = factsWithModel(repo.taskRows(), args.model, since, now);
-      console.log(`== ${repo.full}: closed with an actual on ${modelVersion(args.model)} in ${args.since} (with their epics): ${rows.length}`);
-    } else if (args.recompute) {
+    if (args.recompute) {
       rows = factsRecorded(repo.taskRows(), since, now);
       console.log(`== ${repo.full}: closed with an actual in ${args.since} (with their epics): ${rows.length}`);
     } else {
@@ -3445,10 +3309,8 @@ function cmdFact(args: FactArgs): number {
       let extra = res.epic ? "epic" : res.prs.length ? "PR " + res.prs.map((p) => `#${p}`).join(", ") : "no PR";
       if (res.weak_links) extra += " (weak link)";
       if (res.shared?.length) extra += ` (share 1/${Math.max(...res.shared.map((s) => s.k))})`;
-      // recomputing gives the whole actual by the current logic, not just one rate: the previous hours sit alongside so
-      // the difference is visible before --write
-      if (args.model !== undefined) extra += `; was ${fmtH(r.fact)} h, $${fmtH(r.fact_marker?.usd ?? null)} → $${fmtH(res.usd ?? null)}`;
-      else if (args.recompute) extra += `; was ${fmtH(r.fact)} h`;
+      // recomputing: the previous hours sit alongside so the difference is visible before --write
+      if (args.recompute) extra += `; was ${fmtH(r.fact)} h`;
       // the recorded actual stays when its transcripts are gone: a recomputation would count only what's left of them
       const kept = args.recompute ? recomputeKept(r.fact_marker, res) : null;
       if (kept) extra += `; kept: ${kept}`;
@@ -3476,10 +3338,10 @@ function cmdFact(args: FactArgs): number {
       const missed = [...failed, ...left.map((r) => r.number)];
       console.log(`not written: ${missed.length} — ${missed.map((n) => `#${n}`).join(", ")}`);
       const opts = `--repo ${repo.full}${args.gap === 30 ? "" : ` --gap ${args.gap}`}`;
-      // a regular sweep takes only tasks without an actual — it would skip the written ones; a sweep by model or a
+      // a regular sweep takes only tasks without an actual — it would skip the written ones; a
       // recomputation would recompute them too
       console.log(
-        !recompute
+        !args.recompute
           ? `retry: est fact --sweep --since ${args.since} ${opts} --write — it skips the written ones`
           : `retry task by task, in order (a sweep would recompute the written ones too): est fact <N> ${opts} --write — ${missed.map((n) => `#${n}`).join(", ")}`,
       );
@@ -3506,22 +3368,6 @@ function cmdFact(args: FactArgs): number {
 // ----------------------------------------------------------------------------
 // The period command — summary of all the repo's sessions over a period, not tied to tasks
 // ----------------------------------------------------------------------------
-
-/** The model rate is separate from the flow: a model change changes a task's $ manyfold with the same flow. */
-const TARIFF_NOTE = "the $ trend mixes the flow with the model rate: compare the flow by tokens and output";
-
-/** $ shares by model, descending: [model, share 0…1]. */
-function usdShares(byModel: Record<string, number>): [string, number][] {
-  const total = Object.values(byModel).reduce((a, x) => a + x, 0);
-  if (!(total > 0)) return [];
-  return Object.entries(byModel)
-    .filter(([, v]) => v > 0)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([m, v]) => [m, v / total]);
-}
-
-/** «claude-opus-5 62 %, claude-fable-5-1 38 %, claude-haiku-4-5 <1 %». */
-const sharesTxt = (shares: [string, number][]) => shares.map(([m, x]) => `${m} ${Math.round(x * 100) || "<1"} %`).join(", ");
 
 /** A moment for --since/--until: 90d / 12w / 6m / 48h ago, a YYYY-MM-DD date (local midnight) or an ISO time. */
 export function parseWhen(s: string, now = nowTs()): number {
@@ -3556,14 +3402,11 @@ export interface Period {
   machine: number; // machine hours, s: the union of active intervals of all sessions
   tok: number; // total tokens
   out: number; // of them output
-  usd: number | null; // null — no model from the price list
-  models: Record<string, number>; // $ by model from the price list
-  unpriced: string[]; // models without a price
   steps: number; // turns — model responses, one per message.id
-  kinds: Record<CallKind, { steps: number; usd: number }>; // the turns and their $ by kind (turnKinds): work and the
-  // overhead around it — the flow, the harness, checks; a turn of several kinds — an equal share to each
+  kinds: Record<CallKind, number>; // the turns by kind (turnKinds): work and the overhead
+  // around it — the flow, the harness, checks; a turn of several kinds — an equal share to each
   rewrites: number; // turns that rewrote the cache after a pause longer than its TTL (cacheRewrites)
-  rewrite_usd: number; // their cache write, $
+  rewrite_tok: number; // the tokens they wrote again
   agents: number; // subagents with records in the period
   prompts: number; // human prompts
 }
@@ -3571,7 +3414,7 @@ export interface Period {
 /**
  * Period summary over all sessions — like the actual, but without linking: active time is the intervals between
  * neighboring records of one agent of a session that are the agent's time (agentTime: not a wait for input, no longer
- * than gap or inside a wait call), both ends in the period, a session's agents — by their union; tokens and cost — once
+ * than gap or inside a wait call), both ends in the period, a session's agents — by their union; tokens — once
  * per model response (a resumed session copies the history); machine hours — the union of all sessions' time, their
  * ratio to agent hours is parallelism.
  */
@@ -3579,9 +3422,7 @@ export function periodSummary(sessions: Session[], prs: PR[], since: number, unt
   const gap = gapMin * 60;
   const seen = new Set<string>();
   const all: [number, number][] = [];
-  const byModel = new Map<string, number | null>();
-  const kinds = Object.fromEntries(CALL_KINDS.map((k) => [k, { steps: 0, usd: 0 }])) as Period["kinds"];
-  const res: Period = { since, until, sessions: 0, prs: 0, h: 0, machine: 0, tok: 0, out: 0, usd: null, models: {}, unpriced: [], steps: 0, kinds, rewrites: 0, rewrite_usd: 0, agents: 0, prompts: 0 };
+  const res: Period = { since, until, sessions: 0, prs: 0, h: 0, machine: 0, tok: 0, out: 0, steps: 0, kinds: noKinds(), rewrites: 0, rewrite_tok: 0, agents: 0, prompts: 0 };
   const inside = (t: number) => t >= since && t < until;
   for (const s of sessions) {
     const ev = s.ev;
@@ -3602,23 +3443,15 @@ export function periodSummary(sessions: Session[], prs: PR[], since: number, unt
       const u = e.length > 4 && e[4] >= 0 ? s.usage?.[e[4]] : undefined;
       if (!u || seen.has(u[0])) continue;
       seen.add(u[0]);
-      const model: string = s.models?.[u[1]] ?? "?";
-      const vals: [number, number, number, number, number] = [u[2], u[3], u[4], u[5], u[6]];
       res.steps++;
-      res.tok += vals.reduce((a, x) => a + x, 0);
-      res.out += vals[1];
-      const c = usageCost(model, vals, !!u[7]);
-      const was = byModel.has(model) ? byModel.get(model)! : 0;
-      byModel.set(model, c === null || was === null ? null : was + c);
+      res.tok += u[1] + u[2] + u[3] + u[4] + u[5];
+      res.out += u[2];
       const ks = turnKinds(s.call_kinds?.[e[4]]);
-      for (const k of ks) {
-        res.kinds[k].steps += 1 / ks.length;
-        res.kinds[k].usd += (c ?? 0) / ks.length;
-      }
+      for (const k of ks) res.kinds[k] += 1 / ks.length;
       const rw = rewritten.get(i);
       if (rw) {
         res.rewrites++;
-        res.rewrite_usd += usageCost(model, [0, 0, rw[0], rw[1], 0], !!u[7]) ?? 0;
+        res.rewrite_tok += rw;
       }
     }
     if (touched) res.sessions++;
@@ -3629,12 +3462,6 @@ export function periodSummary(sessions: Session[], prs: PR[], since: number, unt
     all.push(...time);
   }
   res.machine = mergeIntervals(all).reduce((a, [x, y]) => a + (y - x), 0);
-  for (const [m, v] of byModel) {
-    if (v === null) res.unpriced.push(m);
-    else res.models[m] = v;
-  }
-  res.unpriced.sort();
-  if (Object.keys(res.models).length) res.usd = Object.values(res.models).reduce((a, x) => a + x, 0);
   res.prs = prs.filter((p) => p.mergedAt !== null && inside(p.mergedAt)).length;
   return res;
 }
@@ -3644,7 +3471,7 @@ const KIND_LABEL: Record<CallKind, string> = { work: "work", flow: "flow", harne
 const KINDS_NOTE =
   "Turn kinds: flow — the flow's scripts, gh, git, CI waits; harness — the app's tools, ToolSearch; check — lint, typecheck, tests; work — the rest; a turn of several kinds — an equal share to each. A cache rewrite — a turn after a pause longer than the TTL of its cache write (5 min or 1 h).";
 
-/** Period table: totals, also per merged PR; for two periods the "after / before" ratio; then the $ share by model. */
+/** Period table: totals, also per merged PR; for two periods the "after / before" ratio. */
 export function periodTable(ps: Period[]): string[] {
   const when = (t: number) => {
     const s = fmtLocal(t);
@@ -3656,7 +3483,6 @@ export function periodTable(ps: Period[]): string[] {
   const hrs = (v: number) => fmtH(v, 2);
   const mln = (v: number) => fmtH(v / 1e6, 1);
   const thou = (v: number) => String(Math.round(v / 1e3));
-  const usd = (v: number) => v.toFixed(2);
   const h = (p: Period) => p.h / 3600;
   const m = (p: Period) => p.machine / 3600;
   const perPr = (f: (p: Period) => number | null) => (p: Period) => {
@@ -3664,10 +3490,7 @@ export function periodTable(ps: Period[]): string[] {
     return v === null || !p.prs ? null : v / p.prs;
   };
   type Line = [string, (p: Period) => number | null, (v: number) => string];
-  // $ by kind and of the rewrites — while some model has a price, as the cost
-  const kindSteps = (k: CallKind) => (p: Period) => p.kinds[k].steps;
-  const kindUsd = (k: CallKind) => (p: Period) => (p.usd === null ? null : p.kinds[k].usd);
-  const rewriteUsd = (p: Period) => (p.usd === null ? null : p.rewrite_usd);
+  const kindSteps = (k: CallKind) => (p: Period) => p.kinds[k];
   const lines: (Line | string)[] = [
     ["sessions", (p) => p.sessions, int],
     ["merged PRs", (p) => p.prs, int],
@@ -3676,12 +3499,10 @@ export function periodTable(ps: Period[]): string[] {
     ["session parallelism", (p) => (p.machine ? p.h / p.machine : null), (v) => `×${one(v)}`],
     ["tokens, M", (p) => p.tok, mln],
     ["output, K", (p) => p.out, thou],
-    ["cost, $", (p) => p.usd, usd],
     ["turns", (p) => p.steps, int],
     ...CALL_KINDS.map((k): Line => [`  ${KIND_LABEL[k]} turns`, kindSteps(k), int]),
-    ...CALL_KINDS.map((k): Line => [`  ${KIND_LABEL[k]} turns, $`, kindUsd(k), usd]),
     ["cache rewrites after a pause > TTL", (p) => p.rewrites, int],
-    ["  their cache write, $", rewriteUsd, usd],
+    ["  their cache write, M", (p) => p.rewrite_tok, fmtMtok],
     ["subagents", (p) => p.agents, int],
     ["human prompts", (p) => p.prompts, int],
     "per merged PR:",
@@ -3689,15 +3510,12 @@ export function periodTable(ps: Period[]): string[] {
     ["  machine hours", perPr(m), hrs],
     ["  tokens, M", perPr((p) => p.tok), mln],
     ["  output, K", perPr((p) => p.out), thou],
-    ["  cost, $", perPr((p) => p.usd), usd],
     ["  turns", perPr((p) => p.steps), one],
     ...CALL_KINDS.map((k): Line => [`    ${KIND_LABEL[k]} turns`, perPr(kindSteps(k)), one]),
-    ...CALL_KINDS.map((k): Line => [`    ${KIND_LABEL[k]} turns, $`, perPr(kindUsd(k)), usd]),
     ["  cache rewrites", perPr((p) => p.rewrites), one],
-    ["    their cache write, $", perPr(rewriteUsd), usd],
+    ["    their cache write, M", perPr((p) => p.rewrite_tok), fmtMtok],
     ["  subagents", perPr((p) => p.agents), one],
     ["  human prompts", perPr((p) => p.prompts), one],
-    ["$ per 1M tokens", (p) => (p.usd !== null && p.tok ? p.usd / (p.tok / 1e6) : null), usd],
   ];
   const ratio = ps.length === 2;
   const ratioOf = (f: (p: Period) => number | null) => {
@@ -3713,12 +3531,6 @@ export function periodTable(ps: Period[]): string[] {
   const fmt = (r: string[]) => r.map((x, i) => (i ? pad(x, widths[i]!, true) : pad(x, widths[0]!))).join("  ").trimEnd();
   const out = [fmt(head), ...rows.map((r) => (typeof r === "string" ? r : fmt(r)))];
   out.push("");
-  ps.forEach((p, i) => {
-    const shares = usdShares(p.models);
-    const unpriced = p.unpriced.length ? `; no price (not in the price list): ${p.unpriced.join(", ")}` : "";
-    out.push(`$ by model ${heads[i]}: ${shares.length ? sharesTxt(shares) : "—"}${unpriced}`);
-  });
-  out.push(`${TARIFF_NOTE}; $ per 1M tokens — the rate shift.`);
   out.push(KINDS_NOTE);
   return out;
 }
@@ -4224,15 +4036,13 @@ function cmdUsage(args: UsageArgs): void {
 const HELP: Record<string, string> = {
   fact: `est fact <N> [--repo o/r] [--write] [--gap 30] [--json]
 est fact --sweep [--since 90d] [--repo o/r] [--write]
-est fact --sweep --model <id> [--since 90d] [--repo o/r] [--write]
 est fact --sweep --recompute [--since 90d] [--repo o/r] [--write]
 
 The actual of a task from session transcripts: all of its time except waits for the user's input — a pause longer than
---gap minutes counts only inside a CI or checks wait — split by waits, tokens and cost; --write — the actual comment
-and, where the repository has a board, its fields (github task close runs it). An epic — the sum of its subtasks.
---sweep — the actuals of closed tasks without one; with --model — recompute the recorded actuals with this model and
-their epics; with --recompute — every recorded actual of the window and their epics (an actual whose transcripts are
-gone stays).
+--gap minutes counts only inside a CI or checks wait — split by waits, and its tokens; --write — the actual comment and,
+where the repository has a board, its fields (github task close runs it). An epic — the sum of its subtasks.
+--sweep — the actuals of closed tasks without one; with --recompute — every recorded actual of the window and their
+epics (an actual whose transcripts are gone stays).
 
 Examples:
   est fact 42
@@ -4240,7 +4050,7 @@ Examples:
   est fact --sweep --recompute --since 365d --write`,
   period: `est period --since DATE [--until DATE] [--since DATE [--until DATE]] [--repo o/r] [--gap 30]
 
-All of the repo's sessions over the period: hours, tokens, cost, turns by kind (work, the flow's overhead, the harness,
+All of the repo's sessions over the period: hours, tokens, turns by kind (work, the flow's overhead, the harness,
 checks) and cache rewrites after a pause; two periods — side by side, «after / before».
 
 Examples:
@@ -4297,10 +4107,10 @@ export function main(argv: string[]): number {
       const { values, positionals } = parseArgs({
         args: rest,
         allowPositionals: true,
-        options: { repo: { type: "string" }, write: { type: "boolean", default: false }, gap: { type: "string", default: "30" }, json: { type: "boolean", default: false }, sweep: { type: "boolean", default: false }, since: { type: "string", default: "90d" }, model: { type: "string" }, recompute: { type: "boolean", default: false } },
+        options: { repo: { type: "string" }, write: { type: "boolean", default: false }, gap: { type: "string", default: "30" }, json: { type: "boolean", default: false }, sweep: { type: "boolean", default: false }, since: { type: "string", default: "90d" }, recompute: { type: "boolean", default: false } },
       });
       if (positionals.length > 1) throw new EstError(`extra arguments: ${positionals.slice(1).join(" ")}`);
-      return cmdFact({ number: intArg(positionals[0], "issue number"), repo: values.repo, write: values.write, gap: intArg(values.gap, "--gap")!, json: values.json, sweep: values.sweep, since: values.since, model: values.model, recompute: values.recompute });
+      return cmdFact({ number: intArg(positionals[0], "issue number"), repo: values.repo, write: values.write, gap: intArg(values.gap, "--gap")!, json: values.json, sweep: values.sweep, since: values.since, recompute: values.recompute });
     }
     if (cmd === "period") {
       const { values } = parseArgs({ args: rest, options: { repo: { type: "string" }, since: { type: "string", multiple: true }, until: { type: "string", multiple: true }, gap: { type: "string", default: "30" } } });

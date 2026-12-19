@@ -90,7 +90,7 @@ export const STATUS = "Status";
 const statusOptions = () => [N.status.backlog, N.status.inProgress, N.status.done];
 /** The template's colors of the Status options, in order — GitHub's colors of a new project's Todo / In Progress / Done. */
 const STATUS_COLORS = ["GREEN", "YELLOW", "PURPLE"];
-const numberFields = () => [N.fields.actual, N.fields.tokens, N.fields.cost];
+const numberFields = () => [N.fields.actual, N.fields.tokens];
 /**
  * The old estimate field (#835: tasks are no longer estimated) in any dictionary language: a project keeping it isn't a
  * discrepancy — an `○` line; `project fix --confirm` deletes it, and its table column goes with it.
@@ -179,7 +179,6 @@ function fieldAliases(): Record<string, string> {
   for (const n of locale.everyNames()) {
     out[n.fields.actual] = N.fields.actual;
     out[n.fields.tokens] = N.fields.tokens;
-    out[n.fields.cost] = N.fields.cost;
   }
   return out;
 }
@@ -1194,7 +1193,7 @@ export function analyze(s: State): Check[] {
     status(`colors: ${sf.options!.map((o) => `${o.name} ${o.color}`).join(", ")}`, api(`${STATUS}: colors ${STATUS_COLORS.join(", ")} (keeping the id)`, { op: "UpdateField", input: { fieldId: sf.id, singleSelectOptions: next } }));
   }
 
-  // Fields: three numeric ones; a field in another dictionary language is renamed with the same id (the tasks' values are
+  // Fields: two numeric ones; a field in another dictionary language is renamed with the same id (the tasks' values are
   // kept); no custom fields beyond the canon but the old estimate field (a note); in an organization Priority is an
   // issue field.
   const fields = add("fields", `Fields ${numberFields().map(q).join(", ")} (Number), no other custom ones`);

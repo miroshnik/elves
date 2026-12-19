@@ -370,13 +370,6 @@
        "name": "Токены, млн",
        "dataType": "NUMBER",
        "isIssueField": false
-      },
-      {
-       "__typename": "ProjectV2Field",
-       "id": "PVTF_lAHOAAyAus4BjsdOzhjAgCc",
-       "name": "Стоимость, $",
-       "dataType": "NUMBER",
-       "isIssueField": false
       }
      ]
     },

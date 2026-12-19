@@ -1,7 +1,7 @@
 # est — reference
 
 The mechanics behind `SKILL.md`: the repository registry, how the actual finds
-sessions and counts hours, tokens and cost, writing and reruns, the period
+sessions and counts hours and tokens, writing and reruns, the period
 summary and the linking details. What to run and when — `SKILL.md`; syntax and flags —
 `est --help` and `est <command> --help`.
 
@@ -96,14 +96,14 @@ session, linked like a session from that folder.
 
 and on a second line — the model spend:
 
-`Tokens: 150.9M (input 0.01 · output 0.18 · cache write 6.4 · cache read 144.3); cost at API rates ≈ $134.61 (claude-opus-5 $83.95, claude-fable-5-1 $50.67).`
+`Tokens: 150.9M (input 0.01 · output 0.18 · cache write 6.4 · cache read 144.3).`
 
 and on a third — turns and context (absent if there are no linked model
 responses):
 
 `Turns: 250 (subagents 2, their turns 120), preamble 104k, context at the end 581k, turns with context > 400k — 31 %.`
 
-A turn is one model response (by `message.id`); a task's price grows
+A turn is one model response (by `message.id`); a task's tokens grow
 quadratically with their number: every turn re-reads the whole context. The
 preamble is the context of the first top-level turn of the earliest session
 (rules and tools), the context at the end — of the last turn of the latest one;
@@ -112,8 +112,8 @@ and 45 % of tokens). Turns of a shared PR aren't split into shares — each task
 gets the whole turn. In the marker — `steps`, `steps_agents`, `tail` (a number),
 `preamble`, `ctx_end`.
 
-A subagent carries the same preamble (≈ 100k tokens) and costs like a session:
-a unit of N turns costs ≈ N×P + N²×r/2 (P — the preamble, r — context growth
+A subagent carries the same preamble (≈ 100k tokens) and spends like a session:
+a unit of N turns takes ≈ N×P + N²×r/2 (P — the preamble, r — context growth
 per turn, ≈ 1.6k by an earlier measurement). Hence ~50-turn units
 (`AGENTS.md`, "Subagents and worktrees"), a file in one full read rather than
 1–2k slices, and reading up front only what the unit needs.
@@ -121,11 +121,11 @@ per turn, ≈ 1.6k by an earlier measurement). Hence ~50-turn units
 and on a fourth — the flow's overhead (section "Turn kinds and cache rewrites";
 absent, like the turns, without linked model responses):
 
-`Overhead: flow turns 30, harness 12, checks 15 of 250; cache rewrites after a pause 4 — $2.10.`
+`Overhead: flow turns 30, harness 12, checks 15 of 250; cache rewrites after a pause 4 — 0.64 M tokens.`
 
-The rewrites' $ goes by a shared PR's share, like the tokens; the turns are
+The rewritten tokens go by a shared PR's share, like the rest; the turns are
 whole. In the marker — `kinds` (`work`, `flow`, `harness`, `checks`, turns to a
-tenth), `rewrites`, `rewrite_usd`.
+tenth), `rewrites`, `rewrite_tok`.
 
 and on a fifth — the waits, minutes (section "Waits"):
 
@@ -134,31 +134,17 @@ and on a fifth — the waits, minutes (section "Waits"):
 In the marker — `waits` (`ci`, `merged`, `checks`, `slot`, `rest`, minutes to a
 tenth).
 
-## Tokens and cost
+## Tokens
 
-Besides the comment — the fields «Actual, h», «Tokens, M», «Cost, $» (the last
-two — if the project has them). Tokens are taken from `message.usage` of the
+Besides the comment — the fields «Actual, h», «Tokens, M» (the second one — if
+the project has it). Tokens are taken from `message.usage` of the
 same linked records as the time (including subagents), once per `message.id` —
 in a transcript, usage repeats on every block of a response, and a resumed
 session copies the history; output — by the response's final record: a
 subagent's response is written while it streams, and its first record has a
-partial `output_tokens`. Cost is the **API equivalent** at public rates (the
-`PRICES` table at the top of `est.ts`, the date is there too; cache write =
-input ×1.25 for a 5-min TTL and ×2 for 1 h; fast mode — at its own rate). On a
-subscription this money isn't charged — it is a measure for comparing tasks and
-models. The price key is the model id without the date: a date in the id
-(`-20251001`, on Vertex AI `@20251101`) doesn't change the rate, while a
-different continuation of the name is a different version (`claude-opus-5-5`
-with the key `claude-opus-5`), and the previous version's rate doesn't carry
-over to it. A new model or your own prices — in the personal
-`~/.config/elves/prices.json`: `{"<model id>": [input, output, cache_read]}`; a
-model outside the price list gives tokens without a price, and the comment marks
-that. Actuals recorded before a rate was fixed are recomputed by
-`est fact --sweep --model <id> --write`: closed tasks in the `--since` window
-whose spend (the actual marker, `models`) includes this model version, then
-their closed epics — an epic adds up the already fixed actuals of its subtasks.
-The bulk of tokens is always cache reads — look at the cost and the output, not
-the total volume.
+partial `output_tokens`. The model doesn't matter: any one's tokens count the
+same. The bulk of tokens is always cache reads — look at the output and the
+turns, not the total volume.
 
 ## Writing and reruns
 
@@ -227,22 +213,17 @@ ones without commits (the actual discards them as routines), and those pinned to
 its tasks; no guests (sessions of another repo). Agent time is counted as in the
 actual (section "Waits"), a session's agents — by their union. The script prints the totals and
 the same per PR merged in the period: agent hours (sum over sessions), machine
-hours (union of sessions) and their ratio — parallelism, tokens, output, $, turns
-and their $ by kind, cache rewrites after a pause (below, "Turn kinds and cache
-rewrites"), subagents, human prompts, $ per 1M tokens; for two periods — the «after / before»
-ratio, and below the table — the $ share by model for each
-period.
+hours (union of sessions) and their ratio — parallelism, tokens, output, turns
+by kind, cache rewrites after a pause (below, "Turn kinds and cache
+rewrites"), subagents, human prompts; for two periods — the «after / before» ratio.
 
-**$ is flow × model rate.** A model change changes $ per PR several-fold with the
-same flow; the flow's effect shows in tokens, output and hours per PR, a rate
-shift — in «$ per 1M tokens» and the $ share by model. Work on a PR may have
-started before the period —
-compare periods longer than a typical task.
+The flow's effect shows in tokens, output and hours per PR. Work on a PR may have
+started before the period — compare periods longer than a typical task.
 
 ### Turn kinds and cache rewrites
 
-The flow's price is in its turns: every turn re-reads the context. The summary
-splits the turns and their $ by kind — in total and per merged PR:
+The flow spends by its turns: every turn re-reads the context. The summary
+splits the turns by kind — in total and per merged PR:
 
 - **flow** — the flow's overhead: its skills' scripts run by path (`github`,
   `est`, `ci-wait` with the CI waits, `slot`, `task-env`, `spec`),
@@ -262,11 +243,10 @@ kinds equally.
 
 A **cache rewrite** is a turn after a pause longer than the TTL of its cache
 write — 5 minutes or an hour, by the response's `cache_creation`: the cache
-expired, and the context is written again at the price of a write instead of a
-read. The pause is between two turns' requests of the same agent (the request
+expired, and the context is written again instead of read. The pause is between two turns' requests of the same agent (the request
 goes after the tool result or the prompt), so a CI wait of 9 minutes with the
-5-minute cache is a rewrite. The summary prints their number and the $ of their
-cache write — in total and per PR.
+5-minute cache is a rewrite. The summary prints their number and the tokens of
+their cache write — in total and per PR.
 
 ## The flow's use
 
