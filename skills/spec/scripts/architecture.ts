@@ -2,8 +2,8 @@
  * architecture — the project's architecture model and its checks. There is one model, in `tests/architecture/model.ts`:
  * modules (path, purpose), which modules and external packages each one depends on. From it:
  *
- * - `boundariesConfig` — ESLint boundary rules (the project's eslint-plugin-boundaries): importing a module one may not
- *   depend on is an error in `lint` and in the editor; the `eslint.ts` fragment in `tests/architecture/<name>/`;
+ * - `boundariesConfig` — lint rules of module boundaries for `bun lint`: importing a module one may not
+ *   depend on is an error in `lint`; the `eslint.ts` fragment in `tests/architecture/<name>/`;
  * - `architecture` — tests: each code directory belongs to a module, an external package is imported only by a module
  *   it's allowed for, and each allowed package is actually used — the model doesn't diverge from the code either way.
  *
@@ -21,6 +21,7 @@ import locale from "../../github/scripts/locale.ts";
 import type { Names } from "../../github/scripts/locale.ts";
 import { codeOnly, envNamesInCode, invariant, workspaceDirs } from "./harness.ts";
 import type { EnvReader, Exception, Invariant, It } from "./harness.ts";
+import type { LintFragment } from "./lint-config.ts";
 
 export interface Module {
   /** The module's directory from the project root (or several). */
@@ -200,40 +201,32 @@ const names = (model: Model): string[] => Object.keys(model.modules).sort();
 const sorted = <T>(xs: T[]): T[] => [...xs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 /**
- * ESLint boundary rules from the model: an element per module, importing a module not in `dependsOn` is a
- * `boundaries/dependencies` error. The rule skips external packages and built-in modules — `architecture` checks them.
- * `boundaries` — the plugin from the project's dependencies; `settings` — e.g. the TypeScript resolver for aliases.
+ * Lint rules of module boundaries from the model: importing a module not in `dependsOn` is an error of Bun's built-in
+ * `import/no-restricted-paths`. An object per module path, and nested paths of other modules are out of it both as
+ * files and as imports: `src/lib` inside `src` is its own module. The rule skips external packages and built-in modules
+ * — `architecture` checks them. Aliases are resolved by `paths` of the project's tsconfig. `ignores` — files the
+ * boundaries don't bind (tests next to the code).
  */
-export function boundariesConfig(model: Model, boundaries: object, opts: { files?: string[]; settings?: object } = {}): object[] {
-  const all = names(model);
-  const roots = model.roots ?? ["src"];
-  const policies = all.flatMap((name) => {
+export function boundariesConfig(model: Model, opts: { ignores?: string[] } = {}): LintFragment[] {
+  const all = names(model).flatMap((name) => paths(model.modules[name]!).map((at) => ({ name, at })));
+  const inside = (name: string, at: string): string[] => all.filter((p) => p.name !== name && p.at.startsWith(`${at}/`)).map((p) => p.at);
+  return all.flatMap(({ name, at }) => {
     const allowed = new Set([name, ...(model.modules[name]!.dependsOn ?? [])]);
-    const denied = all.filter((n) => !allowed.has(n));
-    if (!denied.length) return [];
-    return [
-      {
-        from: { element: { type: name } },
-        disallow: { to: { element: { types: { anyOf: denied } } } },
-        message: `module ${name} doesn't depend on {{to.element.type}} — module dependencies are in tests/architecture/model.ts`,
-      },
-    ];
+    const zones = all
+      .filter((p) => !allowed.has(p.name))
+      .map((p) => {
+        const except = inside(p.name, p.at).map((n) => `./${path.posix.relative(p.at, n)}`);
+        return {
+          target: `./${at}`,
+          from: `./${p.at}`,
+          ...(except.length ? { except } : {}),
+          message: `module ${name} doesn't depend on ${p.name} — module dependencies are in tests/architecture/model.ts`,
+        };
+      });
+    if (!zones.length) return [];
+    const ignores = [...inside(name, at).map((n) => `${n}/**`), ...(opts.ignores ?? [])];
+    return [{ files: [`${at}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}`], ...(ignores.length ? { ignores } : {}), rules: { "import/no-restricted-paths": ["error", { zones }] } }];
   });
-  return [
-    {
-      files: opts.files ?? roots.map((r) => `${r}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}`),
-      plugins: { boundaries },
-      settings: {
-        // the longest path first: the plugin takes the first matching element, and src/lib is nested in src
-        "boundaries/elements": all
-          .flatMap((name) => paths(model.modules[name]!).map((p) => ({ type: name, pattern: p })))
-          .sort((a, b) => b.pattern.length - a.pattern.length),
-        "import/resolver": { node: { extensions: [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"] } },
-        ...opts.settings,
-      },
-      rules: { "boundaries/dependencies": [2, { default: "allow", policies }] },
-    },
-  ];
 }
 
 // import … from "x", export … from "x", import "x", import("x"), require("x"); `import type` isn't a code dependency
@@ -379,7 +372,7 @@ function owners(model: Model, dir: string): string[] {
  * "<module> imports <package>" for each external package the module imports (not allowed — red),
  * "<module> uses allowed package <package>" for each model package (not imported — red: remove it from the model).
  * Each is "registry + invariant": not empty, a known violator, exceptions from the decision folder's `exceptions/`.
- * `outside` — elements outside the model on purpose, with a reason (dev tools: the shared ESLint config, test helpers):
+ * `outside` — elements outside the model on purpose, with a reason (dev tools: the shared tsconfig, test helpers):
  * a decision, not a debt with a task; a workspace package — also with the mark `spec-outside(<decision>)` in its
  * `package.json`.
  * `readers` — the project's own ways of reading the environment, the same as for `envVars` (`configGet`): for

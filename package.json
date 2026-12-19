@@ -13,7 +13,8 @@
   "exports": {
     "./spec/harness": "./skills/spec/scripts/harness.ts",
     "./spec/architecture": "./skills/spec/scripts/architecture.ts",
-    "./spec/eslint-config": "./skills/spec/scripts/eslint-config.ts",
+    "./spec/lint-config": "./skills/spec/scripts/lint-config.ts",
+    "./spec/lint-plugin": "./skills/spec/scripts/lint-plugin.ts",
     "./spec/knip-hints": "./skills/spec/scripts/knip-hints.cjs",
     "./github": "./skills/github/scripts/github.ts",
     "./package.json": "./package.json"
@@ -48,8 +49,6 @@
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@types/bun": "^1.5.0",
-    "eslint": "^10.11.0",
-    "eslint-plugin-boundaries": "^7.2.0",
     "knip": "^6.41.0"
   }
 }

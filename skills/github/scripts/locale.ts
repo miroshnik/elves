@@ -250,6 +250,7 @@ interface SpecNames {
     good: string;
     outsideExample: string;
     codeFiles: string;
+    lintRules: string;
     lintExceptions: string;
     knip: {
       files: string;

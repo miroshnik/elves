@@ -99,7 +99,7 @@ describe("Модули пакета @miroshnik/elves грузит только B
     const { "./spec/knip-hints": hints, "./package.json": manifest, ...modules } = JSON.parse(read("package.json")).exports as Record<string, unknown>;
     expect(manifest).toBe("./package.json");
     expect(hints).toBe("./skills/spec/scripts/knip-hints.cjs");
-    expect(Object.keys(modules)).toEqual(expect.arrayContaining(["./spec/harness", "./spec/architecture", "./spec/eslint-config", "./github"]));
+    expect(Object.keys(modules)).toEqual(expect.arrayContaining(["./spec/harness", "./spec/architecture", "./spec/lint-config", "./spec/lint-plugin", "./github"]));
     const notSource = Object.entries(modules).filter(([, to]) => typeof to !== "string" || !to.endsWith(".ts") || !existsSync(path.join(REPO, to)));
     expect(notSource).toEqual([]);
   });
@@ -169,7 +169,7 @@ describe("Модули пакета @miroshnik/elves грузит только B
    */
   it("Проект, который импортирует модуль пакета под Node, получает ошибку самого Node о типах в `node_modules`; `elves check` по-прежнему даёт ❌ проекту вне Bun и Playwright под Node", () => {
     const pkg = fromPackage("harness-load-node");
-    for (const module of ["spec/harness", "spec/architecture", "spec/eslint-config", "github"]) {
+    for (const module of ["spec/harness", "spec/architecture", "spec/lint-config", "github"]) {
       const r = spawnSync("node", ["--input-type=module", "-e", `await import("@miroshnik/elves/${module}");`], { cwd: pkg, encoding: "utf8" });
       expect({ module, code: exitOf(r), error: /ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING|ERR_UNKNOWN_FILE_EXTENSION/.exec(r.stderr)?.[0] ?? r.stderr }).toEqual({
         module,

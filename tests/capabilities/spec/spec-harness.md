@@ -6,7 +6,7 @@
 заведомом нарушителе, — упавшие тесты: такая проверка ничего не проверяет.
 
 Тонкий проект берёт харнесс и spec-скрипты из пакета `@miroshnik/elves` в devDependencies, без копии флоу (#556):
-тесты импортируют `@miroshnik/elves/spec/harness` (и модель архитектуры, фрагмент ESLint, `github`, репортёр knip
+тесты импортируют `@miroshnik/elves/spec/harness` (и модель архитектуры, фрагмент правил линта, `github`, репортёр knip
 `spec/knip-hints` — файл CommonJS, его `file` — путь для `knip --reporter`, #620), скрипты
 `package.json` и CI зовут `spec-doc`, `spec-diff` и остальные `spec-*` бином пакета —
 `bun --no-env-file node_modules/.bin/elves <скрипт>`, без env-файлов проекта (#596). Версия у

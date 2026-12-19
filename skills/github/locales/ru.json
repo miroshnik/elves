@@ -324,6 +324,7 @@
       "good": "можно",
       "outsideExample": "вне охвата",
       "codeFiles": "в {dirs} есть файлы кода",
+      "lintRules": "раздел [lint] в bunfig.toml собран из фрагментов стандартов",
       "lintExceptions": "исключения в {file}: {rules}{issues}",
       "knip": {
         "files": "нет файлов без потребителя",

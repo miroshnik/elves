@@ -1,7 +1,7 @@
 ---
 name: spec
 description: Specification from tests — the spec canon (canon.md), deterministic scripts and a checks harness. spec-doc builds docs/spec from runner reports (bun test JUnit, Playwright) along tests/capabilities, tests/architecture and tests/standards, with prose from JSDoc; spec-diff prints removed, changed and added test names for the PR body; spec-shard splits CI shards by the last green run's durations, spec-run finds that run; spec-claims checks entry points against the call log; spec-break proves a check can fail; harness.ts — deterministic checks (registry + invariant). When — before creating a PR; in CI on a PR; reading a project's spec; wiring spec into a project's CI; a convention must hold for every item, not an example; proving a test catches a breakage; asked what the system does or which requirements a PR removes — even if "specification" wasn't said.
-allowed-tools: Bash(bun *skills/spec/scripts/spec-doc.ts *) Bash(bun *skills/spec/scripts/spec-diff.ts *) Bash(bun run spec:*) Bash(bun *skills/spec/scripts/spec-claims.ts *) Bash(bun *skills/spec/scripts/spec-break.ts *) Bash(git status *) Bash(git diff *)
+allowed-tools: Bash(bun *skills/spec/scripts/spec-doc.ts *) Bash(bun *skills/spec/scripts/spec-diff.ts *) Bash(bun run spec:*) Bash(bun *skills/spec/scripts/spec-claims.ts *) Bash(bun *skills/spec/scripts/spec-break.ts *) Bash(bun *skills/spec/scripts/spec-lint.ts *) Bash(git status *) Bash(git diff *)
 ---
 
 # spec — documentation from test names, spec diff in the PR
@@ -34,6 +34,8 @@ per-repository configuration:
   breakage;
 - `spec-red.ts` — a PR's added tests fail on the base code; `github pr
   premerge` runs it (`reference.md`, "spec-red");
+- `spec-lint.ts` — `[lint]` of `bunfig.toml` from the standards' lint rule
+  fragments (`--write`), for `bun lint`;
 - `harness.ts` — a library for the project's tests: a deterministic check
   registers ordinary runner tests and gets into the spec (section "Checks").
 
@@ -150,13 +152,13 @@ A deterministic check is runner tests (or a report in the runner's format): they
 are in the report, and so in `docs/spec`; the check itself — in `spec-diff`'s
 «Harness checks». Import — from the
 project's package (`@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/eslint-config`), the runner doesn't matter — `it` passes the test in. Which check for what and how to wire
+`…/spec/lint-config`), the runner doesn't matter — `it` passes the test in. Which check for what and how to wire
 each one — `checks.md` next to this file:
 
 - a convention on every item of a registry from the code — `invariant`
   (`standards/<name>/`);
-- a lint rule — `examples`, `eslintLinter`, an `eslint.ts` or `<section>.eslint.ts` fragment
-  collected by `collectEslint`;
+- a lint rule — `examples`, `bunLinter`, an `eslint.ts` or `<section>.eslint.ts` fragment;
+  `spec-lint --write` puts the fragments into `bunfig.toml`, `lintRules` checks it;
 - out of scope and exceptions — `fileOf`, marks `spec-outside(<decision>)` /
   `spec-exception(<decision>) #N`, `exceptionsIn()`, `lintExceptions`;
 - the architecture model (modules, external systems, containers, workspace
@@ -175,7 +177,7 @@ in `devDependencies`, committed with its version: the scripts run as
 `bun --no-env-file node_modules/.bin/elves spec-…` (in CI —
 `oven-sh/setup-bun@v2`); the modules the project's tests and config import
 (`@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/eslint-config`) are the TypeScript sources, loaded under Bun. Each
+`…/spec/lint-config`) are the TypeScript sources, loaded under Bun. Each
 step with its details — `reference.md`, "Wiring into a repository"; an old spec's requirements — `migration.md`.
 
 1. **Install** at the project root, the result into a commit:
