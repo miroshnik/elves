@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import { elves, elvesPackage, bunxPackage, copyPackage, REPO, sandbox, type ElvesPackage, type Run, type Sandbox } from "../../lib/elves.ts";
-import { PACK_VERSION, packageProject } from "../../lib/npm.ts";
+import { npmTarball, PACK_TAG, PACK_VERSION, packageProject } from "../../lib/npm.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir } from "../../lib/spec.ts";
 
@@ -194,7 +194,7 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
     expect([...versions].sort(Bun.semver.order)).toEqual(versions);
   });
 
-  it("pack не с тегом релиза — код 2, package.json и dist/ не меняются", () => {
+  it("pack не с тегом релиза — код 2, package.json не меняется", () => {
     const pkg = copyPackage(base, path.join(sb.tmp, "package"));
     const before = read(path.join(pkg.dir, "package.json"));
     for (const tag of [[], ["1.2.3"], ["v2026.10.15-rc"], ["v2026.10.15.0"]]) {
@@ -203,29 +203,30 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
       expect(r.stderr).toContain("a release tag is needed");
     }
     expect(read(path.join(pkg.dir, "package.json"))).toBe(before);
-    expect(existsSync(path.join(pkg.dir, "dist"))).toBe(false);
   });
 
   /**
-   * Сборка идёт на машине CI, а работает у проекта: путь машины сборки в ней (`__filename` CommonJS-модуля, который
-   * сборщик заменяет строкой) вёл бы в никуда. Такой модуль pack оставляет файлом рядом со сборкой, а путь, всё же
-   * запечённый в неё, — отказ до публикации.
+   * Модули пакета грузит только Bun (стандарт `exports#harness-load`): собирать нечего, пакет — те же исходники, что в
+   * репозитории. `pack` меняет два файла — версии пакета и плагина; что уходит в реестр, показывает tarball `npm pack`.
    */
-  it("pack с путём машины сборки в сборке — код 2, пакет не публикуется", () => {
+  it("В пакете нет `dist/`: `files` его не называет, `elves pack <tag>` ставит версию, `gitHead` и версию плагина и ничего не собирает; `npm.yml` публикует исходники через `npm publish` с provenance", () => {
     const pkg = copyPackage(base, path.join(sb.tmp, "package"));
-    const manifest = JSON.parse(read(path.join(pkg.dir, "package.json")));
-    manifest.exports["./spec/where"] = { bun: "./skills/spec/scripts/where.ts", default: "./dist/spec/scripts/where.js" };
-    writeFileSync(path.join(pkg.dir, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-    writeFileSync(path.join(pkg.dir, "skills/spec/scripts/where.cjs"), "module.exports = __filename;\n");
-    writeFileSync(path.join(pkg.dir, "skills/spec/scripts/where.ts"), 'import where from "./where.cjs";\n\nexport const file: string = where;\n');
-    const r = elves(sb, ["pack", "v2026.10.15"], { bin: pkg.bin, cwd: pkg.dir });
-    expect(r.code).toBe(2);
-    expect(r.stderr).toContain("the build machine's path");
-    expect(JSON.parse(read(path.join(pkg.dir, "package.json"))).version).toBe("0.0.0");
+    expect(JSON.parse(read(path.join(pkg.dir, "package.json"))).files).not.toContain("dist");
+    const r = elves(sb, ["pack", PACK_TAG], { bin: pkg.bin, cwd: pkg.dir });
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: "" });
+    expect(git(pkg.dir, "status", "--porcelain").split("\n").map((l) => l.trim())).toEqual(["M .claude-plugin/plugin.json", "M package.json"]);
+    expect(JSON.parse(read(path.join(pkg.dir, "package.json")))).toMatchObject({ version: PACK_VERSION, gitHead: pkg.sha });
+    expect(JSON.parse(read(path.join(pkg.dir, ".claude-plugin/plugin.json"))).version).toBe(PACK_VERSION);
+    const packed = execFileSync("tar", ["-tzf", npmTarball()], { encoding: "utf8" }).trim().split("\n");
+    expect(packed.filter((f) => f.startsWith("package/dist/") || /\.js$/.test(f))).toEqual([]);
+    expect(packed).toEqual(expect.arrayContaining(["package/package.json", "package/bin/elves.ts", "package/skills/spec/scripts/harness.ts", "package/skills/github/scripts/github.ts"]));
+    const steps = (Bun.YAML.parse(read(path.join(REPO, ".github/workflows/npm.yml"))) as { jobs: { publish: { steps: { run?: string }[] } } }).jobs.publish.steps;
+    expect(steps.flatMap((s) => (s.run ? [s.run] : [])).at(-1)).toBe("npm publish");
+    expect(JSON.parse(read(path.join(REPO, "package.json"))).publishConfig).toEqual({ access: "public", provenance: true });
   });
 
   /**
-   * CI по тегу: `elves pack` ставит версию и собирает модули для Node, `npm publish` публикует через trusted publishing
+   * CI по тегу: `elves pack` ставит версию, `npm publish` публикует через trusted publishing
    * (docs.npmjs.com/trusted-publishers): npm доверяет workflow `npm.yml` этого репозитория по OIDC — `id-token: write`,
    * секрета и токена в workflow нет, provenance npm ставит сам. Нужен npm CLI ≥ 11.5.1: Node 22 несёт npm 10, поэтому
    * Node — линия 24 (npm 11), как в примере документации, без кэша менеджера пакетов в релизной сборке. `repository.url`

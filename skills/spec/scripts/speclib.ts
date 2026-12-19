@@ -6,8 +6,7 @@
  * name is a statement" rule (`isStatement`).
  *
  * The scripts run under Bun (`bun script.ts`); the harness imports this module too, and a project's test loads the
- * harness under the project's runner, Node included — so only `node:` APIs and erasable TypeScript
- * (tests/standards/exports/harness-load). Without dependencies (the parser is the skill's file `vendor/babel-parser.cjs`) and
+ * harness under Bun as well (tests/standards/exports/harness-load). Without dependencies (the parser is the skill's file `vendor/babel-parser.cjs`) and
  * without per-repository configuration: the tests/ tree from the rule "Specification — decisions"
  * (skills/spec/canon.md) and the standard report formats.
  */
@@ -515,10 +514,6 @@ interface Parsed {
  * into this comment. Our own lexer
  * guessed where a regex, a template, a comment and a type argument were, and silently lost tests (#267, #269, #271,
  * #275); TypeScript syntax is wider than any guess (#277).
- *
- * The import is static, at the top of the file: `createRequire(import.meta.url)` broke Playwright in a project without
- * `"type": "module"` — it loads TS as CommonJS, where `import.meta` is a syntax error (#303,
- * tests/standards/exports/harness-load).
  */
 
 const OPTIONS = {

@@ -3867,14 +3867,14 @@ export function cmdBatchRelease(io: Io, slug: string, named?: string): number {
   // the epic refresh — the release's, not each executor's (#676): one per epic of the batch's tasks, in the same turn as
   // the deploy wait; task close of each — after both, its refusal waits for its epic's report
   const closing = (pr: number, tasks: number[]) =>
-    `where the merge deploys — bash ${waitCi()} merged ${pr} as a background command; in the same turn — the epic refresh, one per epic of the batch's tasks: ` +
+    `where the merge deploys — bash ${WAIT_CI} merged ${pr} as a background command; in the same turn — the epic refresh, one per epic of the batch's tasks: ` +
     `${script} task actualize ${tasks.join(" ")} — it groups them by epic and prints each epic's subagent prompt (a background subagent each, a fresh context); ` +
     `after the deploy and the refreshes' reports — task close of each task of the batch, GitHub closed them by the release's «Closes»: ` +
     `${tasks.map((n) => `${script} task close ${n}`).join("; ")} — the batch branch ${batch} goes with them (while a live executor's PR is into it — kept, the dispatcher's task queue deletes it later)`;
   // outside auto the release's merge is the owner's «yes» too (#667): the dispatcher's request is the work's scope
   const yes = locale.autoProject(io.cwd ?? process.cwd()) ? "" : "the owner's «yes» (the project is without auto) — then ";
   const steps = (pr: number, tasks: number[]) =>
-    `Next: the release PR ${link(pr)} — its checks: bash ${waitCi()} pr ${pr} as a background command; PASS — ${script} pr premerge ${pr}, code 0 — ${yes}gh pr merge ${pr} --rebase as a separate call. ` +
+    `Next: the release PR ${link(pr)} — its checks: bash ${WAIT_CI} pr ${pr} as a background command; PASS — ${script} pr premerge ${pr}, code 0 — ${yes}gh pr merge ${pr} --rebase as a separate call. ` +
     `FAIL, or pr premerge ❌ (code 1 — the release is red by it) — ${script} batch release --repo ${slug} again: it names the guilty task and prints its fix in the batch, the release PR stays open. ` +
     `After the merge: ${script} batch release --repo ${slug} again — it removes the batch executors' worktrees and branches and prints the closing steps; ` +
     `the dispatcher goes on — task queue at once: it starts the next batch from the merged ${base} (a group — only from its tasks still open; nothing left — no new batch), and the live executors' PRs go into it (their pr premerge moves them); ` +
@@ -4661,7 +4661,7 @@ export function cmdTaskAssignment(io: Io, slug: string, number: number, o: { ses
     epic: issue.parent ? locale.fill(N.queue.epic, { epicWord: N.subagentPrompt.epic, epic: issue.parent.number }) : "",
     script: `bun --no-env-file ${import.meta.path}`,
     taskEnv: `bun --no-env-file ${taskEnvScript(io)}`,
-    waitCi: `bash ${waitCi()}`,
+    waitCi: `bash ${WAIT_CI}`,
     inProgress: N.status.inProgress,
     done: N.lastLine.done,
     questions: N.sections.questions,
@@ -5390,7 +5390,7 @@ function markFinish(io: Io, slug: string, number: number, marks: FinishMarks): v
 
 /** A ci-wait run (`wait-ci.sh <mode> <N>`) for at most `seconds`: its code (0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR) and RESULT line. */
 function finishWait(io: Io, slug: string, mode: "pr" | "merged", pr: number, seconds: number): { code: number; result: string } {
-  const r = (io.run ?? realRun)("bash", [waitCi(), mode, String(pr), "--repo", slug, "--timeout", String(seconds)], io.cwd);
+  const r = (io.run ?? realRun)("bash", [WAIT_CI, mode, String(pr), "--repo", slug, "--timeout", String(seconds)], io.cwd);
   const lines = r.stdout.split("\n").filter((l) => l.trim());
   for (const line of lines.filter((l) => !l.startsWith("RESULT:")).slice(-5)) io.out(`  ${line}`);
   return { code: r.status ?? 3, result: lines.filter((l) => l.startsWith("RESULT:")).at(-1) ?? `RESULT: ERROR ${why(r)}` };
@@ -5700,11 +5700,11 @@ export function cmdTaskResume(io: Io): number {
   const prs = live(issue.prs).length ? live(issue.prs) : live(unlinkedPrs(io, slug, number).prs);
   const open = prs.filter((p) => p.state === "OPEN");
   // the task isn't done while a PR of it is open: a follow-up fix after a merge waits for its own checks
-  for (const p of open) io.out(`Session task ${slug}#${number}: PR #${p.number} is open — a background wait dies with the app's process; restart it as a background command: bash ${waitCi()} pr ${p.number}`);
+  for (const p of open) io.out(`Session task ${slug}#${number}: PR #${p.number} is open — a background wait dies with the app's process; restart it as a background command: bash ${WAIT_CI} pr ${p.number}`);
   const merged = prs.filter((p) => p.merged).sort((a, b) => b.number - a.number)[0];
   if (!open.length && merged)
     io.out(
-      `Session task ${slug}#${number}: PR #${merged.number} is merged, the task is open — where the merge deploys, the deploy wait as a background command: bash ${waitCi()} merged ${merged.number}; ` +
+      `Session task ${slug}#${number}: PR #${merged.number} is merged, the task is open — where the merge deploys, the deploy wait as a background command: bash ${WAIT_CI} merged ${merged.number}; ` +
         `then close the task: bun --no-env-file ${import.meta.path} task close ${number}`,
     );
   if (!prs.length) io.out(`○ ${task}: no PR — no wait to restart`);
@@ -6699,10 +6699,9 @@ const failure = (l: string) => l.trim().replace(/\s*\[[\d.]+\s*m?s\]$/, "").repl
 
 /**
  * Waiting for the bug to close — the ci-wait script next to it (`../ci-wait`: the project copy, `~/.agents/skills` and
- * the clone are laid out this way). A function, not a value at load: `import.meta.dir` is Bun's, and a project's test
- * loads this module from the package under Node too (`exports` of the Elves package.json).
+ * the clone are laid out this way).
  */
-const waitCi = () => path.resolve(import.meta.dir, "../../ci-wait/scripts/wait-ci.sh");
+const WAIT_CI = path.resolve(import.meta.dir, "../../ci-wait/scripts/wait-ci.sh");
 // a red check outcome: cancelled (a rerun, a new commit) and waiting for a human's decision aren't red
 const RED_RUN = new Set(["failure", "timed_out", "startup_failure"]);
 const RED_STATUS = new Set(["failure", "error"]);
@@ -7014,7 +7013,7 @@ function batchBase(io: Io, slug: string, number: number, pr: Any): number | null
   const move = (target: string, rebase: string) =>
     `the PR moves to ${target}: gh pr edit ${number} --base ${target}, then git fetch origin ${target}, ${rebase}, git push --force-with-lease, ` +
     (target === main
-      ? `ci-wait, pr premerge ${number} again; into ${main} the task leaves the batch: the full CI, after the merge — the deploy wait (bash ${waitCi()} merged ${number}), the epic refresh and task close ${tasks.length ? tasks.join(", ") : "<N>"}, as outside a batch`
+      ? `ci-wait, pr premerge ${number} again; into ${main} the task leaves the batch: the full CI, after the merge — the deploy wait (bash ${WAIT_CI} merged ${number}), the epic refresh and task close ${tasks.length ? tasks.join(", ") : "<N>"}, as outside a batch`
       : `pr premerge ${number} again; in the batch ${target} the task waits for its release, as before: no CI wait, no deploy wait, no epic refresh and no task close`);
   if (release.state === "OPEN") {
     const ofRelease = tasks.filter((n) => prOfTask(release, n));
@@ -7055,7 +7054,7 @@ function batchBase(io: Io, slug: string, number: number, pr: Any): number | null
     }
     io.out(
       `❌ don't merge: ${base} is being released — PR #${release.number} into ${main}: a merge into the batch now would change the release its CI checked. ` +
-        `Wait for the release to close — bash ${waitCi()} issue ${release.number} (a subagent — a regular call with --timeout 540, again on TIMEOUT; a session — a background command), ` +
+        `Wait for the release to close — bash ${WAIT_CI} issue ${release.number} (a subagent — a regular call with --timeout 540, again on TIMEOUT; a session — a background command), ` +
         `then pr premerge ${number} again`,
     );
     return 1;
@@ -7295,7 +7294,7 @@ function premergeVerdict(io: Io, slug: string, number: number, pr: Any): number 
     // main green
     const named = (b: { title: string }) => open.some((n) => bugNames(base, b.title, n));
     for (const b of bugs.filter((b) => !named(b))) io.out(`○ #${b.number} «${b.title}» — about another check: don't wait`);
-    const wait = (n: string) => `wait for it to close — bash ${waitCi()} issue ${n} as a background command, then pr premerge ${number} again`;
+    const wait = (n: string) => `wait for it to close — bash ${WAIT_CI} issue ${n} as a background command, then pr premerge ${number} again`;
     const bug = bugs.find(named);
     if (bug) io.out(`bug on red ${base} — #${bug.number} «${bug.title}»: ${wait(String(bug.number))}`);
     const unnamed = open.filter((n) => !bugs.some((b) => bugNames(base, b.title, n)));
@@ -8252,7 +8251,7 @@ function bypassIn(io: Io, line: string, cwd: string): string | null {
 function denyReason(b: Bypass, call: string, number: string | null): string {
   const use = b.use
     .replace("{github}", `bun --no-env-file ${shellArg(import.meta.path)}`)
-    .replace("{wait-ci}", shellArg(waitCi()))
+    .replace("{wait-ci}", shellArg(WAIT_CI))
     .replace("{n}", number ?? "<N>");
   return `Elves: \`${call}\` bypasses the flow's command — ${b.reason}. Run instead: ${use}`;
 }

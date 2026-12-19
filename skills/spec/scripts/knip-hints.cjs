@@ -6,11 +6,11 @@
  *
  *   knip --reporter json --reporter node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs
  *
- * The second output line is its own: `deadCode` joins both. CommonJS, not TypeScript: the harness takes the file
- * path (`report.file`) with a static import — `import.meta` in a module that Playwright and Jest load as CommonJS is
- * a syntax error (tests/standards/exports/harness-load); knip loads it under both Node and Bun. A project's code takes the
- * path the same way — the package's export `@miroshnik/elves/spec/knip-hints`, as is under Bun and Node, without a
- * build (#620). Types — `knip-hints.d.cts`.
+ * The second output line is its own: `deadCode` joins both. CommonJS, not TypeScript: knip loads the reporter itself,
+ * under Node by its bin's shebang, and Node doesn't strip types in `node_modules`
+ * (tests/standards/exports/harness-load). The harness and a project's code take the file path from the reporter
+ * (`report.file`) — a project's by the package's export `@miroshnik/elves/spec/knip-hints` (#620). Types —
+ * `knip-hints.d.cts`.
  */
 "use strict";
 
