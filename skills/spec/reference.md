@@ -559,13 +559,9 @@ the project's CI" below.
 - `bun test` has no JSON report but produces JUnit XML (`--reporter=junit`):
   a file is a `testsuite` with `name = file`, a describe is a nested
   `testsuite` with a `file` attribute, a test is a `testcase`; `<skipped/>` —
-  skipped, `<skipped message="TODO"/>` — todo. A hook (`beforeAll`,
-  `afterAll`) of a skipped describe bun writes as a skipped `testcase`
-  `(unnamed)` without `line` — not a test, it is dropped; a failed hook stays
-  a failing test. The XML is parsed with regular
-  expressions and a suite stack: Bun and Node have no XML parser without
-  dependencies, and the format is simple. The entities `&amp;`, `&lt;`, `&#…;`
-  are expanded.
+  skipped, `<skipped message="TODO"/>` — todo. A failed hook (`beforeAll`,
+  `afterAll`) is a failed `testcase` `(unnamed)` and stays a failing test.
+  `Bun.XML.parse` reads the report: XML that isn't well-formed — exit code 2.
 - pytest and Python are deliberately not supported: the stack is TypeScript
   and Bun (issue #27, question 1).
 - Reports are temporary files, in `.gitignore`. A report from CI with someone
