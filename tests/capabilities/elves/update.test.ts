@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setDe
 import { TRANSITIONS, UPDATE_FLOOR } from "../../../bin/elves.ts";
 import { BYPASSES } from "../../../skills/github/scripts/bypasses.ts";
 import locale from "../../../skills/github/scripts/locale.ts";
-import { bareClone, elves, elvesPackage, bunxPackage, bunxServesPackages, copyPackage, npmPackage, pluginHooks, previousHooks, releaseMirror, REPO, runPluginHook, sandbox, snapshot, type ElvesPackage, type Sandbox } from "../../lib/elves.ts";
+import { bareClone, elves, elvesPackage, bunxPackage, bunxServesPackages, copyPackage, npmPackage, pluginHooks, pluginRoot, previousHooks, previousMachine, releaseMirror, REPO, runPluginHook, sandbox, SKILLS, snapshot, type ElvesPackage, type Sandbox } from "../../lib/elves.ts";
 import { npmRegistry, type Registry } from "../../lib/registry.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { gitRepo, tmpDir, writeTree } from "../../lib/spec.ts";
@@ -19,9 +19,6 @@ beforeEach(() => {
   sb = sandbox();
 });
 afterEach(() => sb.cleanup());
-
-/** Скиллы Elves. */
-const SKILLS = ["ci-wait", "est", "github", "slot", "spec", "task-env"];
 
 // версии пакета Elves в npm: V1 — стоит в проекте, V2 — вышла новее
 const V1 = "2026.1215.1";
@@ -287,6 +284,47 @@ describe("Тонкий проект сверяется с версией пак�
     expect(existsSync(path.join(sb.proj, ".claude"))).toBe(false);
     execFileSync("sh", ["-c", add(u.stdout)], { cwd: sb.proj, env: sb.env });
     expect(repo.git("diff", "--cached", "--name-status")).toBe("D\t.claude/settings.json");
+    expect(elves(sb, ["check"]).code).toBe(0);
+  });
+});
+
+/**
+ * Блок со ссылкой на канон машины в AGENTS.md проекта (до #957) был для агента, который читает файл проекта, а не правила
+ * машины; Claude Code берёт канон из `~/.claude/rules`.
+ */
+describe("Блок прежней версии в AGENTS.md проекта уходит с обновлением, текст проекта остаётся", () => {
+  const BLOCK = "<!-- elves:begin — set by `bunx @miroshnik/elves install`, don't edit by hand -->\nShared rules — `~/.agents/elves/AGENTS.md` on the machine.\nSkills — `~/.agents/skills/`.\n<!-- elves:end -->\n";
+  const file = () => path.join(sb.proj, "AGENTS.md");
+  const commitAll = () => {
+    git(sb.proj, "add", "-A");
+    git(sb.proj, "-c", "user.email=spec@example.test", "-c", "user.name=spec", "commit", "-qm", "chore: флоу");
+  };
+
+  it("блок прежней версии убирает `update`: check называет его отставанием, текст проекта — как был, правка — в строке git add", () => {
+    const own = "# Проект\n\nСвои правила.\n";
+    expect(elves(sb, ["install"]).code).toBe(0);
+    writeFileSync(file(), `${BLOCK}\n${own}`);
+    commitAll();
+    const c = elves(sb, ["check"]);
+    expect(c.code).toBe(1);
+    expect(c.stdout).toContain("  ~ AGENTS.md — the block of a previous version linking to the canon: Claude Code loads the canon by the machine's rules\n");
+    expect(read(file())).toBe(`${BLOCK}\n${own}`);
+    const u = elves(sb, ["update"]);
+    expect(u.code).toBe(0);
+    expect(u.stdout).toContain("  git add -A -- AGENTS.md && git commit");
+    expect(read(file())).toBe(own);
+    expect(elves(sb, ["check"]).code).toBe(0);
+  });
+
+  it("файл, в котором был только этот блок, удаляется, удаление — в строке git add", () => {
+    expect(elves(sb, ["install"]).code).toBe(0);
+    writeFileSync(file(), BLOCK);
+    commitAll();
+    expect(elves(sb, ["check"]).stdout).toContain("  - AGENTS.md — the block of a previous version");
+    const u = elves(sb, ["update"]);
+    expect(u.code).toBe(0);
+    expect(u.stdout).toContain("  git add -A -- AGENTS.md && git commit");
+    expect(existsSync(file())).toBe(false);
     expect(elves(sb, ["check"]).code).toBe(0);
   });
 });
@@ -648,7 +686,7 @@ describe("check проекта с test:spec называет test, которы�
 });
 
 // строка check проекта с пачками: workflow, который запускается (или может запуститься) на PR в ветку пачки
-const BATCHES_DOC = "~/.agents/skills/spec/ci.md, «Batches»";
+const BATCHES_DOC = "~/.claude/skills/elves/skills/spec/ci.md, «Batches»";
 const RUNS = (file: string, how = "runs") =>
   `  ❌ .github/workflows/${file}: on.pull_request ${how} on a PR into a batch branch — its gate is the checks before a commit and pr premerge, the full CI is the release's; add branches-ignore: ['batch/**'] (${BATCHES_DOC})\n`;
 // фильтр путей, types без synchronize: без диффа PR и события не решить — может запуститься
@@ -907,7 +945,7 @@ describe("check проекта держит стек Bun: менеджер па�
 });
 
 // строки встроенных инструментов Bun (эпик #906): правило канона, замена и страница — из строки таблицы справки docs/bun.md
-const BUILTIN_RULE = "Elves projects use Bun's built-in tools, not the packages they replace (~/.agents/elves/docs/bun.md)";
+const BUILTIN_RULE = "Elves projects use Bun's built-in tools, not the packages they replace (~/.claude/skills/elves/docs/bun.md)";
 const BUILTIN = (file: string, name: string, section: string, builtin: string, docs: string) =>
   `  ❌ ${file}: ${name} in ${section} — Bun has it built in: ${builtin} (${docs}); ${BUILTIN_RULE}; moving to it is a task of its own in the project, not an edit in this session, then remove ${name}\n`;
 const NEXT_KEEPS = (file: string, name: string, section: string, builtin: string, docs: string) =>
@@ -1024,7 +1062,7 @@ describe("check проекта держит встроенные инструм�
 });
 
 // строки раннера Playwright (#917): правило — раздел справки docs/bun.md о Playwright
-const PLAYWRIGHT_RULE = "Playwright's runner runs under Bun, its specs as ES modules (~/.agents/elves/docs/bun.md)";
+const PLAYWRIGHT_RULE = "Playwright's runner runs under Bun, its specs as ES modules (~/.claude/skills/elves/docs/bun.md)";
 const NOT_MODULE = (file: string, section: string) =>
   `  ❌ ${file}: @playwright/test in ${section} without "type": "module" — Playwright under Bun loads the package's .ts specs as JavaScript, and type syntax fails ("errors building"); ${PLAYWRIGHT_RULE}; "type": "module" in ${file}, its CommonJS files — .cjs\n`;
 const UNDER_NODE = (file: string, script: string) =>
@@ -1166,18 +1204,15 @@ describe("Копия на машине (-g) сверяется и обновля
     const r = elves(sb, ["check", "-g"], { bin: newer.bin });
     expect(r.code).toBe(1);
     expect(r.stdout).toContain(`on the machine: behind — installed ${short(git(REPO, "rev-parse", "HEAD"))}, latest ${short(newer.sha)}`);
-    expect(r.stdout).toContain("~ ~/.agents/elves/AGENTS.md");
-    expect(r.stdout).toContain("+ ~/.agents/elves/skills/fresh/SKILL.md");
-    expect(r.stdout).toContain("+ ~/.agents/skills/fresh\n");
+    expect(r.stdout).toContain("~ ~/.claude/skills/elves/AGENTS.md");
+    expect(r.stdout).toContain("+ ~/.claude/skills/elves/skills/fresh/SKILL.md");
     expect(r.stdout).toContain("bunx @miroshnik/elves update -g");
     expect(snapshot(sb.home)).toEqual(before);
     expect(elves(sb, ["update", "-g"], { bin: newer.bin }).code).toBe(0);
     expect(read(path.join(sb.home, ".claude/rules/elves.md"))).toContain("Новое правило.");
-    expect(existsSync(path.join(sb.home, ".agents/skills/fresh"))).toBe(true);
     expect(existsSync(path.join(sb.home, ".claude/skills/elves/skills/fresh/SKILL.md"))).toBe(true);
-    expect(existsSync(path.join(sb.home, ".agents/skills/ci-wait"))).toBe(false);
     expect(existsSync(path.join(sb.home, ".claude/skills/elves/skills/ci-wait"))).toBe(false);
-    expect(JSON.parse(read(manifest(sb.home))).sha).toBe(newer.sha);
+    expect(JSON.parse(read(manifest(pluginRoot(sb.home)))).sha).toBe(newer.sha);
     expect(elves(sb, ["check", "-g"], { bin: newer.bin }).code).toBe(0);
   });
 
@@ -1190,7 +1225,8 @@ describe("Копия на машине (-g) сверяется и обновля
    */
   it("Обновление машины снимает прежние ссылки скиллов и хуки Эльфов, чужие хуки остаются", () => {
     elves(sb, ["install", "-g"]);
-    // машина прошлой версии: копии скиллов, ссылки Claude Code на них, хуки в настройках
+    // машина прошлой версии: копии скиллов, ссылки Claude Code на них, хуки в настройках; плагина нет
+    previousMachine(sb.home);
     rmSync(path.join(sb.home, ".claude/skills/elves"));
     for (const s of SKILLS) {
       rmSync(path.join(sb.home, ".agents/skills", s));
@@ -1213,19 +1249,78 @@ describe("Копия на машине (-g) сверяется и обновля
     expect(u.code).toBe(0);
     expect(u.stdout).toContain(".claude/settings.json — removed the SessionStart and PreToolUse hooks of a previous version");
     expect(readdirSync(path.join(sb.home, ".claude/skills")).sort()).toEqual(["elves", "find-skills"]);
-    for (const s of SKILLS) expect(readlinkSync(path.join(sb.home, ".agents/skills", s))).toBe(`../elves/skills/${s}`);
-    expect(read(path.join(sb.home, ".agents/skills/find-skills/SKILL.md"))).toBe("свой скилл\n");
+    // копии скиллов прошлой версии ушли, чужой скилл рядом — на месте, и его ссылка цела
+    expect(readdirSync(path.join(sb.home, ".agents"))).toEqual(["skills"]);
+    expect(readdirSync(path.join(sb.home, ".agents/skills"))).toEqual(["find-skills"]);
+    expect(read(path.join(sb.home, ".claude/skills/find-skills/SKILL.md"))).toBe("свой скилл\n");
     expect(JSON.parse(read(file))).toEqual({ model: "opus", hooks: { SessionStart: [{ matcher: old.SessionStart.matcher, hooks: [mine] }], Stop: [{ hooks: [mine] }] } });
     expect(elves(sb, ["check", "-g"]).code).toBe(0);
   });
 
   /**
+   * Прежняя раскладка (#957): копия — в `~/.agents/elves`, плагин — ссылка на неё, `~/.agents/skills/<имя>` — ссылки в её
+   * скиллы. С какого релиза идёт обновление, машина знает из прежнего манифеста.
+   */
+  it("`update -g` убирает оставшиеся от прошлой установки ссылки `~/.agents/skills/<name>` и прежнюю копию `~/.agents/elves`; чужой скилл рядом остаётся", () => {
+    elves(sb, ["install", "-g"]);
+    const sha = JSON.parse(read(manifest(pluginRoot(sb.home)))).sha;
+    const fresh = snapshot(sb.home);
+    previousMachine(sb.home);
+    const before = snapshot(sb.home);
+    const c = elves(sb, ["check", "-g"]);
+    expect(c.code).toBe(1);
+    expect(c.stdout).toContain(`behind — installed ${short(sha)}, latest ${short(sha)}`);
+    for (const rel of [...SKILLS.map((s) => `skills/${s}`), "elves", "elves.json"]) expect(c.stdout).toContain(`  - ~/.agents/${rel} — a previous version's: Elves on the machine is ~/.claude/skills/elves\n`);
+    expect(snapshot(sb.home)).toEqual(before);
+    const u = elves(sb, ["update", "-g"]);
+    expect({ code: u.code, stderr: u.stderr }).toEqual({ code: 0, stderr: "" });
+    expect(u.stdout).toContain("~/.agents/elves — removed: a previous version's: Elves on the machine is ~/.claude/skills/elves\n");
+    // прежнего каталога нет, машина — как после свежей установки
+    expect(snapshot(sb.home)).toEqual(fresh);
+    expect(elves(sb, ["check", "-g"]).code).toBe(0);
+    // рядом — скилл пользователя, которого в прежнем манифесте нет: он остаётся
+    previousMachine(sb.home);
+    writeTree(sb.home, { ".agents/skills/find-skills/SKILL.md": "свой скилл\n" });
+    expect(elves(sb, ["update", "-g"]).code).toBe(0);
+    expect(snapshot(path.join(sb.home, ".agents"))).toEqual({ "skills/": "", "skills/find-skills/": "", "skills/find-skills/SKILL.md": "свой скилл\n" });
+  });
+
+  it("прежняя раскладка с --link: check -g сверяет клон, update -g оставляет одну ссылку плагина, клон не тронут", () => {
+    const { clone } = linkedClone();
+    const fresh = snapshot(sb.home);
+    previousMachine(sb.home);
+    const files = snapshot(clone);
+    const c = elves(sb, ["check", "-g"]);
+    expect(c.code).toBe(1);
+    expect(c.stdout).toContain(`on the machine (clone ${realpathSync(clone)}): behind`);
+    expect(c.stdout).toContain("  - ~/.agents/elves — ");
+    expect(elves(sb, ["update", "-g"]).code).toBe(0);
+    expect(snapshot(sb.home)).toEqual(fresh);
+    expect(snapshot(clone)).toEqual(files);
+    expect(elves(sb, ["check", "-g"]).code).toBe(0);
+  });
+
+  /** Настройки машины — владельца: правила песочницы и разрешений с прежним путём обновление называет, файл не правит. */
+  it("правило владельца с путём `~/.agents/skills/<скилл Эльфов>` в settings.json `update -g` называет с новым путём, файл не трогает", () => {
+    elves(sb, ["install", "-g"]);
+    const settings = (name: string) => JSON.stringify({ sandbox: { excludedCommands: [`bash ${sb.home}/.agents/skills/${name}/scripts/x.sh *`] } });
+    const file = path.join(sb.home, ".claude/settings.json");
+    for (const [name, named] of [["ci-wait", true], ["shadcn", false]] as const) {
+      previousMachine(sb.home);
+      writeFileSync(file, settings(name));
+      const u = elves(sb, ["update", "-g"]);
+      expect({ name, code: u.code, named: u.stderr.includes("!! ~/.claude/settings.json names ~/.agents/skills/<name> in your rules — the path is ~/.claude/skills/elves/skills/<name> now") }).toEqual({ name, code: 0, named });
+      expect(read(file)).toBe(settings(name));
+    }
+  });
+
+  /**
    * Причина в строке о снятой ссылке скилла (#879) — то, что агент пересказывает пользователю после обновления: скилл
-   * выпуска плагин даёт как `elves:<имя>`, а скилла, которого в выпуске нет, не даёт и плагин — причина та же, что у его
-   * каталога `.agents/skills/<имя>`. Так же — в списке `check -g`. Выпуск — `newer`: скилла ci-wait в нём нет.
+   * выпуска плагин даёт как `elves:<имя>`, а скилла, которого в выпуске нет, не даёт и плагин. Так же — в списке `check -g`. Выпуск — `newer`: скилла ci-wait в нём нет.
    */
   function previousLinks(...names: string[]) {
     elves(sb, ["install", "-g"]);
+    previousMachine(sb.home);
     // машина прошлой версии: до плагина каждый скилл ставился своей ссылкой в ~/.claude/skills
     for (const s of names) symlinkSync(`../../.agents/skills/${s}`, path.join(sb.home, ".claude/skills", s));
   }
@@ -1390,8 +1485,8 @@ describe("Версия пакета проекта и копия на машин
     r.run(["install"]);
     expect(pinned()).toBe("2026.1205.1");
     r.run(["install", "-g"]);
-    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.12.05.1", sha });
-    expect(existsSync(path.join(sb.home, ".agents/skills/fresh"))).toBe(false);
+    expect(JSON.parse(read(manifest(pluginRoot(sb.home))))).toMatchObject({ tag: "v2026.12.05.1", sha });
+    expect(existsSync(path.join(sb.home, ".claude/skills/elves/skills/fresh"))).toBe(false);
   });
 
   it("машина копией (-g) — тоже по релизам: main ушёл вперёд — актуально", () => {
@@ -1403,7 +1498,7 @@ describe("Версия пакета проекта и копия на машин
     const c = r.run(["check", "-g"]);
     expect(c.code).toBe(0);
     expect(c.stdout).toContain("on the machine: up to date (v2026.12.05)");
-    expect(JSON.parse(read(manifest(sb.home))).tag).toBe("v2026.12.05");
+    expect(JSON.parse(read(manifest(pluginRoot(sb.home)))).tag).toBe("v2026.12.05");
   });
 
   /** Пускатель из кеша bunx старше main: по SHA головы ставится свежий main, а не он сам; версии в npm у main нет. */
@@ -1411,8 +1506,8 @@ describe("Версия пакета проекта и копия на машин
     const r = withReleases();
     const sha = r.commit({ "skills/fresh/SKILL.md": "---\nname: fresh\ndescription: из main\n---\n" });
     expect(r.run(["install", "-g"]).code).toBe(0);
-    expect(existsSync(path.join(sb.home, ".agents/skills/fresh/SKILL.md"))).toBe(true);
-    const m = JSON.parse(read(manifest(sb.home)));
+    expect(existsSync(path.join(sb.home, ".claude/skills/elves/skills/fresh/SKILL.md"))).toBe(true);
+    const m = JSON.parse(read(manifest(pluginRoot(sb.home))));
     expect(m.sha).toBe(sha);
     expect(m.tag).toBeUndefined();
     writePkg({});
@@ -1490,7 +1585,7 @@ describe("Пакет из npm — сам релиз: install -g ставит е�
     rmSync(path.join(sb.bin, "bunx"));
     const u = elves(sb, ["install", "-g"], { bin, env: { ELVES_REPO: path.join(sb.tmp, "nowhere") } });
     expect(u).toMatchObject({ code: 0, stderr: "" });
-    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.12.05", sha });
+    expect(JSON.parse(read(manifest(pluginRoot(sb.home))))).toMatchObject({ tag: "v2026.12.05", sha });
     expect(read(path.join(sb.home, ".claude/rules/elves.md"))).not.toContain("Правило релиза.");
   });
 
@@ -1514,21 +1609,21 @@ describe("Пакет из npm — сам релиз: install -g ставит е�
     const c = run(["check", "-g"]);
     expect(c.code).toBe(1);
     expect(c.stdout).toContain("Elves on the machine: behind — installed v2026.12.05, latest v2026.12.12\n");
-    expect(c.stdout).toContain("  ~ ~/.agents/elves/AGENTS.md\n");
-    expect(c.stdout).toContain("  + ~/.agents/skills/fresh\n");
+    expect(c.stdout).toContain("  ~ ~/.claude/skills/elves/AGENTS.md\n");
+    expect(c.stdout).toContain("  + ~/.claude/skills/elves/skills/fresh/SKILL.md\n");
     expect(snapshot(sb.home)).toEqual(before);
   });
 
   it("update -g доводит канон, скиллы и хук машины до последнего релиза пакета", () => {
     const { run, to } = behindLatest();
-    rmSync(path.join(sb.home, ".claude/skills/elves"));
+    rmSync(path.join(sb.home, ".claude/skills/elves/hooks"), { recursive: true });
     const u = run(["update", "-g"]);
     expect(u.code).toBe(0);
     expect(u.stdout).toContain("Elves v2026.12.05 → v2026.12.12, new releases: 1 — tell the user what changed:\n");
     expect(u.stdout).toContain("  - feat(agents): правило релиза (#7)\n");
     expect(read(path.join(sb.home, ".claude/rules/elves.md"))).toContain("Правило релиза.");
     expect(existsSync(path.join(sb.home, ".claude/skills/elves/skills/fresh/SKILL.md"))).toBe(true);
-    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.12.12", sha: to });
+    expect(JSON.parse(read(manifest(pluginRoot(sb.home))))).toMatchObject({ tag: "v2026.12.12", sha: to });
     const again = run(["check", "-g"]);
     expect(again.code).toBe(0);
     expect(again.stdout).toContain("Elves on the machine: up to date (v2026.12.12)");
@@ -1632,7 +1727,7 @@ describe("update называет изменения каждого пропущ
     expect(r.run(["update"]).stdout).toContain("Elves ^1.0.0 → v2026.12.12: changes unavailable — @miroshnik/elves ^1.0.0 isn't a release version; releases:");
     r.run(["install", "-g"]);
     // манифест машины без SHA: от какого коммита шло обновление, не узнать
-    editManifest(sb.home, { sha: undefined });
+    editManifest(pluginRoot(sb.home), { sha: undefined });
     const machine = r.run(["update", "-g"]);
     expect(machine.code).toBe(0);
     expect(machine.stdout).toContain("Elves v2026.12.12 → v2026.12.12: changes unavailable — installed without SHA; releases: https://github.com/miroshnik/elves/releases\n");
@@ -1666,7 +1761,7 @@ describe("Нижняя граница версии у update: переход ж�
     // машина копией: тег её манифеста — тот же релиз
     mkdirSync(path.join(sb.home, ".claude"));
     expect(elves(sb, ["install", "-g"]).code).toBe(0);
-    editManifest(sb.home, { tag: "v2026.11.05" });
+    editManifest(pluginRoot(sb.home), { tag: "v2026.11.05" });
     const home = snapshot(sb.home);
     expect(elves(sb, ["update", "-g"], { bin: newer.bin })).toEqual({ code: 2, stdout: "", stderr: refusal("install -g") });
     expect(snapshot(sb.home)).toEqual(home);
@@ -1674,7 +1769,7 @@ describe("Нижняя граница версии у update: переход ж�
     writePkg({ devDependencies: { "@miroshnik/elves": FLOOR } });
     expect(elves(sb, ["update"], { bin: v2.bin }).code).toBe(0);
     expect(pinned()).toBe(V2);
-    editManifest(sb.home, { tag: "v2026.11.05.1" });
+    editManifest(pluginRoot(sb.home), { tag: "v2026.11.05.1" });
     expect(elves(sb, ["update", "-g"], { bin: newer.bin }).code).toBe(0);
     expect(read(path.join(sb.home, ".claude/rules/elves.md"))).toContain("Новое правило.");
   });
@@ -1721,8 +1816,8 @@ describe("Нижняя граница версии у update: переход ж�
     expect(prose).toContain("Переход живёт, пока его релиз новее нижней границы; границу поднимают вместе с удалением очередного перехода");
     expect(outlived(UPDATE_FLOOR)).toEqual([]);
     // сверка ловит: граница на релизе плагина догнала переходы с раскладки до него
-    expect(outlived("v2026.11.17")).toEqual(["oldCloudHook", "oldAgentRules", "oldSkillCopy", "oldSkillLinks", "oldHooks"]);
-    expect(outlived("v2026.11.26")).toEqual(Object.keys(TRANSITIONS).filter((name) => name !== "oldCommand"));
+    expect(outlived("v2026.11.17")).toEqual(["oldCloudHook", "oldSkillLinks", "oldHooks"]);
+    expect(outlived("v2026.11.26")).toEqual(Object.keys(TRANSITIONS).filter((name) => !["oldCommand", "oldAgentsDir", "oldAgentsBlock"].includes(name)));
     expect(outlived("v2026.12.19")).toEqual(Object.keys(TRANSITIONS));
   });
 
@@ -1752,7 +1847,7 @@ describe("Клон --link сверяется с origin/main, update подтяг
     expect(r.stdout).toContain("up to date");
   });
 
-  it("в main новое правило и новый скилл — отстаёт, код 1: в списке и правило — канон машины ведёт в клон, — и скилл; клон и ~/.agents не тронуты", () => {
+  it("в main новое правило и новый скилл — отстаёт, код 1: в списке и правило — канон машины ведёт в клон, — и скилл; клон и машина не тронуты", () => {
     const { up, clone } = linkedClone();
     up.repo.commit({ "AGENTS.md": read(path.join(up.dir, "AGENTS.md")) + RULE, "skills/fresh/SKILL.md": "---\nname: fresh\n---\n" });
     const head = git(clone, "rev-parse", "HEAD");
@@ -1767,12 +1862,11 @@ describe("Клон --link сверяется с origin/main, update подтяг
     expect(snapshot(sb.home)).toEqual(before);
   });
 
-  it("update -g — git pull --ff-only клона и ссылки на новый скилл; после него check — актуально", () => {
+  it("update -g — git pull --ff-only клона, новый скилл виден через ссылку плагина; после него check — актуально", () => {
     const { up, clone } = linkedClone();
     const sha = up.repo.commit({ "AGENTS.md": read(path.join(up.dir, "AGENTS.md")) + RULE, "skills/fresh/SKILL.md": "---\nname: fresh\n---\n" });
     expect(elves(sb, ["update", "-g"]).code).toBe(0);
     expect(git(clone, "rev-parse", "HEAD")).toBe(sha);
-    expect(realpathSync(path.join(sb.home, ".agents/skills/fresh"))).toBe(realpathSync(path.join(clone, "skills/fresh")));
     expect(realpathSync(path.join(sb.home, ".claude/skills/elves/skills/fresh"))).toBe(realpathSync(path.join(clone, "skills/fresh")));
     expect(elves(sb, ["check", "-g"]).code).toBe(0);
   });
@@ -1784,7 +1878,7 @@ describe("Клон --link сверяется с origin/main, update подтяг
     const after = up.repo.commit({ "tests/x.test.ts": "// тест\n" }, "test: только тесты");
     const u = elves(sb, ["update", "-g"]);
     expect(u.code).toBe(0);
-    // путь клона — из манифеста, как его записал install: настоящий, без симлинков (/tmp → /private/tmp на macOS)
+    // путь клона — из ссылки плагина, как её записал install: настоящий, без симлинков (/tmp → /private/tmp на macOS)
     const real = realpathSync(clone);
     expect(u.stdout).toContain(`clone ${real}: ${short(before)} → ${short(after)} — tell the user what changed:\n  - feat(agents): новое правило (#9)\n`);
     expect(u.stdout).not.toContain("только тесты");
@@ -1951,7 +2045,7 @@ describe("В начале сессии Claude Code проверка идёт с�
     expect(`${project}${machine}${hook}`).not.toContain("ai-dev");
   });
 
-  /** Машина — скиллы в ~/.agents, ветку задачи её обновление не трогает; подъём версии проекта — несколько строк, задача сессии. */
+  /** Машина — плагин и правила в ~/.claude, ветку задачи её обновление не трогает; подъём версии проекта — несколько строк, задача сессии. */
   it("хук: тонкий проект отстал — update в задаче сессии; отстала только машина — update -g в сессии", () => {
     elves(sb, ["install", "-g"]);
     bunxServes(newer.bin);
@@ -2124,12 +2218,13 @@ describe("В начале сессии Claude Code проверка идёт с�
   describe("возобновлённая сессия узнаёт из хука, какое ожидание перезапустить", () => {
     const SESSION = "0b1f6c1e-7a52-4f0e-9d3a-2c4e8a9b5d10";
     const input = JSON.stringify({ session_id: SESSION, hook_event_name: "SessionStart", source: "resume" });
-    // скилл github — заглушка: печатает, кто она, свои аргументы и id сессии из окружения; ссылка машины на скилл копии
-    // уступает ей место — копия, из которой идёт хук, остаётся как есть
-    const fakeGithub = (root: string, who: string, code = 0) => {
-      rmSync(path.join(root, ".agents/skills/github"), { recursive: true, force: true });
-      writeTree(root, {
-        ".agents/skills/github/scripts/github.ts": `console.log(\`${who} \${process.argv.slice(2).join(" ")} \${process.env.CLAUDE_CODE_SESSION_ID}\`);\nconsole.error("gh: boom");\nprocess.exit(${code});\n`,
+    // скрипт github машины — заглушка: печатает, кто она, свои аргументы и id сессии из окружения; экспорты — настоящие,
+    // их импортирует установщик той же копии
+    const fakeGithub = (home: string, who: string, code = 0) => {
+      const scripts = path.join(pluginRoot(home), "skills/github/scripts");
+      renameSync(path.join(scripts, "github.ts"), path.join(scripts, "real.ts"));
+      writeTree(scripts, {
+        "github.ts": `export * from "./real.ts";\nif (import.meta.main) {\n  console.log(\`${who} \${process.argv.slice(2).join(" ")} \${process.env.CLAUDE_CODE_SESSION_ID}\`);\n  console.error("gh: boom");\n  process.exit(${code});\n}\n`,
       });
     };
 
@@ -2197,8 +2292,8 @@ describe("TTL кэша Claude Code: check -g, install -g и update -g реком
     const r = elves(sb, ["check", "-g"]);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain(`\n  ${TTL}promptCacheTtl and subagentPromptCacheTtl aren't set in ~/.claude/settings.json — `);
-    expect(r.stdout).toContain("~/.agents/elves/docs/prompt-cache.md");
-    expect(existsSync(path.join(sb.home, ".agents/elves/docs/prompt-cache.md"))).toBe(true);
+    expect(r.stdout).toContain("~/.claude/skills/elves/docs/prompt-cache.md");
+    expect(existsSync(path.join(sb.home, ".claude/skills/elves/docs/prompt-cache.md"))).toBe(true);
     expect(command(r.stdout)).toContain('["promptCacheTtl","subagentPromptCacheTtl"]');
     expect(snapshot(sb.home)).toEqual(before);
     // хук SessionStart — та же строка и хвост: выбор и команда — владельца, агент её не запускает
