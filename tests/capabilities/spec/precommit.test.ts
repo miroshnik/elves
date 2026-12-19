@@ -297,6 +297,10 @@ describe("Повтор после зелёного прогона стоит с�
     repo.commit({}, "a");
     precommit();
     ran();
+    // обычная правка — от снимка: ниже сужение снимает именно lock-файл и база
+    writeTree(dir, { "src/b.ts": "export const b = 2;\n" });
+    precommit();
+    expect(ran()["test"]![0]).toMatch(/^--changed=[0-9a-f]{40}$/);
     writeTree(dir, { "bun.lock": "{}\n" });
     precommit();
     expect(ran()["test"]![0]).toBe("--changed=main");
@@ -316,13 +320,15 @@ describe("Повтор после зелёного прогона стоит с�
     expect(precommit().stdout).toContain("already green on ");
   });
 
-  it("снимок дерева не трогает индекс и рабочую копию", () => {
+  it("снимок дерева берёт и новые файлы, а индекс и рабочую копию не трогает", () => {
     const repo = branch();
     writeTree(dir, { "src/new.ts": "export {};\n" });
     repo.git("add", "src/a.ts");
     const before = repo.git("status", "--porcelain");
     precommit();
     expect(repo.git("status", "--porcelain")).toBe(before);
+    const on = /already green on ([0-9a-f]{7})/.exec(precommit().stdout)?.[1];
+    expect(repo.git("diff", "--name-only", "HEAD", on ?? "HEAD").split("\n")).toEqual(["src/a.ts", "src/new.ts"]);
   });
 });
 
