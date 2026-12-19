@@ -923,8 +923,13 @@ const USAGE =
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-Removed, changed and added test names between the base and the head — the PR body: the diff of checks is the diff of the
-spec; --scenarios — the task's scenarios against the added tests.
+The spec section of a PR body, ready to paste whole: test names removed, changed (renames) and added since the merge-base
+with --base, then the architecture model, exceptions and harness checks that changed. Reads the sources at both revisions,
+runs nothing; git fetch origin first, or the base is stale.
+--worktree — uncommitted files too. --no-merge-base — against the tip of the base. --scenarios — the task body (a file, - —
+stdin): each scenario and the added or changed test of the same name, ❌ — none. More than --limit tests — a table by
+folder, --full — every name. --json — the same as data. Code 0 — printed, a ❌ scenario too, 2 — a call error, no such
+revision.
 
 Examples:
   spec-diff
