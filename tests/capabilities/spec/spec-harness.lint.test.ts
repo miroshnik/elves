@@ -266,6 +266,6 @@ describe("Правило линта живёт в папке своего ста
   it("`checks.md` и `SKILL.md` описывают новый путь: адаптер, сборку раздела и его сверку; прежних имён в документах скилла нет", () => {
     const read = (f: string) => readFileSync(path.join(REPO, "skills/spec", f), "utf8");
     for (const name of ["bunLinter", "spec-lint", "lintRules", "bunfig.toml"]) for (const f of ["checks.md", "SKILL.md"]) expect({ f, name, found: read(f).includes(name) }).toEqual({ f, name, found: true });
-    for (const f of ["checks.md", "SKILL.md", "canon.md", "reference.md", "migration.md"]) expect({ f, old: read(f).match(/eslintLinter|collectEslint|eslint-config\b|eslint-plugin-boundaries/g) }).toEqual({ f, old: null });
+    for (const f of ["checks.md", "SKILL.md", "canon.md", "reference.md"]) expect({ f, old: read(f).match(/eslintLinter|collectEslint|eslint-config\b|eslint-plugin-boundaries/g) }).toEqual({ f, old: null });
   });
 });

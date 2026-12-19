@@ -387,7 +387,7 @@ isn't applied, exit code 2 — compare by hand.
 `spec-break` ran 22 times on ~500 merged PRs (November 1–16), and a migration
 found at least 165 tests counted as coverage that caught no breakage (#844).
 `spec-red` makes it a mechanism; `github pr premerge` runs it once per PR
-with files in `tests/`, on every path to the merge (`skills/ci-wait/reference.md`).
+with files in `tests/`, on every path to the merge, a batch's too.
 
 - **What is checked** — `spec-diff`'s added tests, by static parsing: not a
   renamed or a moved one, not a harness test only a run names (an invariant
@@ -438,10 +438,6 @@ files, both red on base): 9.3 s of wall time, 6.3 s of CPU — the worktree,
 `pr premerge`, not before every commit.
 
 ## Wiring into a repository — step by step
-
-How to sort out an old spec's requirements (OpenSpec, a requirements
-document) when switching — an outcome for each, check by breaking, what is
-removed without a test — `migration.md` next to this file.
 
 The scripts and modules come from the project's package — `@miroshnik/elves`
 in `devDependencies`, its version committed with the project. The scripts run

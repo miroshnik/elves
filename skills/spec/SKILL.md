@@ -58,9 +58,9 @@ skill directory: the project's package version is pinned for CI.
 | Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports (in CI — the run's `docs-spec` artifact) |
 | Asked for documentation, "what does the system do" | `spec-doc <report> --stdout` — one document, files aren't touched |
 | Asked which requirements a PR removed | `spec-diff` — the «Removed» list comes first |
-| A project moves to a test spec | section "Wiring into a repository": installing the flow, scripts under Bun, workflow; migrating the old spec's requirements — `migration.md` (outcomes, removal categories, "the spec fell behind the code") |
+| A project moves to a test spec | section "Wiring into a repository": installing the flow, scripts under Bun, workflow |
 | A convention for all items (mutations, routes, files) | `invariant` in `tests/standards/<name>/<name>.test.ts` — section "Checks" |
-| Prove that a check can fail (migrating an old spec, a "covered" review) | `spec-break` — a breakage aimed at the check, one per run |
+| Prove that a check can fail (an inherited test, a "covered" review) | `spec-break` — a breakage aimed at the check, one per run |
 | After running all tests and shards | `spec-claims` — every entry point is called by a capability test; its report goes to `spec-doc` together with the runner reports |
 | spec-doc warns that `names.exceptions` «isn't read — names aren't exceptions any more, delete it» | delete that directory or file (#447) |
 
@@ -178,7 +178,7 @@ in `devDependencies`, committed with its version: the scripts run as
 `oven-sh/setup-bun@v2`); the modules the project's tests and config import
 (`@miroshnik/elves/spec/harness`, `…/spec/architecture`,
 `…/spec/lint-config`) are the TypeScript sources, loaded under Bun. Each
-step with its details — `reference.md`, "Wiring into a repository"; an old spec's requirements — `migration.md`.
+step with its details — `reference.md`, "Wiring into a repository".
 
 1. **Install** at the project root, the result into a commit:
    `bunx @miroshnik/elves install` — the package version, the manifest, the
