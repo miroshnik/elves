@@ -191,7 +191,7 @@ describe("У каждого факта один дом: текст одного 
     const repeats = (all: Doc[]) => repeatsOf(all[0]!, indexOf(all));
 
     it("one-home.md называет дом каждого вида знания", () => {
-      const rows = read("tests/standards/documents/one-home.md").split("\n").filter((l) => l.startsWith("|"));
+      const rows = read("tests/standards/documents/one-home.md").split("\n").filter((l) => l.startsWith("|")).map((l) => l.replace(/ +/g, " "));
       expect(HOMES.filter((h) => !rows.includes(`| ${h.holds} | ${h.home} |`)).map((h) => h.home)).toEqual([]);
     });
 
