@@ -188,7 +188,7 @@ describe("Правило ESLint живёт в папке своего станд
     writeTree(dir, {
       "example.test.mts": `import { eslintLinter } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};\n\nconst linter = eslintLinter();\nawait linter.ready();\n`,
       "tsconfig.json": JSON.stringify({
-        compilerOptions: { strict: true, target: "es2022", module: "nodenext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: true, typeRoots: [TYPES], types: ["node"] },
+        compilerOptions: { strict: true, target: "es2022", module: "nodenext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: true, typeRoots: [TYPES], types: ["bun"] },
         files: ["example.test.mts"],
       }),
     });
