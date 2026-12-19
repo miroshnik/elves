@@ -432,8 +432,10 @@ export function snapshot(root: string): Record<string, string> {
       const p = path.join(dir, e.name);
       const rel = path.relative(root, p);
       if (e.isSymbolicLink()) out[rel] = `-> ${readlinkSync(p)}`;
-      else if (e.isDirectory()) ((out[`${rel}/`] = ""), walk(p));
-      else out[rel] = readFileSync(p, "utf8");
+      else if (e.isDirectory()) {
+        out[`${rel}/`] = "";
+        walk(p);
+      } else out[rel] = readFileSync(p, "utf8");
     }
   };
   walk(root);

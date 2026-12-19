@@ -5977,8 +5977,12 @@ const TEST_FILE =
 const isTestFile = (p: string) => new RegExp(`^${TEST_FILE.source}$`).test(p);
 
 /** Terminal escape sequences: OSC (`ESC ] … BEL|ESC \\`, links), CSI (`ESC [ … letter`, colors, erasing), two-byte ones. */
-const ANSI =
-  /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\-_]/g;
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const ANSI = new RegExp(
+  `${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}\\[[0-?]*[ -/]*[@-~]|${ESC}[@-Z\\\\-_]`,
+  "g",
+);
 
 /**
  * The files a failed job's log names (#650): a failed test's file — in its failure line (Playwright) or in the file
@@ -9219,14 +9223,15 @@ export function cmdTaskFinish(
     const now = restCall(io, ["api", `repos/${slug}/pulls/${pr}`]);
     if ((now.body ?? "").trim() === body.trim())
       io.out(`= PR #${pr} into ${base}: the body is current`);
-    else
-      (rest(io, `repos/${slug}/pulls/${pr}`, {
+    else {
+      rest(io, `repos/${slug}/pulls/${pr}`, {
         method: "PATCH",
         payload: { body },
-      }),
-        io.out(
-          `+ PR #${pr} into ${base}: the body updated — spec-diff and Closes #${number}`,
-        ));
+      });
+      io.out(
+        `+ PR #${pr} into ${base}: the body updated — spec-diff and Closes #${number}`,
+      );
+    }
   } else {
     const type = taskBranch(branch)!.type;
     const title =
@@ -13116,7 +13121,7 @@ function canonicalRepo(io: Io, slug: string): string {
       ["api", "graphql", "--input", "-"],
       JSON.stringify({ query: Q.RepoName, variables: { owner, name } }),
     );
-    let current: unknown = null;
+    let current: unknown;
     try {
       current = JSON.parse(out)?.data?.repository?.nameWithOwner;
     } catch {

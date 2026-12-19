@@ -112,8 +112,6 @@ const tail = (n: number, batch: string) =>
 /** Готовая команда ответа на вопрос k задачи n — в строке «Questions:» `task show`. */
 const answerCmd = (n: number, k: number) =>
   `${RUN}task answer ${n} ${k} '<answer>' --repo miroshnik/elves, auto mode — with --auto`;
-const optionId = (f: FakeGitHub, name: string) =>
-  f.field("Status").options.find((o: { name: string }) => o.name === name).id;
 const statusSet = (f: FakeGitHub) =>
   byOp(f, "SetItemStatus").map((m) => [
     f.items().find((it) => it.id === m.itemId)?.content.number,

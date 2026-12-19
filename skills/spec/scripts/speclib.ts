@@ -310,14 +310,16 @@ function readReport(file: string): Report {
     try {
       return { kind: "junit", root: parseXml(text) };
     } catch (e) {
-      throw new Error(`${file}: ${(e as Error).message}`);
+      throw new Error(`${file}: ${(e as Error).message}`, { cause: e });
     }
   }
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch (e) {
-    throw new Error(`${file}: neither JSON nor XML (${(e as Error).message})`);
+    throw new Error(`${file}: neither JSON nor XML (${(e as Error).message})`, {
+      cause: e,
+    });
   }
   if (data && typeof data === "object" && "suites" in data && "config" in data)
     return { kind: "playwright", data: data as Json };

@@ -2091,7 +2091,7 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
 /** A session's subagent transcripts: <dir>/<sid>/subagents/**\/*.jsonl. */
 function subagentFiles(file: string): string[] {
   const sdir = path.join(file.slice(0, -6), "subagents");
-  let isDir = false;
+  let isDir: boolean;
   try {
     isDir = statSync(sdir).isDirectory();
   } catch {
@@ -3502,10 +3502,14 @@ export function computeFact(
     }
     firstTs = firstTs === null ? sFirst : Math.min(firstTs, sFirst!);
     lastTs = lastTs === null ? sLast : Math.max(lastTs, sLast!);
-    if (sFirstTop !== null && (preAt === null || sFirst! < preAt))
-      ((preAt = sFirst!), (preamble = sFirstTop));
-    if (sLastTop !== null && (endAt === null || sLast! > endAt))
-      ((endAt = sLast!), (ctxEnd = sLastTop));
+    if (sFirstTop !== null && (preAt === null || sFirst! < preAt)) {
+      preAt = sFirst!;
+      preamble = sFirstTop;
+    }
+    if (sLastTop !== null && (endAt === null || sLast! > endAt)) {
+      endAt = sLast!;
+      ctxEnd = sLastTop;
+    }
     // intervals of parallel agents overlap: the session's hours and their split by branch — by the union, like the total
     const sessUnion = mergeIntervals(sessIv).reduce(
       (acc, [a, b]) => acc + (b - a),
@@ -5114,7 +5118,7 @@ function flowUniverse(skillsDir = SKILLS_DIR): Universe {
   const scripts: [string, string][] = [];
   for (const skill of FLOW_SKILLS) {
     const dir = path.join(skillsDir, skill, "scripts");
-    let names: string[] = [];
+    let names: string[];
     try {
       names = readdirSync(dir).sort();
     } catch {
@@ -5264,7 +5268,10 @@ export function usageSummary(
         row.calls++;
         res.total++;
         if (agent > 0) row.sub++;
-        if (kind === "help") (row.help++, res.help++);
+        if (kind === "help") {
+          row.help++;
+          res.help++;
+        }
         if (!known) unknown.add(key);
       } else if (kind === "read") {
         if (!own(detail, paths)) add(res.reads, what);
@@ -5392,7 +5399,10 @@ function loadUsage(files: string[], since: number): UsageSession[] {
     out.push(s);
   }
   for (const f of Object.keys(files_))
-    if (!existsSync(f)) (delete files_[f], (changed = true));
+    if (!existsSync(f)) {
+      delete files_[f];
+      changed = true;
+    }
   if (changed) saveJson(file, { sig, files: files_ });
   return out;
 }
@@ -5432,8 +5442,10 @@ function cmdUsage(args: UsageArgs): void {
   const files = new Set<string>();
   for (const full of repos) {
     for (const f of transcriptFilesIn(pathsOf(full))) files.add(f);
-    for (const f of pinnedTranscripts(full, pins))
-      (files.add(f), pinned.set(f, full));
+    for (const f of pinnedTranscripts(full, pins)) {
+      files.add(f);
+      pinned.set(f, full);
+    }
   }
   const inputs: UsageInput[] = [];
   for (const s of loadUsage([...files].sort(), since)) {

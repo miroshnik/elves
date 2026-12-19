@@ -826,7 +826,9 @@ async function loadModel(root: string): Promise<Model | null> {
   try {
     mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
   } catch (e) {
-    throw new Error(`model ${MODEL} doesn't load: ${(e as Error).message}`);
+    throw new Error(`model ${MODEL} doesn't load: ${(e as Error).message}`, {
+      cause: e,
+    });
   }
   const m = mod.default as Model | undefined;
   if (

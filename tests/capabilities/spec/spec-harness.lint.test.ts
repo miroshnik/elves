@@ -22,7 +22,7 @@ import type {
   Linter,
 } from "../../../skills/spec/scripts/harness.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { runScript, SCRIPTS, tmpDir, writeTree } from "../../lib/spec.ts";
+import { runScript, tmpDir, writeTree } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 

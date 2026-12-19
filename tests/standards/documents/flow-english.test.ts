@@ -62,7 +62,7 @@ function flowDocs(): Doc[] {
 }
 
 /** Строки с кириллицей: «номер: строка». */
-export function cyrillicLines(text: string): string[] {
+function cyrillicLines(text: string): string[] {
   return text
     .split("\n")
     .flatMap((line, i) =>

@@ -250,7 +250,7 @@ describe("Названия берутся из исходников парсер
       "@sealed class Fixture { constructor(@inject() private x: X) {} accessor n = 1; }",
       "/** Проза. */",
       'it.each<Array<[string]>>([["a"]])("с аргументом типа %s", () => {});',
-      'describe("набор", () => { /** Проза вложенного. */ it(\"вложенный\", () => { const t = `${/* } */ "`"}`; }); });',
+      'describe("набор", () => { /** Проза вложенного. */ it("вложенный", () => { const t = `${/* } */ "`"}`; }); });',
     ].join("\n");
     expect(names(ts)).toEqual([
       "после условия",
