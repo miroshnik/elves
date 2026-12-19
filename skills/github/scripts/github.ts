@@ -4379,8 +4379,10 @@ function guestWhy(agents: Map<string, Subagent>, host: string): string | null {
 /**
  * An executor's transcript as the queue reads it (#927, `TranscriptFacts`): the minutes since the latest write of it or
  * of its descendants (a foreground subagent's work is the executor's call); its tool calls without a result — the
- * latest named, its input clipped and a password in a URL masked (the incident's call carried one); its last message a
- * text without a tool call — it answered. Not among the session's subagents or no transcript — null.
+ * latest named, its input clipped and a password in a URL masked (the incident's call carried one); it answered — its
+ * last message a text without a tool call, or a `SubagentHandback` call with its result (#948). Only the conversation's
+ * records are read: an `api-request-*` one repeats the history, its calls long since answered. Not among the session's
+ * subagents or no transcript — null.
  */
 function transcriptFacts(agents: Map<string, Subagent>, id: string): TranscriptFacts | null {
   const own = agents.get(id);
@@ -4397,6 +4399,7 @@ function transcriptFacts(agents: Map<string, Subagent>, id: string): TranscriptF
     }
   }
   const pending = new Map<string, string>();
+  const handbacks = new Set<string>();
   let answered = false;
   let text: string;
   try {
@@ -4411,17 +4414,25 @@ function transcriptFacts(agents: Map<string, Subagent>, id: string): TranscriptF
     } catch {
       continue;
     }
-    const content = entry?.message?.content;
+    if (entry?.type !== "assistant" && entry?.type !== "user") continue;
+    const raw = entry.message?.content;
+    const content = typeof raw === "string" ? [{ type: "text", text: raw }] : raw;
     if (!Array.isArray(content)) continue;
-    if (entry.message.role === "assistant") {
+    if (entry.type === "assistant") {
       const calls = content.filter((c: Any) => c?.type === "tool_use" && typeof c.id === "string");
+      for (const c of calls) if (c.name === "SubagentHandback") handbacks.add(c.id);
       for (const c of calls) pending.set(c.id, `${c.name} ${clip(JSON.stringify(c.input ?? {}).replace(/\/\/[^/\s"@]+:[^/\s"@]+@/g, "//***:***@"))}`);
       if (calls.length) answered = false;
       else if (content.some((c: Any) => c?.type === "text" && String(c.text ?? "").trim())) answered = true;
     } else {
       // a message to it after its answer (SendMessage) — it works again
-      answered = false;
-      for (const c of content) if (c?.type === "tool_result") pending.delete(c.tool_use_id);
+      if (content.some((c: Any) => c?.type !== "tool_result")) answered = false;
+      for (const c of content) {
+        if (c?.type !== "tool_result") continue;
+        pending.delete(c.tool_use_id);
+        // a refused handback reached nobody — it still works
+        if (handbacks.has(c.tool_use_id) && c.is_error !== true) answered = true;
+      }
     }
   }
   return { minutes: Math.max(0, Math.floor((Date.now() - written) / 60_000)), call: [...pending.values()].at(-1) ?? null, answered: answered && pending.size === 0 };
