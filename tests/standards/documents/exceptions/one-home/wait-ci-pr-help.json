@@ -1,5 +1,0 @@
-{
-  "item": "wait-ci pr --help",
-  "issue": 966,
-  "reason": "повторы на 2026-12-19 — 4: skills/ci-wait/SKILL.md (1), wait-ci issue --help (1), wait-ci merged --help (1), wait-ci status --help (1)"
-}

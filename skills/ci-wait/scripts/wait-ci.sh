@@ -29,8 +29,7 @@ set -uo pipefail
 # pipeline (#495): `help "$m" | { read -r line; … }` — the reader leaves after one line, bash writes stdout line by line,
 # and the writer got SIGPIPE under load; with pipefail the last mode's 141 broke the && chain, and the tail was lost
 help() {
-  local m synopsis exits=("Exit: 0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR or a wrong call — the outcome is the exit code; stdout — a state" \
-    "line when the state changes and the final line RESULT: PASS|FAIL|TIMEOUT|ERROR …, stderr — gh errors and notes.")
+  local m synopsis exits="Exit codes — wait-ci --help."
   case "${1:-}" in
     pr) printf '%s\n' \
       "wait-ci pr <N> [--repo owner/repo] [--interval 30] [--timeout 1800] [--expect 0] [--wait-all]" "" \
@@ -38,27 +37,29 @@ help() {
       "workflow that, by its on: at the head SHA, fires on the PR (needs bun). A conflict with the base — ERROR once the next" \
       "poll of the same head confirms it: CI won't start on such a PR; right after a push GitHub still reports the previous" \
       "head's conflict. The first failed check — FAIL right away; --wait-all — FAIL when all have finished." \
-      "${exits[@]}" "" "Examples:" "  wait-ci pr 57" "  wait-ci pr 57 --repo octo/app --timeout 3600 --wait-all" ;;
+      "$exits" "" "Examples:" "  wait-ci pr 57" "  wait-ci pr 57 --repo octo/app --timeout 3600 --wait-all" ;;
     status) printf '%s\n' \
       "wait-ci status <sha> [--repo owner/repo] [--context <name>] [--interval 20] [--timeout 1200] [--expect 0] [--wait-all]" "" \
       "Waits for all checks of a commit: commit statuses (hosting, external services) and check-runs (GitHub Actions)." \
       "--context — one check by name, among both. The SHA is the full one, from git." \
-      "${exits[@]}" "" "Examples:" "  wait-ci status \"\$(git rev-parse HEAD)\"" "  wait-ci status \"\$(git rev-parse HEAD)\" --context Vercel --timeout 600" ;;
+      "$exits" "" "Examples:" "  wait-ci status \"\$(git rev-parse HEAD)\"" "  wait-ci status \"\$(git rev-parse HEAD)\" --context Vercel --timeout 600" ;;
     merged) printf '%s\n' \
       "wait-ci merged <N> [--repo owner/repo] [--context <name>] [--interval 20] [--timeout 1200] [--expect 0] [--wait-all]" "" \
       "Waits for all checks of the PR's merge commit (like status): takes the SHA from the PR itself — don't look it up" \
       "after the merge. PR not merged — ERROR." \
-      "${exits[@]}" "" "Examples:" "  wait-ci merged 57" "  wait-ci merged 57 --context Vercel" ;;
+      "$exits" "" "Examples:" "  wait-ci merged 57" "  wait-ci merged 57 --context Vercel" ;;
     issue) printf '%s\n' \
       "wait-ci issue <N> [--repo owner/repo] [--interval 60] [--timeout 7200]" "" \
       "Waits for an issue to close — the bug on a red main (github pr premerge, main red): PASS when it is closed; no such" \
       "issue — ERROR." \
-      "${exits[@]}" "" "Examples:" "  wait-ci issue 61" ;;
+      "$exits" "" "Examples:" "  wait-ci issue 61" ;;
     *) printf '%s\n' \
       "wait-ci — waiting for the checks of a PR or a commit with visible progress and the full set of outcomes; the" \
       "repository — --repo owner/repo (as in the github scripts), otherwise GH_REPO or the current directory's." ""
       for m in pr status merged issue; do synopsis=$(help "$m"); printf '  %s\n' "${synopsis%%$'\n'*}"; done
-      printf '%s\n' "" "wait-ci <command> --help — the command's details and examples" ;;
+      printf '%s\n' "" "Exit: 0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR or a wrong call — the outcome is the exit code; stdout — a state line when" \
+        "the state changes and the final line RESULT: PASS|FAIL|TIMEOUT|ERROR …, stderr — gh errors and notes." \
+        "" "wait-ci <command> --help — the command's details and examples" ;;
   esac
 }
 usage() { help "${mode:-}" >&2; exit 3; }

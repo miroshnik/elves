@@ -17,8 +17,10 @@ interface Doc {
 }
 /** Файлы ядра канона: оба грузятся в каждую сессию, поэтому бюджет у них общий. */
 const CORE_FILES = ["AGENTS.md", "claude/CLAUDE.md"];
-/** Половина прежних 3 000 + 700 слов (#846): правило с механизмом — строка, суждение — короткий список (canon-rules). */
-const CORE_LIMIT = 1850;
+/** Прежний полный бюджет — 3 000 + 700 слов; половина его (#846) — потолок, до которого бюджет поднимать нельзя. */
+const CORE_HALF = (3000 + 700) / 2;
+/** Достигнутое в #966: правило с механизмом — строка, суждение — короткий список (canon-rules). */
+const CORE_LIMIT = 1831;
 const SKILL_LIMIT = 2500;
 /** Лимит Agent Skills на описание скилла: длиннее — список скиллов его обрезает. */
 const DESCRIPTION_LIMIT = 1024;
@@ -34,10 +36,10 @@ const SKILLS: Doc[] = readdirSync(path.join(ROOT, "skills"))
  * справка не растёт, а задача, которая её ужала, опускает и число.
  */
 const REFERENCE_LIMITS: Record<string, number> = {
-  "docs/bun.md": 473,
-  "docs/ci-concurrency.md": 609,
-  "docs/parallel-checkouts.md": 1987,
-  "docs/testing.md": 3172,
+  "docs/bun.md": 267,
+  "docs/ci-concurrency.md": 339,
+  "docs/parallel-checkouts.md": 739,
+  "docs/testing.md": 1481,
   "skills/github/reference.md": 20623,
   "skills/spec/canon.md": 2394,
   "skills/spec/checks.md": 5378,
@@ -127,9 +129,9 @@ const described = (description: string): Doc => ({ file: "skills/x/SKILL.md", te
 
 describe("Ядро канона и SKILL.md умещаются в бюджет слов, описание скилла — в лимит Agent Skills", () => {
   it("Канон и файл Claude Code вместе не длиннее половины прежнего бюджета", () => {
-    expect(CORE_LIMIT).toBe((3000 + 700) / 2);
-    expect(() => checkCore(canon(1851))).toThrow("1851 слов при бюджете 1850");
-    expect(() => checkCore(canon(1850))).not.toThrow();
+    expect(CORE_LIMIT).toBeLessThanOrEqual(CORE_HALF);
+    expect(() => checkCore(canon(1832))).toThrow("1832 слов при бюджете 1831");
+    expect(() => checkCore(canon(1831))).not.toThrow();
     expect(wordsOf(CORE[0]!.text)).toBeLessThanOrEqual(CORE_LIMIT);
   });
 
@@ -149,7 +151,7 @@ describe("Ядро канона и SKILL.md умещаются в бюджет �
     key: (d) => d.file,
     name: (d) => `${d.file} вместе не длиннее ${d.limit} слов`,
     check: checkCore,
-    violator: { name: "канон длиннее 1 850 слов", item: canon(1851) },
+    violator: { name: "канон длиннее 1 831 слова", item: canon(1832) },
     includes: ["AGENTS.md + claude/CLAUDE.md"],
   });
 

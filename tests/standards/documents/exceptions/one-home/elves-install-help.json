@@ -1,5 +1,0 @@
-{
-  "item": "elves install --help",
-  "issue": 966,
-  "reason": "повторы на 2026-12-19 — 9: docs/installation.md (7), AGENTS.md (1), README.md (1)"
-}
