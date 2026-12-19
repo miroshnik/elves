@@ -929,7 +929,7 @@ describe("Страницы собираются и отдаются артефа
 
   it("`SKILL.md`, `reference.md` и `canon.md` скилла `spec` называют источником спеки дерево `tests/` и собранный `docs/spec`, без ветки `spec`", () => {
     const skill = (name: string) => readFragmentFile(`skills/spec/${name}`);
-    expect(skill("SKILL.md")).toContain("| Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports");
+    expect(skill("SKILL.md").replace(/ +/g, " ")).toContain("| Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports");
     expect(skill("canon.md")).toContain("`docs/spec` isn't committed: the spec is read in the `tests/` tree, the\n  pages are built from a run's reports");
     expect(skill("reference.md")).toContain("## `docs/spec` — built, not committed, not published\n");
     const stale = /spec-publish|`spec` branch|origin\/spec|tests\.json|--spec-branch|spec-run --tree/;

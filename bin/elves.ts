@@ -1,5 +1,5 @@
 #!/bin/sh
-':' //; exec bun --no-env-file "$0" "$@"
+//usr/bin/env >/dev/null; exec bun --no-env-file "$0" "$@"
 /**
  * elves — installs the flow: the shared rules, references and all Elves skills into a project or onto the machine;
  * checks whether an install has fallen behind the latest Elves release, updates it and cuts a release.
