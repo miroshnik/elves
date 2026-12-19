@@ -6,7 +6,7 @@
 
 **A development flow for AI agents: deterministic checks instead of prose specs.**
 
-For Claude Code, Bun and GitHub · another agent — [a short guide](docs/other-agents.md)
+For Claude Code, Bun and GitHub
 
 [![CI](https://github.com/miroshnik/elves/actions/workflows/ci.yml/badge.svg)](https://github.com/miroshnik/elves/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/miroshnik/elves?sort=date&label=release)](https://github.com/miroshnik/elves/releases)
@@ -152,7 +152,6 @@ For people:
 
 - [`docs/installation.md`](docs/installation.md) — what goes into a project and onto the machine, the session hook and the sandbox, the mode and the language, releases, the package in a project, working from a clone.
 - [`docs/prompt-cache.md`](docs/prompt-cache.md) — Claude Code's prompt cache TTL: 5 minutes or the hour, and when the hour pays off.
-- [`docs/other-agents.md`](docs/other-agents.md) — another agent instead of Claude Code: what to connect by hand and what doesn't work.
 
 ## Repository layout
 

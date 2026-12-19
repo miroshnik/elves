@@ -6,14 +6,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setDe
 import { BYPASSES } from "../../../skills/github/scripts/bypasses.ts";
 import { sources } from "../../../skills/spec/scripts/harness.ts";
 import { PACKAGE_BUNX } from "../../../skills/spec/scripts/package-run.ts";
-import { bareClone, BIN, elves, elvesPackage, bunxPackage, bunxServesPackages, loadedAtStart, npmPackage, pluginHooks, previousHooks, REPO, runPluginHook, sandbox, snapshot, type ElvesPackage, type PluginHook, type Sandbox } from "../../lib/elves.ts";
+import { bareClone, BIN, elves, elvesPackage, bunxPackage, bunxServesPackages, loadedAtStart, machineManifest, npmPackage, pluginHooks, previousHooks, previousMachine, pluginRoot, REPO, runPluginHook, sandbox, SKILLS, snapshot, type ElvesPackage, type PluginHook, type Sandbox } from "../../lib/elves.ts";
 import { npmRegistry, type Registry } from "../../lib/registry.ts";
 import { tmpDir, writeTree } from "../../lib/spec.ts";
 import { SPAWN_TIMEOUT, unprivilegedOwns } from "../../lib/spawn.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
-const SKILLS = ["ci-wait", "est", "github", "slot", "spec", "task-env"];
 /** Версия пакета релиза, которым ставится флоу, — `2026.1015.1` у тега `v2026.10.15.1`. */
 const VERSION = "2026.1015.1";
 
@@ -69,11 +68,11 @@ function bunProject(fields: Record<string, unknown> = {}) {
 }
 
 /**
- * Проект тонкий (#552): в репозитории — версия пакета `@miroshnik/elves` для харнесса, spec-скриптов и CI, манифест, шим
- * очереди и блок AGENTS.md; канон и скиллы — на машине. Обновление проекта — подъём версии, а не копия на тысячи строк.
+ * Проект тонкий (#552): в репозитории — версия пакета `@miroshnik/elves` для харнесса, spec-скриптов и CI, манифест и шим
+ * очереди; канон и скиллы — на машине. Обновление проекта — подъём версии, а не копия на тысячи строк.
  */
-describe("В проект — тонкий флоу: версия пакета, манифест, шим slot и блок AGENTS.md, без копии флоу", () => {
-  it("install в проект без флоу ставит devDependency пакета, .agents/elves.json, шим slot и блок AGENTS.md — без копии флоу", () => {
+describe("В проект — тонкий флоу: версия пакета, манифест и шим slot, без копии флоу", () => {
+  it("install в проект без флоу ставит devDependency пакета, .agents/elves.json и шим slot — без копии флоу", () => {
     bunProject();
     const r = elves(sb, ["install"], { bin: release.bin, env: registry.env });
     expect(r.stderr).toBe("");
@@ -86,7 +85,7 @@ describe("В проект — тонкий флоу: версия пакета, 
     expect(JSON.parse(read(path.join(proj, "node_modules/@miroshnik/elves/package.json"))).version).toBe(VERSION);
     expect(JSON.parse(read(path.join(proj, ".agents/elves.json")))).toEqual({ auto: false, language: "en" });
     expect(read(path.join(proj, ".agents/slot.sh"))).toContain("elves slot --for $$");
-    expect(read(path.join(proj, "AGENTS.md"))).toContain("Shared rules — `~/.agents/elves/AGENTS.md` on the machine");
+    expect(gone(path.join(proj, "AGENTS.md"))).toBe(true);
     expect(readdirSync(path.join(proj, ".agents")).sort()).toEqual(["elves.json", "slot.sh"]);
   });
 
@@ -115,7 +114,7 @@ describe("В проект — тонкий флоу: версия пакета, 
     expect(r.code).toBe(0);
     expect(r.stdout).toContain(`package.json — @miroshnik/elves ${VERSION}; no lockfile — install the dependencies: bun install`);
     expect(JSON.parse(read(path.join(proj, "package.json"))).devDependencies).toEqual({ "@miroshnik/elves": VERSION });
-    expect(readdirSync(proj).sort()).toEqual([".agents", ".claude", ".git", ".worktreeinclude", "AGENTS.md", "package.json"]);
+    expect(readdirSync(proj).sort()).toEqual([".agents", ".claude", ".git", ".worktreeinclude", "package.json"]);
   });
 
   it("менеджер пакетов не поставил пакет (нет сети) — версия в package.json, предупреждение с командой, код 0", () => {
@@ -126,10 +125,10 @@ describe("В проект — тонкий флоу: версия пакета, 
     expect(JSON.parse(read(path.join(proj, "package.json"))).devDependencies).toEqual({ "@miroshnik/elves": VERSION });
   });
 
-  /** Ни скриптов, ни тестов на JS — закреплять нечего; канон и скиллы проекту дают машина и блок AGENTS.md. */
-  it("проект без package.json — без devDependency: манифест, шим и блок AGENTS.md", () => {
+  /** Ни скриптов, ни тестов на JS — закреплять нечего; канон и скиллы проекту даёт машина. */
+  it("проект без package.json — без devDependency: манифест и шим", () => {
     expect(elves(sb, ["install"], { bin: release.bin }).code).toBe(0);
-    expect(readdirSync(proj).sort()).toEqual([".agents", ".claude", ".git", ".worktreeinclude", "AGENTS.md"]);
+    expect(readdirSync(proj).sort()).toEqual([".agents", ".claude", ".git", ".worktreeinclude"]);
     expect(readdirSync(path.join(proj, ".agents")).sort()).toEqual(["elves.json", "slot.sh"]);
   });
 
@@ -142,39 +141,32 @@ describe("В проект — тонкий флоу: версия пакета, 
     expect(JSON.parse(read(path.join(proj, "package.json")))).toEqual({ name: "app", private: true });
   });
 
-  it("в AGENTS.md проекта — блок со ссылкой на канон машины: свой текст проекта на месте, повторная установка блок не дублирует", () => {
-    const file = path.join(proj, "AGENTS.md");
-    writeFileSync(file, "# Проект\n\nСвои правила.\n");
-    install();
-    install();
-    const text = read(file);
-    expect(text.match(/<!-- elves:begin/g)).toHaveLength(1);
-    expect(text).toContain("`~/.agents/elves/AGENTS.md`");
-    expect(text).toContain("# Проект\n\nСвои правила.\n");
-    // блок с другим текстом — другого релиза или правленный руками: check его называет, установка заменяет по маркерам
-    writeFileSync(file, text.replace("Skills — `~/.agents/skills/`.", "Skills — elsewhere."));
-    expect(elves(sb, ["check"])).toMatchObject({ code: 1, stdout: expect.stringContaining("  ~ AGENTS.md\n") });
-    install();
-    expect(read(file)).toBe(text);
+  /**
+   * Канон Claude Code берёт из `~/.claude/rules` (#957): блок со ссылкой на него в AGENTS.md нужен был другим агентам.
+   * Блок прежней версии убирает `update` (capability `elves#update`).
+   */
+  it("`elves install` в проекте не пишет в `AGENTS.md` блок со ссылкой на канон машины: файл проекта — как был, без него — не появляется", () => {
+    expect(install().code).toBe(0);
+    expect(gone(path.join(proj, "AGENTS.md"))).toBe(true);
+    const text = "# Проект\n\nСвои правила.\n";
+    writeFileSync(path.join(proj, "AGENTS.md"), text);
+    expect(install().code).toBe(0);
+    expect(read(path.join(proj, "AGENTS.md"))).toBe(text);
+    expect(elves(sb, ["check"]).code).toBe(0);
   });
 
   /**
    * Подпись файлов установки — команда из npm (#559): пакет из npm — сам релиз, а `bunx github:miroshnik/elves` —
    * запасной путь в docs/installation.md.
    */
-  it("блок AGENTS.md, шим очереди и блок .gitignore подписаны командой из npm — bunx @miroshnik/elves install, а не bunx github:", () => {
+  it("шим очереди и блок .gitignore подписаны командой из npm — bunx @miroshnik/elves install, а не bunx github:", () => {
     writeFileSync(path.join(proj, ".gitignore"), ".agents/\n");
     expect(install().code).toBe(0);
-    for (const file of ["AGENTS.md", ".agents/slot.sh", ".gitignore"]) {
+    for (const file of [".agents/slot.sh", ".gitignore"]) {
       const text = read(path.join(proj, file));
       expect(text).toContain("`bunx @miroshnik/elves install`");
       expect(text).not.toContain("github:");
     }
-  });
-
-  it("без AGENTS.md в проекте — файл создаётся с одним блоком", () => {
-    install();
-    expect(read(path.join(proj, "AGENTS.md"))).toMatch(/^<!-- elves:begin[^]*<!-- elves:end -->\n$/);
   });
 
   /**
@@ -194,7 +186,6 @@ describe("В проект — тонкий флоу: версия пакета, 
     expect(r.status).toBe(0);
     expect(JSON.parse(read(path.join(proj, ".agents/elves.json")))).toEqual({ auto: false, language: "en" });
     expect(read(path.join(proj, ".agents/slot.sh"))).toContain("elves slot --for $$");
-    expect(read(path.join(proj, "AGENTS.md"))).toContain("`~/.agents/elves/AGENTS.md`");
   });
 
   it("корень установки — корень git-репозитория, даже при запуске из подкаталога", () => {
@@ -207,7 +198,7 @@ describe("В проект — тонкий флоу: версия пакета, 
 
 /**
  * Песочница агента не пускает запись в `.claude/skills` (Seatbelt у Claude Code — EPERM): установка на машину
- * обрывается на симлинках, когда копии в `~/.agents/skills` уже легли. Тест закрывает каталог правами — отказ тот же
+ * обрывается на каталоге плагина. Тест закрывает каталог правами — отказ тот же
  * по сути (EACCES); под root права не запрещают ничего — установщик идёт от непривилегированного пользователя (#598).
  */
 describe("Отказ в записи посреди установки — понятная строка вместо стека, повтор доводит установку", () => {
@@ -215,7 +206,6 @@ describe("Отказ в записи посреди установки — по�
   const lock = () => (mkdirSync(skillsDir(), { recursive: true }), unprivilegedOwns(skillsDir()), chmodSync(skillsDir(), 0o555));
   const install = (args: string[]) => elves(sb, ["install", ...args], { unprivileged: true });
   const update = () => elves(sb, ["update", "-g"], { unprivileged: true });
-  // машина с Claude Code: симлинки скиллов ставятся в ~/.claude/skills
   beforeEach(() => (mkdirSync(path.join(home, ".claude"), { recursive: true }), unprivilegedOwns(tmp)));
   // каталог без права записи не удалить — права возвращаются до уборки песочницы
   afterEach(() => existsSync(skillsDir()) && chmodSync(skillsDir(), 0o755));
@@ -229,21 +219,28 @@ describe("Отказ в записи посреди установки — по�
     expect(r.stderr).not.toMatch(/\n\s+at /);
   });
 
-  it("повтор после отказа на ~/.claude/skills доводит установку: скиллы признаны своими, симлинки на месте, предупреждения «isn't an Elves skill» нет", () => {
-    lock();
-    install(["-g"]);
-    chmodSync(skillsDir(), 0o755);
+  it("отказ оставляет машину прошлой раскладки рабочей: плагин, правила и ссылки скиллов — как были", () => {
+    expect(install(["-g"]).code).toBe(0);
+    previousMachine(home);
+    unprivilegedOwns(tmp);
+    chmodSync(skillsDir(), 0o555);
+    const before = snapshot(home);
+    expect(update().code).toBe(2);
+    expect(snapshot(home)).toEqual(before);
+  });
+
+  it("обрыв посреди копии: манифест уже в каталоге плагина, файлов флоу нет — повтор признаёт каталог своим и доводит установку", () => {
+    expect(install(["-g"]).code).toBe(0);
+    const whole = snapshot(home);
+    for (const f of readdirSync(pluginRoot(home)).filter((n) => n !== ".agents")) rmSync(path.join(pluginRoot(home), f), { recursive: true });
     const r = install(["-g"]);
-    expect(r.code).toBe(0);
-    expect(r.stderr).not.toContain("isn't an Elves skill");
-    expect(readlinkSync(path.join(skillsDir(), "elves"))).toBe("../../.agents/elves");
-    for (const s of SKILLS) expect(readlinkSync(path.join(home, ".agents/skills", s))).toBe(`../elves/skills/${s}`);
-    expect(JSON.parse(read(path.join(home, ".agents/elves.json"))).skills).toEqual(SKILLS);
+    expect({ code: r.code, warned: r.stderr.includes("isn't the Elves plugin") }).toEqual({ code: 0, warned: false });
+    expect(snapshot(home)).toEqual(whole);
   });
 
   it("update -g: нет права писать в ~/.claude/skills — код 2, та же строка с командой update -g", () => {
     install(["-g"]);
-    rmSync(path.join(skillsDir(), "elves"));
+    rmSync(path.join(skillsDir(), "elves"), { recursive: true });
     chmodSync(skillsDir(), 0o555);
     const r = update();
     expect(r.code).toBe(2);
@@ -251,7 +248,7 @@ describe("Отказ в записи посреди установки — по�
     expect(r.stderr).toContain("bunx @miroshnik/elves update -g");
   });
 
-  it("симлинк, который уже ведёт куда надо, установка не пересоздаёт: ~/.claude/skills без права записи не мешает повтору без нового скилла", () => {
+  it("копию, которая уже совпадает, установка не переписывает: ~/.claude/skills без права записи не мешает повтору без изменений", () => {
     install(["-g"]);
     chmodSync(skillsDir(), 0o555);
     expect(install(["-g"]).code).toBe(0);
@@ -589,45 +586,42 @@ describe("Проверки проекта идут очередью машины
  * диалога внешних импортов и во всех проектах машины.
  */
 describe("На машину (-g) — канон, скиллы и хук: тонкий проект берёт канон с машины", () => {
-  const canon = () => realpathSync(path.join(home, ".agents/elves/AGENTS.md"));
+  const canon = () => realpathSync(path.join(home, ".claude/skills/elves/AGENTS.md"));
 
   it("скилл, которого больше нет в Elves, при переустановке удаляется; свой скилл на машине не трогается", () => {
-    mkdirSync(path.join(home, ".claude"));
     install(["-g"]);
-    const manifest = path.join(home, ".agents/elves.json");
-    const m = JSON.parse(read(manifest));
-    writeFileSync(manifest, JSON.stringify({ ...m, skills: [...m.skills, "old"] }));
-    writeTree(home, { ".agents/skills/old/SKILL.md": "old", ".agents/skills/mine/SKILL.md": "mine" });
-    symlinkSync("../../.agents/skills/old", path.join(home, ".claude/skills/old"));
+    writeTree(home, { ".claude/skills/elves/skills/old/SKILL.md": "old", ".claude/skills/mine/SKILL.md": "mine", ".agents/skills/mine/SKILL.md": "mine" });
     install(["-g"]);
-    expect(existsSync(path.join(home, ".agents/skills/old"))).toBe(false);
-    expect(existsSync(path.join(home, ".claude/skills/old"))).toBe(false);
+    expect(existsSync(path.join(home, ".claude/skills/elves/skills/old"))).toBe(false);
+    expect(read(path.join(home, ".claude/skills/mine/SKILL.md"))).toBe("mine");
     expect(read(path.join(home, ".agents/skills/mine/SKILL.md"))).toBe("mine");
   });
 
-  it("чужой каталог с именем скилла Elves не перезаписывается — предупреждение", () => {
-    writeTree(home, { ".agents/skills/spec/SKILL.md": "свой spec" });
+  it("чужой каталог на месте плагина не перезаписывается — отказ с причиной, код 2, ничего не поставлено; check -g его называет", () => {
+    writeTree(home, { ".claude/skills/elves/SKILL.md": "свой elves" });
+    const before = snapshot(home);
     const r = install(["-g"]);
-    expect(read(path.join(home, ".agents/skills/spec/SKILL.md"))).toBe("свой spec");
-    expect(r.stderr).toContain(".agents/skills/spec");
+    expect(r).toMatchObject({ code: 2, stderr: "!! ~/.claude/skills/elves already exists and isn't the Elves plugin — left, nothing is installed; move it away to install Elves\n" });
+    expect(elves(sb, ["check", "-g"])).toMatchObject({ code: 1, stdout: expect.stringContaining("  ~ ~/.claude/skills/elves — already exists and isn't the Elves plugin") });
+    expect(elves(sb, ["update", "-g"]).code).toBe(2);
+    expect(snapshot(home)).toEqual(before);
   });
 
-  it("в ~/.agents/elves.json — SHA Elves, из которого поставлено: у клона — его HEAD", () => {
+  it("в манифесте копии — SHA Elves, из которого поставлено: у клона — его HEAD", () => {
     install(["-g"]);
     const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim();
-    expect(JSON.parse(read(path.join(home, ".agents/elves.json"))).sha).toBe(head);
+    expect(JSON.parse(read(machineManifest(home))).sha).toBe(head);
   });
 
   /** Поля проекта (`env`, `batch`, `auto`, `language`) живут в `.agents/elves.json` проекта, у машины их не бывает. */
-  it("install -g пишет в манифест машины только поля установки — source, sha, tag, clone и skills: поля проекта из прежнего манифеста не переносит", () => {
+  it("install -g пишет в манифест машины только поля установки — sha и tag: поля проекта из прежнего манифеста не переносит", () => {
     install(["-g"]);
-    const manifest = path.join(home, ".agents/elves.json");
-    const env = { services: { web: 3000 } };
-    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(read(manifest)), env, batch: true, auto: true, language: "ru" }));
+    const manifest = machineManifest(home);
+    const own = read(manifest);
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(own), env: { services: { web: 3000 } }, batch: true, auto: true, language: "ru" }));
     install(["-g"]);
-    const m = JSON.parse(read(manifest));
-    expect(m.skills).toEqual(SKILLS);
-    expect(Object.keys(m).filter((k) => !["source", "sha", "tag", "clone", "skills"].includes(k))).toEqual([]);
+    expect(read(manifest)).toBe(own);
+    expect(Object.keys(JSON.parse(own)).filter((k) => !["sha", "tag"].includes(k))).toEqual([]);
   });
 
   /**
@@ -638,7 +632,7 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const bin = bunxPackage(path.join(tmp, "bunx"), src.dir, sha);
     expect(elves(sb, ["install", "-g"], { bin }).code).toBe(0);
-    expect(JSON.parse(read(path.join(home, ".agents/elves.json"))).sha).toBe(sha);
+    expect(JSON.parse(read(machineManifest(home))).sha).toBe(sha);
   });
 
   /**
@@ -650,25 +644,23 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const bin = bunxPackage(path.join(tmp, "bunx"), src.dir, sha, "@miroshnik/elves");
     expect(elves(sb, ["install", "-g"], { bin }).code).toBe(0);
-    expect(JSON.parse(read(path.join(home, ".agents/elves.json"))).sha).toBe(sha);
+    expect(JSON.parse(read(machineManifest(home))).sha).toBe(sha);
   });
 
-  it("install -g ставит канон в ~/.agents/elves и симлинки ~/.claude/rules/elves*.md", () => {
-    mkdirSync(path.join(home, ".claude"));
+  /**
+   * Один каталог на машине (#957): прежде копия лежала в `~/.agents/elves`, плагин был ссылкой на неё, а
+   * `~/.agents/skills/<имя>` — ссылками для других агентов.
+   */
+  it("`elves install -g` ставит на машину канон (`~/.claude/rules/elves*.md`) и плагин (`~/.claude/skills/elves`); ссылок `~/.agents/skills/<name>` и каталога `~/.agents/elves` не создаёт", () => {
     expect(install(["-g"]).code).toBe(0);
-    expect(read(path.join(home, ".agents/elves/AGENTS.md"))).toBe(read(path.join(REPO, "AGENTS.md")));
-    expect(read(path.join(home, ".agents/elves/claude/CLAUDE.md"))).toBe(read(path.join(REPO, "claude/CLAUDE.md")));
-    expect(existsSync(path.join(home, ".agents/elves/docs/ci-concurrency.md"))).toBe(true);
-    expect(isLink(path.join(home, ".agents/elves"))).toBe(false);
-    expect(readlinkSync(path.join(home, ".claude/rules/elves.md"))).toBe("../../.agents/elves/AGENTS.md");
-    expect(readlinkSync(path.join(home, ".claude/rules/elves-claude.md"))).toBe("../../.agents/elves/claude/CLAUDE.md");
-    // скиллы — в копии, ~/.agents/skills — ссылки на них; Claude Code берёт их из плагина
-    expect(read(path.join(home, ".agents/elves/skills/spec/SKILL.md"))).toBe(read(path.join(REPO, "skills/spec/SKILL.md")));
-    expect(readlinkSync(path.join(home, ".agents/skills/spec"))).toBe("../elves/skills/spec");
-    expect(readlinkSync(path.join(home, ".claude/skills/elves"))).toBe("../../.agents/elves");
+    const plugin = path.join(home, ".claude/skills/elves");
+    for (const rel of ["AGENTS.md", "claude/CLAUDE.md", "docs/ci-concurrency.md", "skills/spec/SKILL.md"]) expect({ rel, same: read(path.join(plugin, rel)) === read(path.join(REPO, rel)) }).toEqual({ rel, same: true });
+    expect(isLink(plugin)).toBe(false);
+    expect(readlinkSync(path.join(home, ".claude/rules/elves.md"))).toBe("../skills/elves/AGENTS.md");
+    expect(readlinkSync(path.join(home, ".claude/rules/elves-claude.md"))).toBe("../skills/elves/claude/CLAUDE.md");
     expect(readdirSync(path.join(home, ".claude/skills"))).toEqual(["elves"]);
-    // агентов, которых на машине нет, установка не заводит
-    for (const p of [".codex", ".gemini", ".copilot", ".config/opencode", ".config/amp"]) expect(gone(path.join(home, p))).toBe(true);
+    // на машине — только каталог Claude Code: ни ~/.agents, ни каталогов других агентов
+    expect(readdirSync(home)).toEqual([".claude"]);
     expect(existsSync(path.join(proj, ".agents"))).toBe(false);
   });
 
@@ -681,10 +673,10 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     const r = install(["-g"]);
     expect(r.code).toBe(0);
     const rule = path.join(home, ".claude/rules/elves-testing.md");
-    expect(readlinkSync(rule)).toBe("../../.agents/elves/docs/testing.md");
+    expect(readlinkSync(rule)).toBe("../skills/elves/docs/testing.md");
     expect(read(rule)).toStartWith('---\npaths:\n  - "**/*.test.*"\n');
-    expect(r.stdout).toContain(".claude/rules/elves-testing.md → .agents/elves/docs/testing.md (loads with **/*.test.*, **/*.spec.*");
-    expect(readlinkSync(path.join(home, ".claude/rules/elves-ci-concurrency.md"))).toBe("../../.agents/elves/docs/ci-concurrency.md");
+    expect(r.stdout).toContain(".claude/rules/elves-testing.md → .claude/skills/elves/docs/testing.md (loads with **/*.test.*, **/*.spec.*");
+    expect(readlinkSync(path.join(home, ".claude/rules/elves-ci-concurrency.md"))).toBe("../skills/elves/docs/ci-concurrency.md");
     // документ для человека — не правило: без paths: в правила машины не ставится
     expect(gone(path.join(home, ".claude/rules/elves-installation.md"))).toBe(true);
     // check -g называет недостающее правило справки отставанием, install -g ставит его снова
@@ -699,7 +691,7 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
   it("правило справки, которая больше не правило, обновление машины убирает; своё правило пользователя остаётся", () => {
     mkdirSync(path.join(home, ".claude"));
     install(["-g"]);
-    symlinkSync("../../.agents/elves/docs/judgment.md", path.join(home, ".claude/rules/elves-judgment.md"));
+    symlinkSync("../skills/elves/docs/judgment.md", path.join(home, ".claude/rules/elves-judgment.md"));
     writeTree(home, { "rules/mine.md": "мои правила\n" });
     symlinkSync(path.join(home, "rules/mine.md"), path.join(home, ".claude/rules/elves-mine.md"));
     expect(elves(sb, ["check", "-g"]).stdout).toContain("- ~/.claude/rules/elves-judgment.md — the reference is no longer a rule");
@@ -709,19 +701,25 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
   });
 
   // клон — копия пакета в песочнице, настоящий не трогаем
-  it("--link из клона — канон и скиллы машины — симлинки на клон, правка в клоне видна сразу; путь клона — в ~/.agents/elves.json", () => {
+  it("--link из клона — плагин машины — ссылка на клон, правка в клоне видна сразу; манифеста машины нет, клон — как был", () => {
     mkdirSync(path.join(home, ".claude"));
     const clone = elvesPackage(path.join(tmp, "clone"));
     expect(elves(sb, ["install", "-g", "--link"], { bin: clone.bin }).code).toBe(0);
-    expect(realpathSync(path.join(home, ".agents/elves"))).toBe(realpathSync(clone.dir));
     expect(realpathSync(path.join(home, ".claude/rules/elves.md"))).toBe(realpathSync(path.join(clone.dir, "AGENTS.md")));
     expect(realpathSync(path.join(home, ".claude/rules/elves-claude.md"))).toBe(realpathSync(path.join(clone.dir, "claude/CLAUDE.md")));
-    expect(realpathSync(path.join(home, ".agents/skills/spec"))).toBe(realpathSync(path.join(clone.dir, "skills/spec")));
     expect(realpathSync(path.join(home, ".claude/skills/elves"))).toBe(realpathSync(clone.dir));
     expect(readdirSync(path.join(home, ".claude/skills"))).toEqual(["elves"]);
-    expect(realpathSync(JSON.parse(read(path.join(home, ".agents/elves.json"))).clone)).toBe(realpathSync(clone.dir));
+    expect(isLink(path.join(home, ".claude/skills/elves"))).toBe(true);
+    expect(readdirSync(home)).toEqual([".claude"]);
+    expect(clone.repo.git("status", "--porcelain")).toBe("");
     writeFileSync(path.join(clone.dir, "AGENTS.md"), "правка в клоне\n");
     expect(read(path.join(home, ".claude/rules/elves.md"))).toBe("правка в клоне\n");
+    // копия вместо ссылки и обратно: клон не тронут
+    expect(install(["-g"]).code).toBe(0);
+    expect(isLink(path.join(home, ".claude/skills/elves"))).toBe(false);
+    expect(read(path.join(clone.dir, "AGENTS.md"))).toBe("правка в клоне\n");
+    expect(elves(sb, ["install", "-g", "--link"], { bin: clone.bin }).code).toBe(0);
+    expect(realpathSync(path.join(home, ".claude/skills/elves"))).toBe(realpathSync(clone.dir));
   });
 
   /**
@@ -747,11 +745,11 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
 
   /**
    * Плагин Elves (#860): каталог с `.claude-plugin/plugin.json` в `~/.claude/skills/<имя>/` — и симлинк тоже — Claude
-   * Code грузит как `elves@skills-dir` на месте, без маркетплейса и копии в свой кеш. Одна ссылка вместо ссылки на каждый
+   * Code грузит как `elves@skills-dir` на месте, без маркетплейса и копии в свой кеш. Один каталог вместо ссылки на каждый
    * скилл: скиллы `elves:<имя>`, хуки — из `hooks/hooks.json` плагина, а не из `~/.claude/settings.json`, где их надо
    * было сливать с хуками пользователя и сверять; агент исполнителя — тоже его.
    */
-  it("Установка на машину ставит одну ссылку плагина и не пишет хуки в настройки Claude Code", () => {
+  it("Установка на машину ставит один каталог плагина и не пишет хуки в настройки Claude Code", () => {
     const mine = { hooks: [{ type: "command", command: "echo мой хук" }] };
     const settings = JSON.stringify({ model: "opus", hooks: { SessionStart: [mine], Stop: [mine] } });
     writeTree(home, { ".claude/settings.json": settings });
@@ -760,7 +758,6 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     expect(read(path.join(home, ".claude/settings.json"))).toBe(settings);
     expect(readdirSync(path.join(home, ".claude/skills"))).toEqual(["elves"]);
     const plugin = path.join(home, ".claude/skills/elves");
-    expect(readlinkSync(plugin)).toBe("../../.agents/elves");
     expect(JSON.parse(read(path.join(plugin, ".claude-plugin/plugin.json"))).name).toBe("elves");
     for (const rel of ["hooks/hooks.json", "agents/executor.md", "bin/elves.ts", "bin/shims/timeout", ...SKILLS.map((s) => `skills/${s}/SKILL.md`)]) {
       expect({ rel, same: read(path.join(plugin, rel)) === read(path.join(REPO, rel)) }).toEqual({ rel, same: true });
@@ -801,11 +798,11 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     expect(r.code).toBe(0);
     const decision = JSON.parse(r.stdout).hookSpecificOutput;
     expect(decision).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
-    expect(decision.permissionDecisionReason).toEndWith(`Run instead: bun --no-env-file ${realpathSync(path.join(home, ".agents/skills/github/scripts/github.ts"))} task show 7`);
+    expect(decision.permissionDecisionReason).toEndWith(`Run instead: bun --no-env-file ${realpathSync(path.join(home, ".claude/skills/elves/skills/github/scripts/github.ts"))} task show 7`);
   });
 
   /**
-   * Плагин не загружен — нет ссылки или `plugin.json` за ней — нет и хуков, и скиллов `elves:<имя>`; ссылки скиллов и
+   * Плагин не загружен — нет каталога или `plugin.json` в нём — нет и хуков, и скиллов `elves:<имя>`; ссылки скиллов и
    * хуки прошлой версии, оставшиеся рядом с плагином, сработали бы дважды. `check -g` называет и то и другое
    * отставанием, а `update -g` доводит (capability `elves#update`).
    */
@@ -815,7 +812,7 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     const old = previousHooks(home, BYPASSES.map((b) => b.rule));
     writeTree(home, { ".claude/settings.json": JSON.stringify({ hooks: { SessionStart: [old.SessionStart], PreToolUse: [old.PreToolUse] } }) });
     symlinkSync("../../.agents/skills/spec", path.join(home, ".claude/skills/spec"));
-    rmSync(path.join(home, ".claude/skills/elves"));
+    rmSync(path.join(home, ".claude/skills/elves"), { recursive: true });
     const before = snapshot(home);
     const r = elves(sb, ["check", "-g"]);
     expect(r.code).toBe(1);
@@ -824,21 +821,15 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     expect(r.stdout).toContain("  ~ ~/.claude/settings.json — the SessionStart and PreToolUse hooks of a previous version: the Elves plugin runs them from its hooks/hooks.json, otherwise they run twice\n");
     expect(r.stdout).toContain("Update: bunx @miroshnik/elves update -g");
     expect(snapshot(home)).toEqual(before);
-    // ссылка на месте, а манифеста плагина за ней нет — Claude Code его не грузит
+    // каталог на месте, а манифеста плагина в нём нет — Claude Code его не грузит
     expect(install(["-g"]).code).toBe(0);
-    rmSync(path.join(home, ".agents/elves/.claude-plugin/plugin.json"));
+    rmSync(path.join(home, ".claude/skills/elves/.claude-plugin/plugin.json"));
     const unloaded = elves(sb, ["check", "-g"]);
     expect(unloaded.code).toBe(1);
-    expect(unloaded.stdout).toContain(`  ~ ~/.claude/skills/elves — the Elves plugin isn't loaded: no .claude-plugin/plugin.json in ${path.join(home, ".agents/elves")}\n`);
-    expect(unloaded.stdout).toContain("  + ~/.agents/elves/.claude-plugin/plugin.json\n");
+    expect(unloaded.stdout).toContain(`  ~ ~/.claude/skills/elves — the Elves plugin isn't loaded: no .claude-plugin/plugin.json in it\n`);
+    expect(unloaded.stdout).toContain("  + ~/.claude/skills/elves/.claude-plugin/plugin.json\n");
     expect(install(["-g"]).code).toBe(0);
     expect(elves(sb, ["check", "-g"]).code).toBe(0);
-  });
-
-  it("без Claude Code на машине — хука нет, ~/.claude не создаётся", () => {
-    mkdirSync(path.join(home, ".codex"));
-    expect(install(["-g"]).code).toBe(0);
-    expect(existsSync(path.join(home, ".claude"))).toBe(false);
   });
 
   it("ELVES_PRIVATE — ~/.config/elves становится симлинком на личную конфигурацию", () => {
@@ -855,13 +846,12 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
  * скилл, которого в Elves больше нет; скрипты флоу его не зовут и не упоминают.
  */
 describe("Скилла dashboard во флоу нет: установка его не ставит, обновление машины убирает", () => {
-  const dashboard = () => [path.join(home, ".agents/skills/dashboard"), path.join(home, ".agents/elves/skills/dashboard"), path.join(home, ".claude/skills/dashboard")];
+  const dashboard = () => [path.join(home, ".agents/skills/dashboard"), path.join(home, ".claude/skills/elves/skills/dashboard"), path.join(home, ".claude/skills/dashboard")];
 
   it("Установка на машину не ставит скилл `dashboard`", () => {
     mkdirSync(path.join(home, ".claude"));
     expect(install(["-g"]).code).toBe(0);
     expect(dashboard().filter((p) => !gone(p))).toEqual([]);
-    expect(JSON.parse(read(path.join(home, ".agents/elves.json"))).skills).not.toContain("dashboard");
   });
 
   it("Обновление машины убирает скилл `dashboard`, поставленный прошлой версией", () => {
@@ -871,6 +861,7 @@ describe("Скилла dashboard во флоу нет: установка его
       "skills/dashboard/scripts/dashboard.ts": "export {};\n",
     });
     expect(elves(sb, ["install", "-g"], { bin: prev.bin }).code).toBe(0);
+    previousMachine(home, [...SKILLS, "dashboard"]);
     // ссылка Claude Code прошлой версии — до плагина каждый скилл ставился своей ссылкой
     symlinkSync("../../.agents/skills/dashboard", path.join(home, ".claude/skills/dashboard"));
     expect(readlinkSync(path.join(home, ".agents/skills/dashboard"))).toBe("../elves/skills/dashboard");
@@ -888,79 +879,46 @@ describe("Скилла dashboard во флоу нет: установка его
 
 /**
  * Эльфы — для Claude Code (#848): за два месяца на машине нет сессий других агентов, кроме четырёх сессий Codex, а хуки,
- * пин сессии к задаче, факт из транскриптов, диспетчер и архивация сессии есть только у Claude Code. Файлов правил
- * других агентов установка не пишет; машина прошлой версии держит их симлинками на канон — обновление убирает свои и
- * оставляет чужие. Другому агенту — короткая инструкция `docs/other-agents.md`, на неё ссылается README.
+ * пин сессии к задаче, факт из транскриптов, диспетчер и архивация сессии есть только у Claude Code. Установка ничего для
+ * других агентов не пишет и не убирает, а документы работу с ними не обещают (#957): инструкцию `docs/other-agents.md` за
+ * 60 дней не открывали ни разу.
  */
-describe("Эльфы — для Claude Code: файлов правил других агентов установка не пишет, другому агенту — инструкция", () => {
-  /** Каталоги агентов в домашнем и файлы правил, которые в них писала прошлая версия. */
-  const OLD_RULES: Record<string, string> = {
-    ".codex": ".codex/AGENTS.md",
-    ".gemini": ".gemini/GEMINI.md",
-    ".copilot": ".copilot/copilot-instructions.md",
-    ".config/opencode": ".config/opencode/AGENTS.md",
-    ".config/amp": ".config/amp/AGENTS.md",
-  };
-  const agentDirs = () => {
-    for (const dir of Object.keys(OLD_RULES)) mkdirSync(path.join(home, dir), { recursive: true });
-  };
-  /** Файл правил, как его писала прошлая версия, — относительный симлинк на AGENTS.md канона машины. */
-  const oldRules = (rel: string) => {
-    const file = path.join(home, rel);
-    symlinkSync(path.relative(path.dirname(file), path.join(home, ".agents/elves/AGENTS.md")), file);
-  };
+describe("Эльфы — для Claude Code: другим агентам установка ничего не ставит, документы ничего не обещают", () => {
+  const AGENT_DIRS = [".codex", ".gemini", ".copilot", ".config/opencode", ".config/amp", ".cursor"];
 
   it("Установка на машину не пишет файлы правил других агентов", () => {
-    mkdirSync(path.join(home, ".claude"));
-    mkdirSync(path.join(home, ".cursor"));
-    agentDirs();
+    for (const dir of AGENT_DIRS) mkdirSync(path.join(home, dir), { recursive: true });
     const r = install(["-g"]);
     expect(r.code).toBe(0);
-    for (const dir of [...Object.keys(OLD_RULES), ".cursor"]) expect(readdirSync(path.join(home, dir))).toEqual([]);
+    for (const dir of AGENT_DIRS) expect(readdirSync(path.join(home, dir))).toEqual([]);
     expect(r.stdout + r.stderr).not.toMatch(/Codex|Gemini|Copilot|OpenCode|\bAmp\b|Cursor/);
   });
 
-  it("Обновление машины убирает файлы правил других агентов, поставленные прошлой версией, и оставляет чужие", () => {
-    mkdirSync(path.join(home, ".claude"));
-    agentDirs();
+  /** Переход #848 снят решением владельца (эпик #953): файл — пользователя, чей бы он ни был. */
+  it("Чистка файлов правил других агентов, записанных прошлой версией (`~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`), удалена: `check -g` их не называет, `update -g` не трогает", () => {
     expect(install(["-g"]).code).toBe(0);
-    // свои — симлинки прошлой версии на канон; чужие — файл с правилами пользователя и симлинк на его собственный
-    oldRules(".gemini/GEMINI.md");
-    oldRules(".copilot/copilot-instructions.md");
-    writeTree(home, { ".config/amp/AGENTS.md": "мои правила\n", "rules/mine.md": "мои правила\n" });
-    symlinkSync(path.join(home, "rules/mine.md"), path.join(home, ".config/opencode/AGENTS.md"));
-    const before = elves(sb, ["check", "-g"]);
-    expect(before.code).toBe(1);
-    expect(before.stdout).toContain("  - ~/.gemini/GEMINI.md\n");
-    expect(before.stdout).toContain("  - ~/.copilot/copilot-instructions.md\n");
-    expect(before.stdout).not.toMatch(/opencode|amp/);
-    const r = elves(sb, ["update", "-g"]);
-    expect(r.code).toBe(0);
-    expect(gone(path.join(home, ".gemini/GEMINI.md"))).toBe(true);
-    expect(gone(path.join(home, ".copilot/copilot-instructions.md"))).toBe(true);
-    expect(r.stdout).toContain("~/.gemini/GEMINI.md — removed: Elves is for Claude Code; another agent connects the canon itself — ~/.agents/elves/docs/other-agents.md\n");
-    expect(existsSync(path.join(home, ".agents/elves/docs/other-agents.md"))).toBe(true);
-    expect(read(path.join(home, ".config/amp/AGENTS.md"))).toBe("мои правила\n");
-    expect(readlinkSync(path.join(home, ".config/opencode/AGENTS.md"))).toBe(path.join(home, "rules/mine.md"));
+    const files = [".codex/AGENTS.md", ".gemini/GEMINI.md"];
+    for (const rel of files) {
+      mkdirSync(path.join(home, path.dirname(rel)));
+      symlinkSync("../.agents/elves/AGENTS.md", path.join(home, rel));
+    }
     expect(elves(sb, ["check", "-g"]).code).toBe(0);
-  });
-
-  it("README называет только Claude Code и ссылается на инструкцию для других агентов", () => {
-    const readme = read(path.join(REPO, "README.md"));
-    expect(readme).toContain("For Claude Code");
-    expect(readme).not.toMatch(/\b(?:Codex|Gemini|Cursor|Copilot|OpenCode|Amp)\b/);
-    expect(readme).not.toMatch(/all agents|every agent/i);
-    expect(readme).toContain("](docs/other-agents.md)");
-  });
-
-  it("Обновление машины убирает `~/.codex/AGENTS.md`, поставленный прошлой версией: Codex убран в #836, а файл остался на машинах", () => {
-    mkdirSync(path.join(home, ".claude"));
-    writeTree(home, { ".codex/config.toml": 'model = "gpt-5"\n' });
-    expect(install(["-g"]).code).toBe(0);
-    oldRules(".codex/AGENTS.md");
     expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect(gone(path.join(home, ".codex/AGENTS.md"))).toBe(true);
-    expect(readdirSync(path.join(home, ".codex"))).toEqual(["config.toml"]);
+    for (const rel of files) expect(readlinkSync(path.join(home, rel))).toBe("../.agents/elves/AGENTS.md");
+  });
+
+  it("`docs/other-agents.md` удалён; README, `docs/installation.md`, `AGENTS.md` и описание плагина не обещают работу с другим агентом", () => {
+    expect(existsSync(path.join(REPO, "docs/other-agents.md"))).toBe(false);
+    const promise = /other[- ]agents?\b|another agent\b(?!'s)|(?:all|any|every) agents?\b|\b(?:Codex|Gemini|Cursor|Copilot|OpenCode|Amp)\b/gi;
+    for (const rel of ["README.md", "docs/installation.md", "AGENTS.md", ".claude-plugin/plugin.json", "package.json"]) expect({ rel, promises: read(path.join(REPO, rel)).match(promise) }).toEqual({ rel, promises: null });
+    expect(read(path.join(REPO, "README.md"))).toContain("For Claude Code");
+  });
+
+  it("Строка «Оставить, потому что (#934 …)» о `docs/other-agents.md` удалена", () => {
+    const keep = read(path.join(REPO, "tests/capabilities/elves/install.md")).split("\n\n").filter((p) => p.startsWith("Оставить, потому что (#934"));
+    expect(keep).toHaveLength(1);
+    expect(keep[0]).toContain("`docs/installation.md`");
+    expect(keep[0]).not.toContain("other-agents");
   });
 });
 
@@ -1124,12 +1082,11 @@ describe("Задача целиком без спроса — настройка
     expect(manifest(proj).auto).toBe(false);
   });
 
-  it("install -g настройку не спрашивает и не хранит — в ~/.agents/elves.json поля auto нет", () => {
+  it("install -g настройку не спрашивает и не хранит — в манифесте машины поля auto нет", () => {
     const r = install(["-g"]);
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain("Let the agent do tasks");
-    expect(manifest(home).skills).toEqual(SKILLS);
-    expect(manifest(home)).not.toHaveProperty("auto");
+    expect(manifest(pluginRoot(home))).not.toHaveProperty("auto");
     expect(existsSync(path.join(proj, ".agents"))).toBe(false);
   });
 
@@ -1287,7 +1244,7 @@ describe("Язык работы агента — настройка проект
       expect(r.stderr).toContain("--lang <code>");
     }
     expect(existsSync(path.join(proj, ".agents"))).toBe(false);
-    expect(existsSync(path.join(home, ".agents"))).toBe(false);
+    expect(existsSync(path.join(home, ".claude"))).toBe(false);
   });
 
   it("--lang — флаг только install: у update и check он неизвестен", () => {
@@ -1296,11 +1253,11 @@ describe("Язык работы агента — настройка проект
     expect(elves(sb, ["check", "--lang=ru"]).stderr).toContain("unknown flag: --lang=ru");
   });
 
-  it("install -g язык не спрашивает и не хранит — в ~/.agents/elves.json поля language нет", () => {
+  it("install -g язык не спрашивает и не хранит — в манифесте машины поля language нет", () => {
     const r = install(["-g"]);
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain("Project language the agent works in");
-    expect(manifest(home)).not.toHaveProperty("language");
+    expect(manifest(pluginRoot(home))).not.toHaveProperty("language");
   });
 });
 
@@ -1369,7 +1326,7 @@ describe("Неверный вызов — код 2 с объяснением", (
       expect(r.stderr).not.toContain("unknown flag");
     }
     expect(existsSync(path.join(proj, ".agents"))).toBe(false);
-    expect(existsSync(path.join(home, ".agents"))).toBe(false);
+    expect(existsSync(path.join(home, ".claude"))).toBe(false);
   });
 
   it("неизвестная команда — код 2 и справка", () => {

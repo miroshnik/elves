@@ -452,8 +452,8 @@ not a copy, a submodule or a checkout in the workflow — section "Wiring into
 the project's CI" below.
 
 1. **Install** at the project root, the result (the package version in
-   `package.json` and the lockfile, `.agents/elves.json`, `.agents/slot.sh`,
-   the block in `AGENTS.md`) goes into a commit:
+   `package.json` and the lockfile, `.agents/elves.json`, `.agents/slot.sh`)
+   goes into a commit:
    ```bash
    bunx @miroshnik/elves install
    ```
@@ -693,7 +693,7 @@ the project's CI" below.
 ## Running — Bun
 
 - `bun script.ts`: TypeScript without a build and without a `package.json`
-  next to it — the skill lives in `~/.agents/skills` and the Elves plugin
+  next to it — the skill lives in the Elves plugin
   (`~/.claude/skills/elves/skills`), where nothing can be built. There are no dependencies: a TypeScript parser
   is kept as a file in the skill — `scripts/vendor/` (the "spec-diff: static
   parsing, not two reports" section above).

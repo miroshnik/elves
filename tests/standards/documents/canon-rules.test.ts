@@ -76,7 +76,7 @@ const BYPASSES = "skills/github/scripts/bypasses.ts";
 export const HOLDERS: Record<string, Holder> = {
   // стек флоу (эпик #906): проект не на Bun и пакет, который заменяет встроенный инструмент Bun, — ❌ у check
   "Elves is for Claude Code, Bun and GitHub": installer("elves check", "function bunStack"),
-  "The canon lives in Elves": installer("elves install -g", "function installRules"),
+  "The canon lives in Elves": installer("elves install -g", "function installPlugin"),
   "References load by themselves": installer("elves install -g", "function pathRules"),
   "The SessionStart hook checks the flow": hook("SessionStart", "hooks/hooks.json", "check --hook"),
   "The project language": hook("SessionStart", "bin/elves.ts", "const modeLines"),

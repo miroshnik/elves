@@ -3661,7 +3661,7 @@ const SHELL_READERS = new Set(["cat", "head", "tail", "sed", "less", "more", "ba
 const SKILL_REF_RE = new RegExp(String.raw`\/skills\/(${FLOW_SKILLS.join("|")})\/([^/]+\.md)$`);
 const elvesRoots = new Map<string, boolean>();
 
-/** A directory whose `docs/` are Elves': the machine's copy (`~/.agents/elves`), the package, a clone or its worktree. */
+/** A directory whose `docs/` are Elves': the machine's (`~/.claude/skills/elves`), the package, a clone or its worktree. */
 function elvesRoot(dir: string): boolean {
   if (dir.endsWith("/elves")) return true;
   const root = dir.replace(/\/\.claude\/worktrees\/[^/]+$/, "");
@@ -3776,7 +3776,7 @@ export function ruleRefs(docs: string): string[] {
   }).map((f) => `docs/${f}`);
 }
 
-/** The skills' directory next to this script: a clone's, the package's or the machine's (`~/.agents/skills`). */
+/** The skills' directory next to this script: a clone's, the package's or the machine's plugin's. */
 const SKILLS_DIR = path.resolve(import.meta.dir, "../..");
 
 /** A script's commands in its --help overview: the words after its name up to the first argument (scripts#cli-help). */
@@ -3796,8 +3796,8 @@ const mdIn = (dir: string) => {
 /**
  * The flow next to this script: each flow script's commands from its --help — offline and without writes (standard
  * scripts#cli-help), so a new command is in the report without a change here; the installer's commands of a skill
- * (`elves task-env up`) are the skill's. References — the md files of the flow's skills and of Elves `docs/`: a clone's
- * and the package's next to `skills/`, the machine's in `~/.agents/elves/docs`.
+ * (`elves task-env up`) are the skill's. References — the md files of the flow's skills and of Elves `docs/`, next
+ * to `skills/`.
  */
 function flowUniverse(skillsDir = SKILLS_DIR): Universe {
   const root = path.dirname(skillsDir);
