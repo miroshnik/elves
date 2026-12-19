@@ -23,7 +23,7 @@ For Claude Code, Bun and GitHub
 Elves is how Claude Code carries a task from issue to production, written down once for all projects on one stack — **Claude Code, Bun and GitHub**. It isn't universal: the flow is written, tested and run on this stack only.
 
 - **Claude Code** — the agent: the plugin's hooks, the session pinned to its task, the dispatcher's executors and the actuals from transcripts are its.
-- **Bun** — the flow's runtime and the project's: the package manager, `bun test` and Bun's built-in tools instead of packages ([`docs/bun.md`](docs/bun.md)). Playwright is the tool for e2e in a browser, its runner under Bun too; the one exception is Next.js while its server runs under Node.
+- **Bun** — the flow's runtime and the project's: the package manager, `bun test` and Bun's built-in tools instead of packages ([`docs/bun.md`](docs/bun.md)). Playwright is the tool for e2e in a browser, its runner under Bun too.
 - **GitHub** — Issues and Actions; the Projects board is up to the project.
 
 `elves check` holds the stack, and `install` refuses a project not on Bun. Elves is where the knowledge and approaches of how to build projects with AI on this stack accumulate — rules, skills, references and checks: a lesson shared by projects comes here as a task instead of staying in an agent's memory.

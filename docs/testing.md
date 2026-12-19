@@ -206,14 +206,6 @@ and write the answer into the project's `docs/` (an environment recipe):
 2. What is baked into the build and doesn't change without a rebuild.
 3. How to serve a production build locally and where its directory is.
 
-Next.js:
-
-1. `dev` — `.env.development*`, `build` and `start` — `.env.production*`,
-   `.env.local` and `.env` — both; under `NODE_ENV=test` `.env.local` isn't
-   read; an exported variable wins.
-2. `NEXT_PUBLIC_*`.
-3. `next build && next start`, the directory — `.next`.
-
 ## Test knowledge in the project
 
 The project's `docs/` hold only recipes for its environment and the answers to

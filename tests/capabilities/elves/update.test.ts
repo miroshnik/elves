@@ -1469,21 +1469,13 @@ const BUILTIN = (
   docs: string,
 ) =>
   `  ❌ ${file}: ${name} in ${section} — Bun has it built in: ${builtin} (${docs}); ${BUILTIN_RULE}; moving to it is a task of its own in the project, not an edit in this session, then remove ${name}\n`;
-const NEXT_KEEPS = (
-  file: string,
-  name: string,
-  section: string,
-  builtin: string,
-  docs: string,
-) =>
-  `  ○ ${file}: ${name} in ${section} — Bun has it built in: ${builtin} (${docs}), but the package depends on next: Next.js's server runs under Node, its dependencies stay\n`;
 const SQL = ["Bun.sql", "https://bun.com/docs/runtime/sql"] as const;
 const REDIS = ["Bun.redis", "https://bun.com/docs/runtime/redis"] as const;
 const ENV = [
   "reading .env files",
   "https://bun.com/docs/runtime/environment-variables",
 ] as const;
-// строки вывода check с правилом встроенных инструментов — ❌ и ○
+// строки вывода check с правилом встроенных инструментов
 const builtinLines = (stdout: string) =>
   stdout
     .split("\n")
@@ -1516,8 +1508,7 @@ function replacements() {
 /**
  * Проект на Bun пользуется встроенными инструментами Bun — `Bun.sql`, `Bun.s3`, `Bun.redis` и прочими, — а не пакетами,
  * которые они заменяют (эпик #906, п. 1 и 4 дизайна). Держит это `check` по таблице замен справки `docs/bun.md`:
- * зависимость из таблицы — строка `❌` и код 1, переход — задача проекта, как переезд на Bun. Исключение — Next.js: его
- * сервер идёт под Node, встроенных инструментов Bun там нет.
+ * зависимость из таблицы — строка `❌` и код 1, переход — задача проекта, как переезд на Bun. Исключений нет (#999).
  */
 describe("check проекта держит встроенные инструменты Bun вместо пакетов, которые они заменяют", () => {
   it("`elves check` проекта с зависимостью, которую заменяет встроенный инструмент Bun, — строка ❌ с пакетом, заменой и шагом: задача проекта на переход, а не правка в текущей сессии", () => {
@@ -1598,51 +1589,27 @@ describe("check проекта держит встроенные инструм�
     );
   });
 
-  it("Пакет проекта с `next` в зависимостях — исключение: его замены — строка ○ с причиной, без ❌", () => {
-    const web = {
-      name: "@x/web",
-      dependencies: { next: "^16.0.0", pg: "^8.16.0", ioredis: "^5.8.0" },
-      devDependencies: { dotenv: "^17.2.0" },
-    };
-    // только пакет Next.js — строки ○, check проходит
+  it("Пакет с `next` в зависимостях — не исключение: его `pg` и `dotenv` — строки ❌, как в любом пакете", () => {
     writePkg({ workspaces: ["packages/*"] });
-    writeTree(sb.proj, { "packages/web/package.json": JSON.stringify(web) });
+    writeTree(sb.proj, {
+      "packages/web/package.json": JSON.stringify({
+        name: "@x/web",
+        dependencies: { next: "^16.0.0", pg: "^8.16.0" },
+        devDependencies: { dotenv: "^17.2.0" },
+      }),
+    });
     expect(elves(sb, ["install"]).code).toBe(0);
     const r = elves(sb, ["check"]);
-    expect(r.code).toBe(0);
-    expect(r.stdout).toStartWith("Elves in the project: up to date (");
-    const keeps = [
-      NEXT_KEEPS("packages/web/package.json", "pg", "dependencies", ...SQL),
-      NEXT_KEEPS(
-        "packages/web/package.json",
-        "ioredis",
-        "dependencies",
-        ...REDIS,
-      ),
-      NEXT_KEEPS(
-        "packages/web/package.json",
-        "dotenv",
-        "devDependencies",
-        ...ENV,
-      ),
-    ];
-    expect(builtinLines(r.stdout)).toEqual(keeps);
-    expect(r.stdout).not.toContain("❌");
-    // исключение — пакета с next, а не проекта: тот же pg в корне без next — ❌
-    fresh();
-    writePkg({ workspaces: ["packages/*"], dependencies: { pg: "^8.16.0" } });
-    writeTree(sb.proj, { "packages/web/package.json": JSON.stringify(web) });
-    const both = elves(sb, ["check"]);
-    expect(both.code).toBe(1);
-    expect(builtinLines(both.stdout)).toEqual([
-      BUILTIN("package.json", "pg", "dependencies", ...SQL),
-      ...keeps,
+    expect(r.code).toBe(1);
+    expect(builtinLines(r.stdout)).toEqual([
+      BUILTIN("packages/web/package.json", "pg", "dependencies", ...SQL),
+      BUILTIN("packages/web/package.json", "dotenv", "devDependencies", ...ENV),
     ]);
   });
 
   // spec-existing #909: проект без пакетов таблицы и до проверки проходил check без строк — тест держит, что она его не задевает
   it("Проект без таких зависимостей — ни одной такой строки", () => {
-    // похожие имена — не пакеты таблицы: типы, обёртки, другие клиенты; пакет Next.js без них — тоже без строк
+    // похожие имена — не пакеты таблицы: типы, обёртки, другие клиенты; пакет с `next` без них — тоже без строк
     writePkg({
       workspaces: ["packages/*"],
       dependencies: {
@@ -1737,8 +1704,7 @@ function playwrightUnderBun(pkg: Record<string, unknown>): {
 /**
  * Браузерного раннера у Bun нет — e2e идут на Playwright, но его раннер идёт под Bun (`bun --bun`; эпик #906, п. 2
  * дизайна, #917): под Node по шебангу его bin конфиг, фикстуры и фабрики данных не видят встроенных инструментов Bun, и
- * пакет с `@playwright/test` держал бы `pg` и `dotenv` без возможной замены. Исключения для него нет — исключение стека
- * только Next.js. Держит это `check`: пакет с `@playwright/test` — `"type": "module"` (спеки CommonJS Playwright под Bun
+ * пакет с `@playwright/test` держал бы `pg` и `dotenv` без возможной замены. Исключения для него нет. Держит это `check`: пакет с `@playwright/test` — `"type": "module"` (спеки CommonJS Playwright под Bun
  * грузит без снятия типов), а его скрипты запускают `playwright test` под `bun --bun`.
  */
 describe("check проекта держит раннер Playwright под Bun: пакет его спеков — ES-модули, скрипты — bun --bun", () => {
@@ -1834,7 +1800,7 @@ describe("check проекта держит раннер Playwright под Bun: 
   });
 
   // исключения для пакета с @playwright/test у проверки #909 нет — тест держит, что его и не будет
-  it("Пакет с `@playwright/test` — не исключение: его `pg` и `dotenv` — строки ❌, как в любом пакете; исключение стека — только пакет с `next`", () => {
+  it("Пакет с `@playwright/test` — не исключение: его `pg` и `dotenv` — строки ❌, как в любом пакете", () => {
     writePkg({
       type: "module",
       scripts: { "test:e2e": "bun --bun playwright test" },

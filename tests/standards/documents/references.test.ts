@@ -43,15 +43,14 @@ describe("Справка docs/ для агента — правило Claude Cod
     ],
   });
 
-  it("`docs/testing.md` отвечает на три вопроса к фреймворку только о Next.js, прочие — к их документации", () => {
+  it("`docs/testing.md` задаёт три вопроса к фреймворку и не отвечает ни за один — ответы в документации фреймворка", () => {
     const md = readFileSync(path.join(ROOT, "docs/testing.md"), "utf8");
     const section = md
       .split(/^## /m)
       .find((s) => s.startsWith("Framework: three questions"))!;
-    expect(section.match(/^\d\. /gm)).toHaveLength(6); // три вопроса и три ответа
+    expect(section.match(/^\d\. /gm)).toHaveLength(3); // вопросы, без ответов
     expect(section).toContain("answer from its framework's documentation");
-    expect(section).toContain("`NEXT_PUBLIC_*`");
-    expect(md).not.toMatch(/SvelteKit|Nuxt/);
+    expect(md).not.toMatch(/Next\.js|NEXT_PUBLIC|SvelteKit|Nuxt/);
   });
 
   it("paths: — список шаблонов во frontmatter; без frontmatter или списка шаблонов нет", () => {
