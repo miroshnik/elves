@@ -1,0 +1,5 @@
+{
+  "item": "wait-ci issue --help",
+  "issue": 966,
+  "reason": "повторы на 2026-12-19 — 5: skills/ci-wait/SKILL.md (2), wait-ci merged --help (1), wait-ci pr --help (1), wait-ci status --help (1)"
+}

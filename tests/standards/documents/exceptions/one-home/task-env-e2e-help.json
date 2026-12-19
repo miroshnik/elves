@@ -1,0 +1,5 @@
+{
+  "item": "task-env e2e --help",
+  "issue": 966,
+  "reason": "повторы на 2026-12-19 — 2: skills/task-env/SKILL.md (1), task-env up --help (1)"
+}

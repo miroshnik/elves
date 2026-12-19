@@ -1,0 +1,5 @@
+{
+  "item": "elves update --help",
+  "issue": 966,
+  "reason": "повторы на 2026-12-19 — 3: docs/installation.md (2), elves check --help (1)"
+}
