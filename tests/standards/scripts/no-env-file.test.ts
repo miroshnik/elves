@@ -44,8 +44,8 @@ const FLAGS = String.raw`((?:\s+--?[\w-]+(?:=[^\s\`'"]+)?)*)`;
  * начинается со `*` — маска разрешения `Bash(bun *skills/…)` покрывает и флаг.
  */
 const DOC_CALL = new RegExp(String.raw`\bbun${FLAGS}\s+(?:<[^>\n]+>|[^\s\`'"*()<>]+)/scripts/[\w-]+\.ts\b`, "g");
-/** Команда, которую печатает скрипт: `bun ${путь}`, `bun .agents/skills/…`, `bun skills/…`. */
-const PRINTED = new RegExp(String.raw`\bbun${FLAGS}\s+(?:\$\{|~?/?\.agents/skills/|skills/)`, "g");
+/** Команда, которую печатает скрипт: `bun ${путь}`, `bun .agents/skills/…`, `bun ~/.claude/skills/elves/skills/…`, `bun skills/…`. */
+const PRINTED = new RegExp(String.raw`\bbun${FLAGS}\s+(?:\$\{|~?/?\.agents/skills/|~/\.claude/skills/elves/skills/|skills/)`, "g");
 /**
  * Вызов скрипта пакета, который подгрузит env-файлы проекта: `bun node_modules/.bin/elves …` без флага — Bun читает bin
  * сам, мимо его шебанга. Голый `elves <скрипт>`, `node_modules/.bin/elves …`, `bunx elves …` и

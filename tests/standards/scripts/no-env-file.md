@@ -25,8 +25,8 @@ Node-проекте `.env.local` часто несёт прод-ключи из 
   `#!/usr/bin/env bun` — Bun подгрузил бы их, и `elves slot '<команда>'` отдал бы ключи команде; не
   `#!/usr/bin/env -S bun --no-env-file` — `env -S` есть не везде (busybox), bin там не запустился бы вовсе. Команда
   плагина `bin/elves` — тоже `sh`: `exec bun --no-env-file` соседнего `bin/elves.ts` (capability `elves#install`, #958);
-- в коде скриптов скиллов и установщика — команда, которую скрипт печатает (`bun ${…}`, `bun .agents/skills/…`), и
-  дочерний процесс `bun` (`spawn("bun", […])`, `process.execPath`);
+- в коде скриптов скиллов и установщика — команда, которую скрипт печатает (`bun ${…}`, `bun .agents/skills/…`,
+  `bun ~/.claude/skills/elves/skills/…`), и дочерний процесс `bun` (`spawn("bun", […])`, `process.execPath`);
 - там же — скрипт пакета под `bun` в строках кода: подсказка, справка скрипта под именем `elves` и обзор
   `elves --help` (#602). Строка запуска — константа `PACKAGE_RUN` (`skills/spec/scripts/package-run.ts`) у
   установщика и справки: `bun --no-env-file node_modules/.bin/elves <скрипт>`; до #910 на Yarn 2+ справка называла пакет
