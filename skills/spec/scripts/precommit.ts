@@ -20,6 +20,23 @@
  * project's runner starts a run by clearing its directories (the entry-point log), and the second run would erase the
  * first one's (#949).
  *
+ * A round of fixes costs what the edit costs (#947): a check that was green leaves a mark (`green.ts`), and the next run
+ * repeats only the checks whose inputs changed since. The inputs of `lint` and `test:spec` — the whole tree (a linter's
+ * files and what a standard reads aren't known here), of `typecheck` — the tree without `.md`; `test` runs what the
+ * edit affects since its green snapshot — `--changed=<snapshot>`: the rest of the branch's affected tests were green on
+ * the same inputs. A changed lock file, package.json, bunfig.toml or tsconfig, another merge-base or Bun — the branch's
+ * affected tests again. The full run is CI's.
+ *
+ * A new entry point without a capability test (#947): the project has `spec:claims` — after green tests the script runs
+ * with `--since <merge-base>`: the entry points the branch adds against the calls of this run's tests, of the earlier
+ * green runs of the branch (`green.ts` keeps them; a changed test file's — not) and of the project's own log (e2e run by
+ * hand, `.spec-journal`, if it is newer than its test file). Each test check writes a log of its own (`SPEC_JOURNAL`). A
+ * mocked entry point isn't called, so it isn't in the log. The whole registry is CI's.
+ *
+ * Interrupted (SIGINT, SIGTERM — `timeout`, SIGHUP): the last line names the checks without a result, the code —
+ * 128 + the signal's number; the checks that finished green are marked. kill -9 leaves no chance to print: the first
+ * line names the run's checks and what the last line of a finished run looks like.
+ *
  * The scripts run by `bun run` (`projectCommands` of the github skill — the one answer of the flow,
  * tests/standards/scripts/package-manager), from the git root. The details of a failed check — its output without the lines of
  * passed tests, the last DETAIL lines, and the file with the whole output.
@@ -27,11 +44,12 @@
  * The machine slept while the failed checks ran (macOS, `pmset -g log`; the github skill's sleep.ts, #930) — the summary
  * line names the sleep and its length: the tests failed by timeout are the sleep, the next step is the same run.
  *
- * Codes: 0 — all green, 1 — a check failed, 2 — a call error (arguments, no package.json). Runs under Bun, only node:
+ * Codes: 0 — all green, 1 — a check failed, 2 — a call error (arguments, no package.json), 128 + N — interrupted by signal N. Runs under Bun, only node:
  * APIs; a project runs it from its package as `elves precommit` (bin/elves.ts imports `main` and `HELP`).
  */
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -39,6 +57,8 @@ import { parseArgs } from "node:util";
 import { projectCommands } from "../../github/scripts/github.ts";
 import locale from "../../github/scripts/locale.ts";
 import { sleepLine } from "../../github/scripts/sleep.ts";
+import { git, marksOf } from "./green.ts";
+import type { Call, Marks } from "./green.ts";
 
 const USAGE = "precommit [--base <ref>]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
@@ -51,8 +71,11 @@ the import graph doesn't see a test reading it at run time — runs by path the 
 more test check, after the first test run. Prints a line per check as it finishes, then the details of the failed
 ones only: their output without the passed tests and the file with the whole output. A test check's result is the
 runner's summary (bun test, Playwright), not the exit code: no summary — the run didn't finish. A script
-the project doesn't have — an ○ line. The machine slept during the failed checks (macOS, pmset -g log) — the
-summary line names the sleep: run the same checks again. Code 0 — all green, 1 — a check failed, 2 — a call error.
+the project doesn't have — an ○ line. A check green earlier whose inputs didn't change since — «already green on <sha>»,
+not run again; test after a small edit — only what the edit affects (the marks — elves-precommit.json in the git
+directory; delete it to run everything, e.g. after a change of .env). The project has spec:claims — an entry point the
+branch adds that no capability test calls is a ❌. Interrupted — the last line names the checks without a result. The machine slept during the failed checks (macOS, pmset -g log) — the
+summary line names the sleep: run the same checks again. Code 0 — all green, 1 — a check failed, 2 — a call error, 128 + N — interrupted by signal N.
 
 Examples:
   precommit
@@ -69,6 +92,8 @@ interface Check {
   label?: string;
   /** `bun test` with `filters did not match` — no file of the script's, nothing to run: ok (the runtime reads' check). */
   unmatchedOk?: boolean;
+  /** On top of the process's environment. */
+  env?: Record<string, string>;
 }
 
 /** A module the import graph follows; any other changed file only a test that names it reaches. */
@@ -76,21 +101,25 @@ const MODULE = /\.(?:[cm]?[jt]sx?)$/;
 /** A test file of `bun test`: `.test`, `_test_`, `.spec`, `_spec_` in the name. */
 const TEST_FILE = /(?:\.|_)(?:test|spec)_?\.[cm]?[jt]sx?$/;
 
-const git = (root: string, args: string[]): string[] => {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.split("\n").filter(Boolean) : [];
-};
+/** What every test may depend on and the import graph doesn't show: a change of it — the branch's affected tests again. */
+const SHARED = /(?:^|\/)(?:bun\.lockb?|package\.json|bunfig\.toml|tsconfig[^/]*\.json)$/;
+
+const lines = (root: string, args: string[]): string[] => (git(root, args) ?? "").split("\n").filter(Boolean);
+
+/** The files changed against the base: from the merge base, committed or not, untracked too. No base or git — none. */
+const changedSince = (root: string, base: string): string[] => [
+  ...lines(root, ["diff", "--name-only", "--merge-base", base]),
+  ...lines(root, ["ls-files", "--others", "--exclude-standard"]),
+];
 
 /**
- * The test files that read the change at run time: the changed files against the base (from the merge base, committed
- * or not, untracked too) that aren't modules, and the project's test files whose text names their file name — as
- * `./<path>`, a path for `bun test`. No base or git — none.
+ * The test files that read the change at run time: the changed files that aren't modules, and the project's test files
+ * whose text names their file name — as `./<path>`, a path for `bun test`.
  */
-export function runtimeReaders(root: string, base: string): string[] {
-  const changed = [...git(root, ["diff", "--name-only", "--merge-base", base]), ...git(root, ["ls-files", "--others", "--exclude-standard"])];
+function runtimeReaders(root: string, changed: string[]): string[] {
   const names = [...new Set(changed.filter((f) => !MODULE.test(f)).map((f) => path.basename(f)))];
   if (!names.length) return [];
-  const tests = git(root, ["ls-files", "--cached", "--others", "--exclude-standard"]).filter((f) => TEST_FILE.test(f));
+  const tests = lines(root, ["ls-files", "--cached", "--others", "--exclude-standard"]).filter((f) => TEST_FILE.test(f));
   return tests
     .filter((t) => {
       let text: string;
@@ -113,6 +142,12 @@ const readersCheck = (files: string[]): Check => ({
   label: `test <${files.length} test file${files.length === 1 ? "" : "s"} naming a changed non-module file>`,
   unmatchedOk: true,
 });
+
+/** The entry points the branch adds against the calls in `journal`: the project's script, its later arguments win. */
+const claimsCheck = (base: string, journal: string): Check => ({ script: CLAIMS, args: ["--since", base, "--journal", journal], tests: false, label: CLAIMS });
+const CLAIMS = "spec:claims";
+/** `spec-claims --since`: there is no registry to compare with — neither green nor a failure. */
+const NOT_COMPARED = 3;
 
 const checksFor = (base: string): Check[] => [
   { script: "lint", args: [], tests: false },
@@ -154,6 +189,8 @@ export function summaryOf(output: string): Summary | null {
 interface Outcome {
   check: Check;
   ok: boolean;
+  /** Nothing was checked (NOT_COMPARED): an ○ line, neither a failure nor a mark. */
+  none?: boolean;
   line: string;
   output: string;
   start: number;
@@ -177,38 +214,57 @@ export function verdict(tests: boolean, code: number | string, output: string, u
 /** The script's command with its arguments — `bun run` passes them on as is. */
 const command = (root: string, check: Check): string[] => [...projectCommands(root).run(check.script), ...check.args];
 
+const nameOf = (check: Check): string => check.label ?? [check.script, ...check.args].join(" ");
+
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /**
  * All the checks at once, the checks of one script in turn: two runs of one script share its directories in the checkout
  * — a runner that clears its entry-point log at the start would erase the log of the run next to it (#949).
  */
-function runChecks(root: string, checks: Check[]): Promise<Outcome[]> {
+function runChecks(root: string, checks: Check[], running: Running): Promise<Outcome[]> {
   const last = new Map<string, Promise<Outcome>>();
   return Promise.all(
     checks.map((c) => {
       const before = last.get(c.script);
-      const run = before ? before.then(() => runCheck(root, c)) : runCheck(root, c);
+      const run = before ? before.then(() => runCheck(root, c, running)) : runCheck(root, c, running);
       last.set(c.script, run);
       return run;
     }),
   );
 }
 
+/** The checks without a result yet, and their processes: what an interrupted run names and stops. */
+interface Running {
+  pending: Set<Check>;
+  children: Set<ChildProcess>;
+  /** A check finished — before its promise: an interruption right after it keeps the mark. */
+  finished: (o: Outcome) => void;
+}
+
+/** The last `spec-claims: …` line of its output that isn't a finding — the summary. */
+const claimsText = (output: string): string | undefined => [...plain(output).matchAll(/^spec-claims: (?!✗)(.*)$/gm)].at(-1)?.[1];
+
 /** One check: the script by the package manager, stdout and stderr together; the outcome line goes out as it finishes. */
-function runCheck(root: string, check: Check): Promise<Outcome> {
+function runCheck(root: string, check: Check, running: Running): Promise<Outcome> {
   const [cmd, ...args] = command(root, check) as [string, ...string[]];
   const start = Date.now();
   return new Promise((resolve) => {
     let output = "";
     const done = (code: number | string) => {
-      const v = verdict(check.tests, code, output, check.unmatchedOk);
-      const name = check.label ?? [check.script, ...check.args].join(" ");
-      const line = `${v.ok ? "✅" : "❌"} ${name} — ${v.text} [${seconds(Date.now() - start)}]`;
+      const none = check.script === CLAIMS && code === NOT_COMPARED;
+      const v = none ? { ok: true, text: "" } : verdict(check.tests, code, output, check.unmatchedOk);
+      const text = (check.script === CLAIMS && claimsText(output)) || v.text;
+      const line = `${none ? "○" : v.ok ? "✅" : "❌"} ${nameOf(check)} — ${text} [${seconds(Date.now() - start)}]`;
       process.stdout.write(line + "\n");
-      resolve({ check, ok: v.ok, line, output, start, end: Date.now() });
+      const outcome = { check, ok: v.ok, none, line, output, start, end: Date.now() };
+      running.children.delete(p);
+      running.pending.delete(check);
+      running.finished(outcome);
+      resolve(outcome);
     };
-    const p = spawn(cmd, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(cmd, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...check.env } });
+    running.children.add(p);
     p.stdout.on("data", (d) => (output += d));
     p.stderr.on("data", (d) => (output += d));
     p.on("error", (e) => done(`not started: ${e.message}`));
@@ -227,6 +283,80 @@ export function detailsOf(output: string): string[] {
   while (lines.length && !lines.at(-1)!.trim()) lines.pop();
   return lines.length > DETAIL ? [`… ${lines.length - DETAIL} lines above — in the file`, ...lines.slice(-DETAIL)] : lines;
 }
+
+/** Each call once: the kept ones and a new run's repeat each other. */
+const unique = (calls: Call[]): Call[] => [...new Map(calls.map((c) => [`${c.id}\0${c.test}`, c])).values()];
+
+/** The calls in the logs of a directory and its subdirectories; `fresh` — only a log newer than its test file counts. */
+function callsIn(dir: string, fresh?: string): Call[] {
+  let files: string[];
+  try {
+    files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".jsonl"));
+  } catch {
+    return [];
+  }
+  const all = files.flatMap((f) => {
+    const log = path.join(dir, f);
+    const calls = readFileSync(log, "utf8").split("\n").filter((l) => l.trim()).flatMap((l): Call[] => {
+      try {
+        return [JSON.parse(l) as Call];
+      } catch {
+        return []; // a line cut off by a killed run
+      }
+    });
+    if (fresh === undefined) return calls;
+    const at = statSync(log).mtimeMs;
+    return calls.filter((c) => {
+      const test = c.test === null ? undefined : statSync(path.join(fresh, c.test), { throwIfNoEntry: false });
+      return test !== undefined && test.mtimeMs <= at;
+    });
+  });
+  return unique(all);
+}
+
+/** What a run repeats: the checks to run, and the calls the earlier green runs of the branch keep. */
+interface Plan {
+  run: Check[];
+  kept: Call[];
+  /** How many checks are already green. */
+  skipped: number;
+}
+
+/**
+ * The checks whose inputs changed since they were green; the rest — a line each with the snapshot they are green on.
+ * `test` — what the edit since its green snapshot affects, the runtime reads of the edit too.
+ */
+function planOf(root: string, base: string, checks: Check[], marks: Marks | null): Plan {
+  const run: Check[] = [];
+  let kept: Call[] = [];
+  let skipped = 0;
+  for (const c of checks) {
+    const green = marks?.of(c.script) ?? null;
+    const changed = green && (c.script === "typecheck" ? green.changed.filter((f) => !f.endsWith(".md")) : green.changed);
+    const on = green?.snapshot.slice(0, 7);
+    if (changed && !changed.length) {
+      console.log(`✅ ${nameOf(c)} — already green on ${on}`);
+      skipped++;
+      if (c.script === "test") kept = green!.calls;
+      continue;
+    }
+    if (c.script !== "test") {
+      run.push(c);
+      continue;
+    }
+    const since = green && !green.changed.some((f) => SHARED.test(f)) ? green : null;
+    if (since) {
+      kept = since.calls.filter((call) => !call.test || !since.changed.includes(call.test));
+      run.push({ ...c, args: [`--changed=${since.snapshot}`], label: `test --changed=${on} (the rest of the branch — already green there)` });
+    } else run.push(c);
+    const readers = runtimeReaders(root, since ? since.changed : changedSince(root, base));
+    if (readers.length) run.push(readersCheck(readers));
+  }
+  return { run, kept, skipped };
+}
+
+/** Signals that stop a run: a `timeout`, Ctrl-C, a closed session. */
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 class Fail extends Error {}
 
@@ -253,11 +383,54 @@ export async function main(argv: string[]): Promise<number> {
   const present = all.filter((c) => typeof scripts[c.script] === "string");
   for (const c of all) if (!present.includes(c)) console.log(`○ ${c.script} — no such script in package.json`);
   if (!present.length) return console.log("precommit: no checks to run"), 0;
-  const readers = present.some((c) => c.script === "test") ? runtimeReaders(root, base) : [];
-  if (readers.length) present.push(readersCheck(readers));
-  const outcomes = await runChecks(root, present);
+  const marks = marksOf(root, base);
+  const { run, kept, skipped } = planOf(root, base, present, marks);
+  const logs = mkdtempSync(path.join(os.tmpdir(), "elves-precommit-journal-"));
+  // new entry points: the project has the registry's script, the calls come from the affected tests
+  const claims = marks && typeof scripts[CLAIMS] === "string" && typeof scripts["test"] === "string" ? claimsCheck(marks.base, logs) : null;
+  // a log of its own for each test check: a runner clears its log at the start, next to it — another check's
+  if (claims) for (const [i, c] of run.entries()) if (c.tests) c.env = { SPEC_JOURNAL: path.join(logs, `${i}-${c.script.replace(":", "-")}`) };
+  const testRuns = run.filter((c) => c.script === "test");
+  const testLogs = testRuns.map((c) => c.env?.["SPEC_JOURNAL"]).filter((d) => d !== undefined);
+  const green = new Set<Check>();
+  const claimsGreen = claims ? marks!.of(CLAIMS) : null;
+  const claimsDue = claims !== null && !(claimsGreen && !claimsGreen.changed.length);
+  const running: Running = {
+    pending: new Set(claimsDue ? [...run, claims] : run),
+    children: new Set(),
+    finished: (o) => {
+      if (!o.ok || o.none) return;
+      green.add(o.check);
+      if (o.check.script !== "test") marks?.set(o.check.script);
+      else if (testRuns.every((c) => green.has(c))) marks?.set("test", claims ? unique([...kept, ...testLogs.flatMap((d) => callsIn(d))]) : undefined);
+    },
+  };
+  const interrupted = (signal: (typeof SIGNALS)[number]) => {
+    for (const p of running.children) p.kill(signal);
+    rmSync(logs, { recursive: true, force: true });
+    console.log(`precommit: interrupted by ${signal} — no result: ${[...running.pending].map(nameOf).join(", ")}`);
+    process.exit(128 + os.constants.signals[signal]);
+  };
+  for (const s of SIGNALS) process.on(s, interrupted);
+  const outcomes: Outcome[] = [];
+  try {
+    if (running.pending.size) console.log(`precommit: running ${[...new Set([...running.pending].map((c) => c.script))].join(", ")} — the last line is «precommit: …» with the result; none — the run didn't finish`);
+    outcomes.push(...(await runChecks(root, run, running)));
+    if (claims && !claimsDue) console.log(`✅ ${CLAIMS} — already green on ${claimsGreen!.snapshot.slice(0, 7)}`);
+    else if (claims && testRuns.some((c) => !green.has(c))) console.log(`○ ${CLAIMS} — not checked: the calls come from the affected tests, and they failed`);
+    else if (claims) {
+      mkdirSync(path.join(logs, "kept"));
+      const calls = [...kept, ...callsIn(path.join(root, ".spec-journal"), root)];
+      writeFileSync(path.join(logs, "kept", "calls.jsonl"), calls.map((c) => JSON.stringify(c) + "\n").join(""));
+      outcomes.push(await runCheck(root, claims, running));
+    }
+  } finally {
+    for (const s of SIGNALS) process.off(s, interrupted);
+    rmSync(logs, { recursive: true, force: true });
+  }
   const failed = outcomes.filter((o) => !o.ok);
-  if (!failed.length) return console.log(`precommit: all ${outcomes.length} green`), 0;
+  const count = skipped + (claims && !claimsDue ? 1 : 0) + outcomes.filter((o) => !o.none).length;
+  if (!failed.length) return console.log(`precommit: all ${count} green`), 0;
   const dir = mkdtempSync(path.join(os.tmpdir(), "elves-precommit-"));
   for (const [i, o] of failed.entries()) {
     // two failed checks of one script (the `test` runs) — a file each: test.log, test-2.log (#972)
@@ -268,7 +441,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   // the machine slept while the failed checks ran (#930): their timeouts are the sleep — the summary names it
   const slept = sleepLine(Math.min(...failed.map((o) => o.start)), Math.max(...failed.map((o) => o.end)));
-  console.log(`\nprecommit: ${failed.length} of ${outcomes.length} failed — ${failed.map((o) => o.check.script).join(", ")}${slept ? `; ${slept}` : ""}`);
+  console.log(`\nprecommit: ${failed.length} of ${count} failed — ${failed.map((o) => o.check.script).join(", ")}${slept ? `; ${slept}` : ""}`);
   return 1;
 }
 
