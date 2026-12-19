@@ -20,6 +20,7 @@ pnpm и Yarn у них нет (#910). Остался один вопрос — �
   `bun init` поле не пишет;
 - не Bun — поле другого менеджера как написано (`pnpm@10.1.0`, `yarn@4.9.1`) и lockfile других менеджеров по порядку:
   `pnpm-lock.yaml`, `yarn.lock`, `npm-shrinkwrap.json`, `package-lock.json` — по ним `check` называет проект не на Bun;
+- версия Bun из поля `bun@…` — как написана: нижнюю границу по ней держит `check` (capability `elves#update`, #830);
 - lockfile для установки — свой у Bun: `bun.lock`, иначе `bun.lockb`; ни одного — без установки;
 - `.yarnrc.yml` ничего не решает: Yarn 2+ — не Bun по полю или по `yarn.lock`, своей ветки у него нет.
 
