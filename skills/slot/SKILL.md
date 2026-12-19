@@ -44,9 +44,8 @@ scripts — the agent, a human in a terminal, `github pr premerge` — and
 everyone joins one queue. `build` isn't wrapped — the host and Docker run it,
 where the shim or the package may be missing; watch isn't either: it's long and
 would hold a slot for a long time. Removed the wrapper by hand, or it's a
-previous install's (a copy's `.agents/skills/slot/scripts/slot.sh`, the command
-a string of `slot`) — `check` names the script, `update` puts the wrapper
-back.
+previous install's (the command a string of the package's `slot` through
+bunx) — `check` names the script, `update` puts the wrapper back.
 
 ## The project's env files are off
 

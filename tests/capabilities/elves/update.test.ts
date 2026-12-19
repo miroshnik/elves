@@ -1,9 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
+import { TRANSITIONS, UPDATE_FLOOR } from "../../../bin/elves.ts";
 import { BYPASSES } from "../../../skills/github/scripts/bypasses.ts";
 import locale from "../../../skills/github/scripts/locale.ts";
 import { bareClone, elves, elvesPackage, bunxPackage, bunxServesPackages, copyPackage, npmPackage, pluginHooks, previousHooks, releaseMirror, REPO, runPluginHook, sandbox, snapshot, type ElvesPackage, type Sandbox } from "../../lib/elves.ts";
@@ -23,8 +24,8 @@ afterEach(() => sb.cleanup());
 const SKILLS = ["ci-wait", "est", "github", "slot", "spec", "task-env"];
 
 // версии пакета Elves в npm: V1 — стоит в проекте, V2 — вышла новее
-const V1 = "2026.1015.1";
-const V2 = "2026.1016.0";
+const V1 = "2026.1215.1";
+const V2 = "2026.1216.0";
 
 // пакеты Elves собираются один раз на файл: base — как этот клон, newer — Elves ушёл вперёд; v1 и v2 — пакеты из npm
 // версий V1 и V2 (сами релизы, #557), и реестр npm с обеими
@@ -61,9 +62,6 @@ const manifest = (root: string) => path.join(root, ".agents/elves.json");
 function editManifest(root: string, fields: Record<string, unknown>) {
   writeFileSync(manifest(root), JSON.stringify({ ...JSON.parse(read(manifest(root))), ...fields }, null, 2) + "\n");
 }
-
-// установка прошлой версией установщика: в .agents/elves.json нет SHA
-const dropSha = (root: string) => editManifest(root, { sha: undefined });
 
 // режим и язык проекта — последними строками check: язык новой установки без флага — en
 const MODE_ASK = "  tasks: with permission\n  language: en\n";
@@ -116,7 +114,7 @@ describe("Тонкий проект сверяется с версией пак�
     expect(elves(sb, ["install"], { bin: v1.bin }).code).toBe(0);
     const r = elves(sb, ["check"], { bin: v1.bin });
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("in the project: up to date (v2026.10.15.1)");
+    expect(r.stdout).toContain("in the project: up to date (v2026.12.15.1)");
   });
 
   it("check тонкого проекта называет отставание версии пакета и строку для текущей задачи; check ничего не меняет", () => {
@@ -125,7 +123,7 @@ describe("Тонкий проект сверяется с версией пак�
     const before = snapshot(sb.proj);
     const r = elves(sb, ["check"], { bin: v2.bin });
     expect(r.code).toBe(1);
-    expect(r.stdout).toContain("in the project: behind — installed v2026.10.15.1, latest v2026.10.16\n");
+    expect(r.stdout).toContain("in the project: behind — installed v2026.12.15.1, latest v2026.12.16\n");
     expect(r.stdout).toContain(`  ~ package.json — @miroshnik/elves ${V1} → ${V2}\n`);
     expect(r.stdout).toContain(`\n${UPDATE_HERE}\n`);
     expect(r.stdout).not.toContain("task new");
@@ -152,7 +150,7 @@ describe("Тонкий проект сверяется с версией пак�
     expect(JSON.parse(read(path.join(sb.proj, "package.json"))).devDependencies).toEqual({ "@miroshnik/elves": V2 });
     expect(read(path.join(sb.proj, "bun.lock"))).toContain(`"@miroshnik/elves@${V2}"`);
     expect(git(sb.proj, "diff", "--numstat").split("\n")).toEqual(["2\t2\tbun.lock", "1\t1\tpackage.json"]);
-    expect(u.stdout).toContain(`Commit it with the session's task:\n  git add -A -- package.json bun.lock && git commit -m "chore(agents): флоу Elves v2026.10.16"\n`);
+    expect(u.stdout).toContain(`Commit it with the session's task:\n  git add -A -- package.json bun.lock && git commit -m "chore(agents): флоу Elves v2026.12.16"\n`);
     expect(elves(sb, ["check"], { bin: v2.bin }).code).toBe(0);
   });
 
@@ -245,24 +243,6 @@ describe("Тонкий проект сверяется с версией пак�
     expect(hook.stdout).not.toContain("install it");
     expect(elves(sb, ["update"], { cwd: clone }).code).toBe(0);
     expect(snapshot(path.join(clone, ".agents"))).toEqual({ "elves.json": JSON.stringify({ auto: true, language: "en" }, null, 2) + "\n" });
-  });
-
-  /** Флоу до перехода на Bun ставился через npx: его команду носят блок AGENTS.md и блок исключений .gitignore. */
-  it("блоки AGENTS.md и .gitignore со старой командой npx — отстаёт; update переписывает оба на bunx; после него check — актуально", () => {
-    writeFileSync(path.join(sb.proj, ".gitignore"), ".agents/\n");
-    elves(sb, ["install"]);
-    const files = [path.join(sb.proj, "AGENTS.md"), path.join(sb.proj, ".gitignore")];
-    for (const f of files) {
-      const text = read(f);
-      expect(text).toContain("`bunx @miroshnik/elves install`");
-      writeFileSync(f, text.replace("`bunx @miroshnik/elves install`", "`npx -y github:miroshnik/elves install`"));
-    }
-    const c = elves(sb, ["check"]);
-    expect(c.code).toBe(1);
-    expect(c.stdout).toContain("  ~ AGENTS.md\n");
-    expect(elves(sb, ["update"]).code).toBe(0);
-    for (const f of files) expect(read(f)).not.toContain("npx");
-    expect(elves(sb, ["check"]).code).toBe(0);
   });
 
   /**
@@ -1138,7 +1118,7 @@ describe("check проекта держит раннер Playwright под Bun: 
     const r = elves(sb, ["check"]);
     expect(r.code).toBe(1);
     expect(playwrightLines(r.stdout)).toEqual([UNDER_NODE("package.json", "test:e2e"), UNDER_NODE("package.json", "e2e"), UNDER_NODE("package.json", "e2e:list")]);
-    // строка slot прошлой установки — команда в кавычках: под bun --bun — без строки, без него — строка
+    // прямой вызов slot — команда в кавычках: под bun --bun — без строки, без него — строка
     writePkg({ type: "module", scripts: { "test:e2e": "elves slot 'bun --bun playwright test'", "test:smoke": "elves slot 'playwright test --grep @smoke'" }, devDependencies: PLAYWRIGHT_DEP });
     expect(playwrightLines(elves(sb, ["check"]).stdout)).toEqual([UNDER_NODE("package.json", "test:smoke")]);
   });
@@ -1202,24 +1182,10 @@ describe("Копия на машине (-g) сверяется и обновля
     expect(elves(sb, ["check", "-g"], { bin: newer.bin }).code).toBe(0);
   });
 
-  /** Машина прошлого релиза: скиллы и хук, канона нет (#180) — канон на машине теперь часть установки (#557). */
-  it("поставлено релизом без канона на машине — отстаёт: в списке канон и правила Claude Code; update -g их ставит", () => {
-    elves(sb, ["install", "-g"]);
-    for (const rel of [".agents/elves", ".claude/rules"]) rmSync(path.join(sb.home, rel), { recursive: true });
-    const r = elves(sb, ["check", "-g"]);
-    expect(r.code).toBe(1);
-    expect(r.stdout).toContain("+ ~/.agents/elves/\n");
-    expect(r.stdout).toContain("+ ~/.claude/rules/elves.md\n");
-    expect(r.stdout).toContain("+ ~/.claude/rules/elves-claude.md\n");
-    expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect(read(path.join(sb.home, ".claude/rules/elves.md"))).toBe(read(path.join(REPO, "AGENTS.md")));
-    expect(elves(sb, ["check", "-g"]).code).toBe(0);
-  });
-
   /**
    * Машина прошлой версии — до плагина (#860): копии скиллов в `~/.agents/skills`, ссылка на каждый в `~/.claude/skills`
-   * и хуки в `~/.claude/settings.json`, в том числе хук ещё старше — через npx и с запасным текстом по-русски. Плагин
-   * несёт и скиллы, и хуки: оставшись рядом с ним, хук сработал бы дважды, а скилл был бы и `spec`, и `elves:spec`.
+   * и хуки в `~/.claude/settings.json`. Плагин несёт и скиллы, и хуки: оставшись рядом с ним, хук сработал бы дважды,
+   * а скилл был бы и `spec`, и `elves:spec`.
    * Свои ссылки и хуки обновление узнаёт по цели и команде; хуки пользователя — и в той же группе — и чужие ссылки (так
    * `bunx skills` ставит свои скиллы) остаются.
    */
@@ -1235,10 +1201,9 @@ describe("Копия на машине (-g) сверяется и обновля
     writeTree(sb.home, { ".agents/skills/find-skills/SKILL.md": "свой скилл\n" });
     symlinkSync("../../.agents/skills/find-skills", path.join(sb.home, ".claude/skills/find-skills"));
     const old = previousHooks(sb.home, BYPASSES.map((b) => b.rule).slice(0, 1));
-    const npx = { type: "command", command: 'npx -y --loglevel=error github:miroshnik/elves check --hook 2>&1 || echo "elves check недоступен (код $?): работай по текущему флоу и скажи об этом"', timeout: 60 };
     const mine = { type: "command", command: "echo мой хук" };
     const file = path.join(sb.home, ".claude/settings.json");
-    writeFileSync(file, JSON.stringify({ model: "opus", hooks: { SessionStart: [{ ...old.SessionStart, hooks: [...old.SessionStart.hooks, mine] }, { hooks: [npx] }], PreToolUse: [old.PreToolUse], Stop: [{ hooks: [mine] }] } }, null, 2) + "\n");
+    writeFileSync(file, JSON.stringify({ model: "opus", hooks: { SessionStart: [{ ...old.SessionStart, hooks: [...old.SessionStart.hooks, mine] }], PreToolUse: [old.PreToolUse], Stop: [{ hooks: [mine] }] } }, null, 2) + "\n");
     const r = elves(sb, ["check", "-g"]);
     expect(r.code).toBe(1);
     for (const s of SKILLS) expect(r.stdout).toContain(`  - ~/.claude/skills/${s} — a skill link of a previous version: the Elves plugin gives elves:${s}\n`);
@@ -1287,20 +1252,6 @@ describe("Копия на машине (-g) сверяется и обновля
     expect(u.code).toBe(0);
     expect(u.stdout).toContain(".claude/skills/spec — removed: the Elves plugin gives elves:spec\n");
     expect(readdirSync(path.join(sb.home, ".claude/skills"))).toEqual(["elves"]);
-  });
-
-  it("старая установка без SHA и без плагина — отстаёт; update -g ставит плагин и пишет SHA", () => {
-    elves(sb, ["install", "-g"]);
-    dropSha(sb.home);
-    rmSync(path.join(sb.home, ".claude/skills/elves"));
-    const r = elves(sb, ["check", "-g"]);
-    expect(r.code).toBe(1);
-    expect(r.stdout).toContain("installed without SHA");
-    expect(r.stdout).toContain("+ ~/.claude/skills/elves — the Elves plugin");
-    expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect(readlinkSync(path.join(sb.home, ".claude/skills/elves"))).toBe("../../.agents/elves");
-    expect(JSON.parse(read(manifest(sb.home))).sha).toBe(git(REPO, "rev-parse", "HEAD"));
-    expect(elves(sb, ["check", "-g"]).code).toBe(0);
   });
 
   /**
@@ -1406,82 +1357,82 @@ describe("Версия пакета проекта и копия на машин
 
   it("install ставит проекту версию пакета последнего релиза, а не головы main", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     r.commit(rule(r.up, "Правило из main."));
     writePkg({});
     expect(r.run(["install"]).code).toBe(0);
-    expect(pinned()).toBe("2026.1005.0");
+    expect(pinned()).toBe("2026.1205.0");
   });
 
   it("main ушёл вперёд, нового релиза нет — актуально, код 0", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     writePkg({});
     r.run(["install"]);
     r.commit(rule(r.up, "Правило из main."));
     const c = r.run(["check"]);
     expect(c.code).toBe(0);
-    expect(c.stdout).toContain("in the project: up to date (v2026.10.05)");
+    expect(c.stdout).toContain("in the project: up to date (v2026.12.05)");
   });
 
   it("вышел релиз новее установленного — отстаёт, код 1: стоящий и свежий тег, версия пакета; check ничего не меняет", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     writePkg({});
     r.run(["install"]);
     r.commit(rule(r.up, "Правило релиза."));
-    r.release("v2026.10.12");
+    r.release("v2026.12.12");
     const before = snapshot(sb.proj);
     const c = r.run(["check"]);
     expect(c.code).toBe(1);
-    expect(c.stdout).toContain("in the project: behind — installed v2026.10.05, latest v2026.10.12");
-    expect(c.stdout).toContain("  ~ package.json — @miroshnik/elves 2026.1005.0 → 2026.1012.0\n");
+    expect(c.stdout).toContain("in the project: behind — installed v2026.12.05, latest v2026.12.12");
+    expect(c.stdout).toContain("  ~ package.json — @miroshnik/elves 2026.1205.0 → 2026.1212.0\n");
     expect(snapshot(sb.proj)).toEqual(before);
   });
 
   it("update ставит версию последнего релиза, а не головы main; подсказка коммита — с тегом; после него check — актуально", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     writePkg({});
     r.run(["install"]);
     r.commit(rule(r.up, "Правило релиза."));
-    r.release("v2026.10.12");
+    r.release("v2026.12.12");
     r.commit(rule(r.up, "Правило из main."));
     const u = r.run(["update"]);
     expect(u.code).toBe(0);
     // проект на en (install без флага и терминала): описание коммита — по-английски
-    expect(u.stdout).toContain("chore(agents): Elves flow v2026.10.12");
-    expect(pinned()).toBe("2026.1012.0");
+    expect(u.stdout).toContain("chore(agents): Elves flow v2026.12.12");
+    expect(pinned()).toBe("2026.1212.0");
     expect(r.run(["check"]).code).toBe(0);
   });
 
   /** Аннотированный тег ls-remote отдаёт объектом тега — ставится коммит, на который он указывает. */
   it("последний релиз — по дате, затем по номеру патча; аннотированный тег — его коммит; чужие теги не в счёт", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     r.commit(rule(r.up, "Патч."));
-    const sha = r.release("v2026.10.05.1", { annotated: true });
+    const sha = r.release("v2026.12.05.1", { annotated: true });
     r.commit({ "skills/fresh/SKILL.md": "---\nname: fresh\ndescription: из main\n---\n" });
-    r.release("v2026.09.30");
+    r.release("v2026.11.30");
     r.up.repo.git("tag", "v9.0.0");
     writePkg({});
     r.run(["install"]);
-    expect(pinned()).toBe("2026.1005.1");
+    expect(pinned()).toBe("2026.1205.1");
     r.run(["install", "-g"]);
-    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.10.05.1", sha });
+    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.12.05.1", sha });
     expect(existsSync(path.join(sb.home, ".agents/skills/fresh"))).toBe(false);
   });
 
   it("машина копией (-g) — тоже по релизам: main ушёл вперёд — актуально", () => {
     mkdirSync(path.join(sb.home, ".claude"));
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     expect(r.run(["install", "-g"]).code).toBe(0);
     r.commit(rule(r.up, "Правило из main."));
     const c = r.run(["check", "-g"]);
     expect(c.code).toBe(0);
-    expect(c.stdout).toContain("on the machine: up to date (v2026.10.05)");
-    expect(JSON.parse(read(manifest(sb.home))).tag).toBe("v2026.10.05");
+    expect(c.stdout).toContain("on the machine: up to date (v2026.12.05)");
+    expect(JSON.parse(read(manifest(sb.home))).tag).toBe("v2026.12.05");
   });
 
   /** Пускатель из кеша bunx старше main: по SHA головы ставится свежий main, а не он сам; версии в npm у main нет. */
@@ -1506,7 +1457,7 @@ describe("Версия пакета проекта и копия на машин
    */
   it("устаревший пускатель не отвергает флаг, который знает релиз: перезапуск — до проверки флагов", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     const text = read(r.bin);
     const stale = text.replace('"--auto", "--no-auto"]', '"--auto"]');
     expect(stale).not.toBe(text);
@@ -1514,7 +1465,7 @@ describe("Версия пакета проекта и копия на машин
     writePkg({});
     expect(r.run(["install", "--no-auto"]).code).toBe(0);
     expect(JSON.parse(read(manifest(sb.proj))).auto).toBe(false);
-    expect(pinned()).toBe("2026.1005.0");
+    expect(pinned()).toBe("2026.1205.0");
   });
 
   it("последний релиз не узнать (нет сети) — check: проверка недоступна, код 2; install и update — отказ, код 2; флоу не стоит — релиз не ищет", () => {
@@ -1523,7 +1474,7 @@ describe("Версия пакета проекта и копия на машин
     const absent = r.run(["check"], offline);
     expect(absent.code).toBe(0);
     expect(absent.stdout).toContain("in the project: not installed");
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     r.run(["install"]);
     const before = snapshot(sb.proj);
     const c = r.run(["check"], offline);
@@ -1539,7 +1490,7 @@ describe("Версия пакета проекта и копия на машин
 
   it("хук: последний релиз не узнать — код 0, в выводе — проверка недоступна", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     r.run(["install"]);
     const h = r.run(["check", "--hook"], { ELVES_REPO: path.join(sb.tmp, "nowhere") });
     expect(h.code).toBe(0);
@@ -1561,28 +1512,28 @@ describe("Пакет из npm — сам релиз: install -g ставит е�
   // ни GitHub, ни bunx: релиз установщик узнаёт только по самому пакету
   it("install -g из пакета npm ставит релиз своей версии, без перезапуска через bunx github:", () => {
     const r = withReleases();
-    const sha = r.release("v2026.10.05");
-    const bin = npmPackage(path.join(sb.tmp, "global"), r.up.dir, "2026.1005.0", sha);
+    const sha = r.release("v2026.12.05");
+    const bin = npmPackage(path.join(sb.tmp, "global"), r.up.dir, "2026.1205.0", sha);
     r.commit(rule(r.up, "Правило релиза."));
-    r.release("v2026.10.12");
+    r.release("v2026.12.12");
     rmSync(path.join(sb.bin, "bunx"));
     const u = elves(sb, ["install", "-g"], { bin, env: { ELVES_REPO: path.join(sb.tmp, "nowhere") } });
     expect(u).toMatchObject({ code: 0, stderr: "" });
-    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.10.05", sha });
+    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.12.05", sha });
     expect(read(path.join(sb.home, ".claude/rules/elves.md"))).not.toContain("Правило релиза.");
   });
 
-  // машина поставлена глобальным пакетом v2026.10.05, вышел v2026.10.12 с новым правилом и скиллом — его пакет есть в
+  // машина поставлена глобальным пакетом v2026.12.05, вышел v2026.12.12 с новым правилом и скиллом — его пакет есть в
   // npm; env — окружение установщика сверх песочницы
   function behindLatest(env: Record<string, string> = {}) {
     const r = withReleases();
-    const from = r.release("v2026.10.05");
-    const bin = npmPackage(path.join(sb.tmp, "global"), r.up.dir, "2026.1005.0", from);
+    const from = r.release("v2026.12.05");
+    const bin = npmPackage(path.join(sb.tmp, "global"), r.up.dir, "2026.1205.0", from);
     const run = (args: string[]) => elves(sb, args, { bin, env: { ELVES_REPO: r.up.dir, ...env } });
     expect(run(["install", "-g"]).code).toBe(0);
     r.commit({ ...rule(r.up, "Правило релиза."), "skills/fresh/SKILL.md": "---\nname: fresh\ndescription: новый скилл\n---\n" }, "feat(agents): правило релиза\n\nRefs #7");
-    const to = r.release("v2026.10.12");
-    npmPackage(path.join(sb.tmp, "bunx", "npm@2026.1012.0"), r.up.dir, "2026.1012.0", to);
+    const to = r.release("v2026.12.12");
+    npmPackage(path.join(sb.tmp, "bunx", "npm@2026.1212.0"), r.up.dir, "2026.1212.0", to);
     return { run, to };
   }
 
@@ -1591,7 +1542,7 @@ describe("Пакет из npm — сам релиз: install -g ставит е�
     const before = snapshot(sb.home);
     const c = run(["check", "-g"]);
     expect(c.code).toBe(1);
-    expect(c.stdout).toContain("Elves on the machine: behind — installed v2026.10.05, latest v2026.10.12\n");
+    expect(c.stdout).toContain("Elves on the machine: behind — installed v2026.12.05, latest v2026.12.12\n");
     expect(c.stdout).toContain("  ~ ~/.agents/elves/AGENTS.md\n");
     expect(c.stdout).toContain("  + ~/.agents/skills/fresh\n");
     expect(snapshot(sb.home)).toEqual(before);
@@ -1602,27 +1553,27 @@ describe("Пакет из npm — сам релиз: install -g ставит е�
     rmSync(path.join(sb.home, ".claude/skills/elves"));
     const u = run(["update", "-g"]);
     expect(u.code).toBe(0);
-    expect(u.stdout).toContain("Elves v2026.10.05 → v2026.10.12, new releases: 1 — tell the user what changed:\n");
+    expect(u.stdout).toContain("Elves v2026.12.05 → v2026.12.12, new releases: 1 — tell the user what changed:\n");
     expect(u.stdout).toContain("  - feat(agents): правило релиза (#7)\n");
     expect(read(path.join(sb.home, ".claude/rules/elves.md"))).toContain("Правило релиза.");
     expect(existsSync(path.join(sb.home, ".claude/skills/elves/skills/fresh/SKILL.md"))).toBe(true);
-    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.10.12", sha: to });
+    expect(JSON.parse(read(manifest(sb.home)))).toMatchObject({ tag: "v2026.12.12", sha: to });
     const again = run(["check", "-g"]);
     expect(again.code).toBe(0);
-    expect(again.stdout).toContain("Elves on the machine: up to date (v2026.10.12)");
+    expect(again.stdout).toContain("Elves on the machine: up to date (v2026.12.12)");
   });
 
   /** Команда elves машины (#632) — шим на её релиз: вышел новее — шим отстаёт вместе с каноном. */
   it("update -g переписывает шим elves на новую версию", () => {
     const { run } = behindLatest({ PATH: `${path.join(sb.home, ".local/bin")}:${sb.bin}` });
     const shim = path.join(sb.home, ".local/bin/elves");
-    expect(read(shim)).toContain('exec bunx --silent @miroshnik/elves@2026.1005.0 "$@"\n');
+    expect(read(shim)).toContain('exec bunx --silent @miroshnik/elves@2026.1205.0 "$@"\n');
     const c = run(["check", "-g"]);
     expect(c.code).toBe(1);
     expect(c.stdout).toContain("  ~ ~/.local/bin/elves — the elves command in the terminal\n");
     expect(run(["update", "-g"]).code).toBe(0);
-    expect(read(shim)).toContain('exec bunx --silent @miroshnik/elves@2026.1012.0 "$@"\n');
-    expect(read(shim)).not.toContain("2026.1005.0");
+    expect(read(shim)).toContain('exec bunx --silent @miroshnik/elves@2026.1212.0 "$@"\n');
+    expect(read(shim)).not.toContain("2026.1205.0");
     expect(run(["check", "-g"]).code).toBe(0);
   });
 });
@@ -1637,38 +1588,38 @@ describe("update называет изменения каждого пропущ
 
   it("update проекта перечисляет каждый релиз после его версии пакета от нового к старому: тег, ссылка и пункты — те же, что в заметках релиза", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     writePkg({});
     r.run(["install"]);
     r.commit(rule(r.up, "Правило A."), "feat(agents): правило A\n\nRefs #7");
     const a = r.notes();
-    r.release("v2026.10.08");
+    r.release("v2026.12.08");
     r.commit({ "tests/x.test.ts": "// тест\n" }, "test: только тесты");
     r.commit(rule(r.up, "Правило B."), "fix(est): правка B\n\nRefs #8");
     const b = r.notes();
-    r.release("v2026.10.12");
+    r.release("v2026.12.12");
     r.commit(rule(r.up, "Правило из main."), "feat(agents): правило из main");
     const u = r.run(["update"]);
     expect(u.code).toBe(0);
     expect(a).toEqual(["- feat(agents): правило A (#7)"]);
     expect(b).toEqual(["- fix(est): правка B (#8)"]);
-    expect(u.stdout).toContain(`Elves v2026.10.05 → v2026.10.12, new releases: 2 — tell the user what changed:\n${block("v2026.10.12", b)}\n${block("v2026.10.08", a)}\nCommit it with the session's task`);
+    expect(u.stdout).toContain(`Elves v2026.12.05 → v2026.12.12, new releases: 2 — tell the user what changed:\n${block("v2026.12.12", b)}\n${block("v2026.12.08", a)}\nCommit it with the session's task`);
     expect(u.stdout).not.toContain("только тесты");
     expect(u.stdout).not.toContain("правило из main");
   });
 
   it("пропущен один релиз — один блок; ничего нового — строка, что релиз уже стоял", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     writePkg({});
     r.run(["install"]);
     r.commit(rule(r.up, "Правило A."), "feat(agents): правило A");
-    r.release("v2026.10.12");
+    r.release("v2026.12.12");
     const u = r.run(["update"]);
-    expect(u.stdout).toContain(`Elves v2026.10.05 → v2026.10.12, new releases: 1 — tell the user what changed:\n${block("v2026.10.12", ["- feat(agents): правило A"])}\n`);
+    expect(u.stdout).toContain(`Elves v2026.12.05 → v2026.12.12, new releases: 1 — tell the user what changed:\n${block("v2026.12.12", ["- feat(agents): правило A"])}\n`);
     const again = r.run(["update"]);
     expect(again.code).toBe(0);
-    expect(again.stdout).toContain("Elves v2026.10.12 was already installed — nothing changed");
+    expect(again.stdout).toContain("Elves v2026.12.12 was already installed — nothing changed");
   });
 
   it("релизов ещё нет — update -g называет коммиты флоу от стоявшего SHA до новой головы", () => {
@@ -1685,48 +1636,151 @@ describe("update называет изменения каждого пропущ
 
   it("установщик из клона — коммиты флоу после последнего релиза отдельным блоком «not in a release» над релизами", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     writePkg({});
     r.run(["install"]);
     r.commit(rule(r.up, "Правило A."), "feat(agents): правило A");
-    r.release("v2026.10.12");
+    r.release("v2026.12.12");
     const head = r.commit(rule(r.up, "Правило B."), "feat(agents): правило B");
     const u = elves(sb, ["update"], { bin: r.up.bin, env: { ELVES_REPO: r.up.dir } });
     expect(u.code).toBe(0);
-    expect(u.stdout).toContain(`Elves v2026.10.05 → ${short(head)}, new releases: 1 — tell the user what changed:\n${short(head)} — not in a release\n  - feat(agents): правило B\n${block("v2026.10.12", ["- feat(agents): правило A"])}\n`);
+    expect(u.stdout).toContain(`Elves v2026.12.05 → ${short(head)}, new releases: 1 — tell the user what changed:\n${short(head)} — not in a release\n  - feat(agents): правило B\n${block("v2026.12.12", ["- feat(agents): правило A"])}\n`);
   });
 
   it("update -g копией на машине — тот же список", () => {
     mkdirSync(path.join(sb.home, ".claude"));
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     r.run(["install", "-g"]);
     r.commit(rule(r.up, "Правило A."), "feat(agents): правило A\n\nRefs #7");
-    r.release("v2026.10.12");
+    r.release("v2026.12.12");
     const u = r.run(["update", "-g"]);
     expect(u.code).toBe(0);
-    expect(u.stdout).toContain(`Elves v2026.10.05 → v2026.10.12, new releases: 1 — tell the user what changed:\n${block("v2026.10.12", ["- feat(agents): правило A (#7)"])}\n`);
+    expect(u.stdout).toContain(`Elves v2026.12.05 → v2026.12.12, new releases: 1 — tell the user what changed:\n${block("v2026.12.12", ["- feat(agents): правило A (#7)"])}\n`);
   });
 
   it("список не узнать (версии пакета нет среди релизов, версия — не релиза, на машине нет SHA) — update всё равно завершается кодом 0, строка с причиной и ссылкой на релизы", () => {
     const r = withReleases();
-    r.release("v2026.10.05");
+    r.release("v2026.12.05");
     r.commit(rule(r.up, "Правило A."), "feat(agents): правило A");
-    r.release("v2026.10.12");
-    writePkg({ devDependencies: { "@miroshnik/elves": "2026.1001.0" } });
+    r.release("v2026.12.12");
+    writePkg({ devDependencies: { "@miroshnik/elves": "2026.1201.0" } });
     r.run(["install"]);
-    writePkg({ devDependencies: { "@miroshnik/elves": "2026.1001.0" } });
+    writePkg({ devDependencies: { "@miroshnik/elves": "2026.1201.0" } });
     const u = r.run(["update"]);
     expect(u.code).toBe(0);
-    expect(u.stdout).toContain("Elves v2026.10.01 → v2026.10.12: changes unavailable — no release v2026.10.01 among the tags; releases: https://github.com/miroshnik/elves/releases\n");
-    expect(pinned()).toBe("2026.1012.0");
+    expect(u.stdout).toContain("Elves v2026.12.01 → v2026.12.12: changes unavailable — no release v2026.12.01 among the tags; releases: https://github.com/miroshnik/elves/releases\n");
+    expect(pinned()).toBe("2026.1212.0");
     writePkg({ devDependencies: { "@miroshnik/elves": "^1.0.0" } });
-    expect(r.run(["update"]).stdout).toContain("Elves ^1.0.0 → v2026.10.12: changes unavailable — @miroshnik/elves ^1.0.0 isn't a release version; releases:");
+    expect(r.run(["update"]).stdout).toContain("Elves ^1.0.0 → v2026.12.12: changes unavailable — @miroshnik/elves ^1.0.0 isn't a release version; releases:");
     r.run(["install", "-g"]);
-    dropSha(sb.home);
+    // манифест машины без SHA: от какого коммита шло обновление, не узнать
+    editManifest(sb.home, { sha: undefined });
     const machine = r.run(["update", "-g"]);
     expect(machine.code).toBe(0);
-    expect(machine.stdout).toContain("Elves v2026.10.12 → v2026.10.12: changes unavailable — installed without SHA; releases: https://github.com/miroshnik/elves/releases\n");
+    expect(machine.stdout).toContain("Elves v2026.12.12 → v2026.12.12: changes unavailable — installed without SHA; releases: https://github.com/miroshnik/elves/releases\n");
+  });
+});
+
+/**
+ * `update` идёт с релиза нижней границы и новее: раскладку старше установщик не знает — её переходы удалены, — и такую
+ * установку не трогает, а называет `install`, который ставит флоу заново. Переход — то, что установка убирает за
+ * прежним релизом, — живёт, пока его релиз новее границы; реестр переходов установщика, их список в `update.md` и
+ * граница сверяются здесь.
+ */
+describe("Нижняя граница версии у update: переход живёт, пока его релиз новее неё", () => {
+  // версии пакета: релиз перед границей и сама граница
+  const BEFORE = "2026.1105.0";
+  const FLOOR = "2026.1105.1";
+  const doc = () => read(path.join(REPO, "tests/capabilities/elves/update.md"));
+  // переходы, которые граница floor догнала: тег релиза — по числам, дата и номер патча
+  const key = (tag: string) => tag.slice(1).split(".").map(Number);
+  const reached = (tag: string, floor: string) => [0, 1, 2, 3].reduce((r, i) => r || (key(floor)[i] ?? 0) - (key(tag)[i] ?? 0), 0) >= 0;
+  const outlived = (floor: string) => Object.entries(TRANSITIONS).filter(([, tag]) => reached(tag, floor)).map(([name]) => name);
+
+  it("У `elves update` есть нижняя граница версии — 2026.1105.1: установка старше получает отказ (код 2) одной строкой — с какой версии идёт обновление и команда, которая ставит флоу заново", () => {
+    const refusal = (install: string) => `!! update: Elves v2026.11.05 is older than v2026.11.05.1, the release update goes from — install the flow anew: bunx @miroshnik/elves ${install}\n`;
+    // проект: версия пакета — релиз перед границей; установщик из клона версию не трогает
+    writePkg({ devDependencies: { "@miroshnik/elves": BEFORE } });
+    expect(elves(sb, ["install", "--lang", "ru"]).code).toBe(0);
+    const proj = snapshot(sb.proj);
+    expect(elves(sb, ["update"], { bin: v2.bin })).toEqual({ code: 2, stdout: "", stderr: refusal("install") });
+    expect(snapshot(sb.proj)).toEqual(proj);
+    // машина копией: тег её манифеста — тот же релиз
+    mkdirSync(path.join(sb.home, ".claude"));
+    expect(elves(sb, ["install", "-g"]).code).toBe(0);
+    editManifest(sb.home, { tag: "v2026.11.05" });
+    const home = snapshot(sb.home);
+    expect(elves(sb, ["update", "-g"], { bin: newer.bin })).toEqual({ code: 2, stdout: "", stderr: refusal("install -g") });
+    expect(snapshot(sb.home)).toEqual(home);
+    // сам релиз границы обновляется
+    writePkg({ devDependencies: { "@miroshnik/elves": FLOOR } });
+    expect(elves(sb, ["update"], { bin: v2.bin }).code).toBe(0);
+    expect(pinned()).toBe(V2);
+    editManifest(sb.home, { tag: "v2026.11.05.1" });
+    expect(elves(sb, ["update", "-g"], { bin: newer.bin }).code).toBe(0);
+    expect(read(path.join(sb.home, ".claude/rules/elves.md"))).toContain("Новое правило.");
+  });
+
+  /**
+   * Что оставила раскладка старше границы, установщик своим не считает: копия флоу в проекте — файлы проекта, а не
+   * установка, симлинк `install.sh` и симлинки переименования флоу на машине — не флоу.
+   */
+  it("Переходы с раскладок старше границы удалены из `install`, `update` и `check` вместе с их тестами: копия флоу в проекте, `.agents/skills`, блоки `npx`, установка без SHA и без плагина", () => {
+    // проект с копией флоу и её скиллами, без манифеста: для check флоу не стоит, install копию не трогает
+    const copy = { ".agents/elves/AGENTS.md": "# канон копии\n", ".agents/skills/spec/SKILL.md": "скилл копии\n" };
+    writeTree(sb.proj, copy);
+    expect(elves(sb, ["check"])).toMatchObject({ code: 0, stdout: expect.stringContaining("in the project: not installed") });
+    expect(elves(sb, ["install"]).code).toBe(0);
+    expect(snapshot(sb.proj)).toMatchObject(copy);
+    expect(elves(sb, ["check"]).code).toBe(0);
+    // машина: install -g и update -g симлинки оставляют, check -g их не называет
+    const left = { ".claude/CLAUDE.md": path.join(sb.tmp, "old/claude/CLAUDE.md"), ".config/ai-dev": "elves", ".claude/est": path.join(sb.home, ".config/ai-dev") };
+    for (const [rel, to] of Object.entries(left)) {
+      mkdirSync(path.dirname(path.join(sb.home, rel)), { recursive: true });
+      symlinkSync(to, path.join(sb.home, rel));
+    }
+    expect(elves(sb, ["install", "-g"]).code).toBe(0);
+    expect(elves(sb, ["check", "-g"])).toMatchObject({ code: 0, stdout: expect.stringContaining("on the machine: up to date") });
+    expect(elves(sb, ["update", "-g"]).code).toBe(0);
+    for (const [rel, to] of Object.entries(left)) expect(readlinkSync(path.join(sb.home, rel))).toBe(to);
+  });
+
+  /** Строка списка `update.md` — имя перехода в установщике и релиз, сменивший раскладку: до него границе и расти. */
+  it("Переход, чей релиз новее границы, остаётся и назван в `update.md` с релизом, после которого уходит", () => {
+    const named = Object.fromEntries([...doc().matchAll(/^- `(\w+)`, релиз `(v[\d.]+)` — /gm)].map((m) => [m[1], m[2]]));
+    expect(Object.keys(TRANSITIONS).length).toBeGreaterThan(0);
+    expect(named).toEqual(TRANSITIONS);
+    // имя в реестре — код перехода в установщике: убран код — убрана и запись
+    const installer = read(path.join(REPO, "bin/elves.ts"));
+    expect(Object.keys(TRANSITIONS).filter((name) => !new RegExp(`^(?:function|const) ${name}\\b`, "m").test(installer))).toEqual([]);
+  });
+
+  /** Правило держит сверка: граница, поднятая до релиза перехода, делает тест красным, пока переход не убран. */
+  it("Правило записано в `update.md`: переход живёт, пока его релиз новее нижней границы; границу поднимают вместе с удалением очередного перехода", () => {
+    // абзацы update.md — одной строкой: перенос строк их не меняет
+    const prose = doc().replace(/\s+/g, " ");
+    expect(prose).toContain(`\`${UPDATE_FLOOR}\` (версия пакета ${FLOOR})`);
+    expect(prose).toContain("Переход живёт, пока его релиз новее нижней границы; границу поднимают вместе с удалением очередного перехода");
+    expect(outlived(UPDATE_FLOOR)).toEqual([]);
+    // сверка ловит: граница на релизе плагина догнала переходы с раскладки до него
+    expect(outlived("v2026.11.17")).toEqual(["oldCloudHook", "oldAgentRules", "oldSkillCopy", "oldSkillLinks", "oldHooks"]);
+    expect(outlived("v2026.11.26")).toEqual(Object.keys(TRANSITIONS));
+  });
+
+  /** Граница не задевает тех, кто на ней и новее: проект релиза границы обновляется со всеми своими настройками. */
+  it("`elves update` и `elves install` проекта на текущей раскладке работают как раньше: настройки, язык и `auto` сохраняются", () => {
+    const env = { http: { web: 3000 } };
+    const settings = { auto: true, language: "ru", env, batch: true };
+    writePkg({ devDependencies: { "@miroshnik/elves": FLOOR } });
+    expect(elves(sb, ["install", "--auto", "--lang", "ru"]).code).toBe(0);
+    editManifest(sb.proj, { env, batch: true });
+    expect(elves(sb, ["update"], { bin: v2.bin }).code).toBe(0);
+    expect(pinned()).toBe(V2);
+    expect(JSON.parse(read(manifest(sb.proj)))).toEqual(settings);
+    expect(elves(sb, ["install"], { bin: v2.bin }).code).toBe(0);
+    expect(JSON.parse(read(manifest(sb.proj)))).toEqual(settings);
+    expect(elves(sb, ["check"], { bin: v2.bin })).toMatchObject({ code: 0, stdout: expect.stringMatching(/\n {2}tasks: entirely by itself\n {2}language: ru\n$/) });
   });
 });
 
@@ -1794,21 +1848,21 @@ describe("Клон --link сверяется с origin/main, update подтяг
    */
   it("в клоне Elves: в main после последнего релиза изменения флоу — строка «not in a release» с тегом, числом и командой релиза; код 0", () => {
     const { up, clone } = linkedClone();
-    up.repo.git("tag", "v2026.10.05");
+    up.repo.git("tag", "v2026.12.05");
     up.repo.commit({ "AGENTS.md": read(path.join(up.dir, "AGENTS.md")) + RULE });
     up.repo.commit({ "tests/x.test.ts": "// тест\n" });
     up.repo.commit({ "bin/elves.ts": read(path.join(up.dir, "bin/elves.ts")) + "// правка установщика\n" });
     expect(elves(sb, ["update", "-g"]).code).toBe(0);
     const r = elves(sb, ["check", "-g"], { cwd: clone });
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("not in a release: flow commits after v2026.10.05 — 2");
+    expect(r.stdout).toContain("not in a release: flow commits after v2026.12.05 — 2");
     expect(r.stdout).toContain(`${path.join(clone, "bin/elves.ts")} release`);
   });
 
   it("в клоне Elves: всё в релизе — строки «not in a release» нет; релизов ещё нет — так и сказано", () => {
     const { up, clone } = linkedClone();
     expect(elves(sb, ["check", "-g"], { cwd: clone }).stdout).toContain("not in a release: no releases yet");
-    up.repo.git("tag", "v2026.10.05");
+    up.repo.git("tag", "v2026.12.05");
     up.repo.commit({ "tests/x.test.ts": "// тест\n" });
     expect(elves(sb, ["check", "-g"], { cwd: clone }).stdout).not.toContain("not in a release");
   });
@@ -1816,26 +1870,15 @@ describe("Клон --link сверяется с origin/main, update подтяг
   /** Релиз — шаг владельца в клоне Elves; в сессии проекта строка о нём — шум в каждом старте. */
   it("в проекте вывод хука не содержит строки о невыпущенных коммитах Elves", () => {
     const { up, clone } = linkedClone();
-    up.repo.git("tag", "v2026.10.05");
+    up.repo.git("tag", "v2026.12.05");
     up.repo.commit({ "AGENTS.md": read(path.join(up.dir, "AGENTS.md")) + RULE });
     expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect(elves(sb, ["check", "--hook"], { cwd: clone }).stdout).toContain("not in a release: flow commits after v2026.10.05 — 1");
+    expect(elves(sb, ["check", "--hook"], { cwd: clone }).stdout).toContain("not in a release: flow commits after v2026.12.05 — 1");
     const r = elves(sb, ["check", "--hook"]);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("Elves on the machine (clone");
     expect(r.stdout).not.toContain("not in a release");
     expect(elves(sb, ["check", "-g"]).stdout).not.toContain("not in a release");
-  });
-
-  it("старая установка без SHA — check по git; update -g пишет SHA клона", () => {
-    const { up } = linkedClone();
-    dropSha(sb.home);
-    const sha = up.repo.commit({ "skills/est/new.md": "# Новый справочник скилла\n" });
-    const r = elves(sb, ["check", "-g"]);
-    expect(r.code).toBe(1);
-    expect(r.stdout).toContain("+ skills/est/new.md");
-    expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect(JSON.parse(read(manifest(sb.home))).sha).toBe(sha);
   });
 
   it("update -g: в клоне изменения в отслеживаемых файлах — отказ с причиной, код 1, клон не тронут", () => {
@@ -1889,7 +1932,7 @@ describe("В начале сессии Claude Code проверка идёт с�
   let mirror: string;
   beforeEach(() => {
     mkdirSync(path.join(sb.home, ".claude"), { recursive: true });
-    mirror = releaseMirror(path.join(sb.tmp, "releases"), "v2026.10.05");
+    mirror = releaseMirror(path.join(sb.tmp, "releases"), "v2026.12.05");
   });
 
   // команда хука SessionStart плагина машины — как её запускает Claude Code (runPluginHook)
@@ -1929,7 +1972,7 @@ describe("В начале сессии Claude Code проверка идёт с�
     writeFileSync(path.join(sb.bin, "bunx"), '#!/bin/sh\necho "served $* release=$ELVES_RELEASE launched=$ELVES_LAUNCHED"\n', { mode: 0o755 });
     const r = runHook();
     expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/^served --silent github:miroshnik\/elves#[0-9a-f]{40} check --hook release=v2026\.10\.05 launched=1\n/);
+    expect(r.stdout).toMatch(/^served --silent github:miroshnik\/elves#[0-9a-f]{40} check --hook release=v2026\.12\.05 launched=1\n/);
     const c = elves(sb, ["check", "-g"], { bin: path.join(clone, "bin/elves.ts"), env: { ELVES_REPO: mirror } });
     expect(c.stdout).toContain("Elves on the machine (clone");
     expect(c.stdout).not.toContain("served");
@@ -2078,7 +2121,7 @@ describe("В начале сессии Claude Code проверка идёт с�
     rmSync(path.join(sb.bin, "bunx"), { force: true });
     const r = runHook();
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("Elves on the machine: check unavailable — can't run release v2026.10.05");
+    expect(r.stdout).toContain("Elves on the machine: check unavailable — can't run release v2026.12.05");
     expect(r.stdout).toContain("Check unavailable — work by the current flow and say so.");
   });
 
@@ -2159,36 +2202,6 @@ describe("В начале сессии Claude Code проверка идёт с�
       expect(r.code).toBe(0);
       expect(r.stdout).toContain(`\nfake-machine task resume ${SESSION}\n! the session's task — github task resume: gh: boom\n`);
     });
-  });
-});
-
-/**
- * От переименования флоу в Elves (#544, #545) на машине остались симлинки совместимости `~/.config/ai-dev` → `elves`
- * и `~/.claude/est` → `~/.config/ai-dev`: их больше никто не читает, `update -g` их снимает. Каталог или файл под
- * этими именами — не флоу: он остаётся.
- */
-describe("Симлинки переименования флоу на машине: update -g их снимает", () => {
-  const gone = (rel: string) => lstatSync(path.join(sb.home, rel), { throwIfNoEntry: false }) === undefined;
-
-  it("update -g снимает симлинки ~/.config/ai-dev и ~/.claude/est — каталог под этим именем остаётся", () => {
-    mkdirSync(path.join(sb.home, ".claude"));
-    elves(sb, ["install", "-g"]);
-    const config = path.join(sb.home, ".config/elves");
-    writeTree(config, { "repos.json": '{ "acme/shop": {} }\n' });
-    const before = snapshot(config);
-    symlinkSync("elves", path.join(sb.home, ".config/ai-dev"));
-    symlinkSync(path.join(sb.home, ".config/ai-dev"), path.join(sb.home, ".claude/est"));
-    const c = elves(sb, ["check", "-g"]);
-    expect(c.code).toBe(1);
-    for (const line of ["  - ~/.config/ai-dev\n", "  - ~/.claude/est\n"]) expect(c.stdout).toContain(line);
-    expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect([gone(".config/ai-dev"), gone(".claude/est")]).toEqual([true, true]);
-    expect(snapshot(config)).toEqual(before);
-    expect(elves(sb, ["check", "-g"])).toMatchObject({ code: 0, stdout: expect.stringContaining("on the machine: up to date") });
-    writeTree(path.join(sb.home, ".claude/est"), { "repos.json": "{}\n" });
-    expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect(snapshot(path.join(sb.home, ".claude/est"))).toEqual({ "repos.json": "{}\n" });
-    expect(elves(sb, ["check", "-g"]).code).toBe(0);
   });
 });
 

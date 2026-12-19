@@ -23,46 +23,50 @@ const hasOld = (s: string) => s.search(OLD) >= 0;
  */
 const FLOW = ["AGENTS.md", "claude", "docs", "skills", "bin", "README.md", "package.json"];
 
-/** Единственная строка со старым именем: симлинки переименования, которые снимает `update -g` (capability `elves#update`). */
-const KEPT = { file: "bin/elves.ts", line: 'const RENAME_LINKS = [".config/ai-dev", ".claude/est"];' };
-
 /**
  * Файлы флоу от корня, по порядку, — те, что попадают в коммит: страницы `docs/spec` после локального `spec:doc`
  * называют старое имя в названиях тестов, а в CI их ещё нет (#579).
  */
-const flowFiles = (root = ROOT): string[] => committedFiles(root, FLOW);
+const flowFiles = (root = ROOT, roots = FLOW): string[] => committedFiles(root, roots);
 
-/** Старое имя в файле — `файл:строка — строка`, в пути — `файл (путь файла)`; строка KEPT не в счёт. */
+/** Часть флоу — файл или каталог из FLOW со своими файлами. */
+interface Area {
+  root: string;
+  files: SourceFile[];
+}
+
+const area = (root: string, files: SourceFile[]): Area => ({ root, files });
+
+/** Старое имя в файле — `файл:строка — строка`, в пути — `файл (путь файла)`. */
 function found(f: SourceFile): string[] {
   const out = hasOld(f.file) ? [`${f.file} (путь файла)`] : [];
   f.text.split("\n").forEach((line, i) => {
-    if (hasOld(line) && !(f.file === KEPT.file && line.trim() === KEPT.line)) out.push(`${f.file}:${i + 1} — ${line.trim()}`);
+    if (hasOld(line)) out.push(`${f.file}:${i + 1} — ${line.trim()}`);
   });
   return out;
 }
 
-const FILES: SourceFile[] = flowFiles()
-  .map((file) => ({ file, text: read(file) }))
-  .filter((f) => hasOld(f.file) || hasOld(f.text));
+const AREAS: Area[] = FLOW.map((root) => area(root, flowFiles(ROOT, [root]).map((file) => ({ file, text: read(file) }))));
 
 describe("Старого имени ai-dev в файлах флоу нет", () => {
   invariant(it, {
-    registry: "файлы флоу со старым именем — bin, skills, канон, docs, README.md, package.json",
-    items: FILES,
-    key: (f) => f.file,
-    name: (f) => `в ${f.file} старого имени нет`,
-    check: (f) => {
-      const out = found(f);
+    registry: "части флоу — bin, skills, канон, docs, README.md, package.json",
+    items: AREAS,
+    key: (a) => a.root,
+    name: (a) => `в ${a.root} старого имени нет`,
+    check: (a) => {
+      // часть без файлов — путь в FLOW неверен: её никто не читал
+      if (!a.files.length) throw new Error(`в ${a.root} нет файлов — путь части флоу неверен`);
+      const out = a.files.flatMap(found);
       if (out.length) throw new Error(`старое имя — новое имя (Elves, elves, ELVES_*):\n${out.join("\n")}`);
     },
     violator: [
-      { name: "скрипт читает прежний манифест", item: source("skills/github/scripts/locale.ts", 'const auto = () => read(".agents/ai-dev.json").auto;\n') },
-      { name: "справочник называет прежний каталог", item: source("README.md", "Prices — `~/.config/ai-dev/prices.json`.\n") },
-      { name: "файл скилла под прежним именем", item: source("skills/x/scripts/ai-dev.ts", "export {};\n") },
-      { name: "установщик называет старое имя вне симлинков переименования", item: source(KEPT.file, `${KEPT.line}\nconst MANIFEST = ".agents/ai-dev.json";\n`) },
+      { name: "скрипт читает прежний манифест", item: area("skills", [source("skills/github/scripts/locale.ts", 'const auto = () => read(".agents/ai-dev.json").auto;\n')]) },
+      { name: "справочник называет прежний каталог", item: area("README.md", [source("README.md", "Prices — `~/.config/ai-dev/prices.json`.\n")]) },
+      { name: "файл скилла под прежним именем", item: area("skills", [source("skills/x/scripts/ai-dev.ts", "export {};\n")]) },
+      { name: "установщик называет симлинки переименования", item: area("bin", [source("bin/elves.ts", 'const RENAME_LINKS = [".config/ai-dev", ".claude/est"];\n')]) },
+      { name: "часть флоу без файлов", item: area("skill", []) },
     ],
-    // симлинки переименования сняты со всех машин — строка KEPT уходит, а с ней и это
-    includes: [KEPT.file],
   });
 });
 

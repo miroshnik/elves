@@ -92,11 +92,11 @@ export function elvesPackage(dir: string, edits: Record<string, string | null> =
 export type ElvesPackage = ReturnType<typeof elvesPackage>;
 
 /**
- * Клон Elves без файлов флоу в dir: git-репозиторий с package.json под именем пакета (name — прежнее имя): установщик
- * узнаёт по нему клон. Путь клона.
+ * Клон Elves без файлов флоу в dir: git-репозиторий с package.json под именем пакета — установщик узнаёт по нему
+ * клон. Путь клона.
  */
-export function bareClone(dir: string, name = "@miroshnik/elves") {
-  writeTree(dir, { "package.json": JSON.stringify({ name }) });
+export function bareClone(dir: string) {
+  writeTree(dir, { "package.json": JSON.stringify({ name: "@miroshnik/elves" }) });
   execFileSync("git", ["init", "-q"], { cwd: dir });
   return dir;
 }
