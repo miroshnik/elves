@@ -159,6 +159,22 @@ describe("Проверки перед коммитом — одним вызов
     expect(r.code).toBe(0);
   });
 
+  it("упали оба прогона `test` в `elves precommit` — весь вывод каждого в своём файле", () => {
+    const repo = gitRepo(dir, { init: false });
+    repo.commit({
+      "package.json": JSON.stringify({ name: "app", packageManager: "bun@1.4.4", scripts: { test: "sh test.sh" } }),
+      "test.sh": `case "$1" in --changed*) echo 'output of changed';; *) echo 'output of readers';; esac; ${BUN_SUMMARY(0, 1)}; exit 1\n`,
+      "db/1.sql": "select 1;\n",
+      "tests/db.test.ts": 'readFileSync("db/1.sql");\n',
+    });
+    writeTree(dir, { "db/1.sql": "select 2;\n" });
+    const r = runScript("precommit", ["--base", "main"], dir);
+    expect(r.code).toBe(1);
+    const files = [...r.stdout.matchAll(/the whole output: (\S+)/g)].map((m) => m[1]!);
+    // в каждом файле — вывод своего прогона и только его, в порядке подробностей
+    expect(files.map((f) => readFileSync(f, "utf8").match(/output of \w+/g))).toEqual([["output of changed"], ["output of readers"]]);
+  });
+
   it("тест, читающий правку, скрыт от скрипта test (уровень test:spec) — не провал: прогонять нечего", () => {
     const repo = gitRepo(dir, { init: false });
     const unmatched = "printf 'The following filters did not match any test files in --cwd=x:\\n ./tests/standards/x.test.ts\\n'; exit 1";
