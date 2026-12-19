@@ -842,7 +842,7 @@ describe("check проекта со стандартами или архитек
         "bun test tests/architecture",
       ],
       [
-        { packageManager: "bun@1.4.3" },
+        { packageManager: "bun@1.5.0" },
         ["tests/standards/naming", "tests/architecture/layers"],
         [],
         "bun test tests/standards tests/architecture",
@@ -1325,7 +1325,7 @@ describe("check проекта держит стек Bun: менеджер па�
     for (const file of LOCKFILES) {
       fresh();
       // и без поля packageManager, и рядом с полем Bun — lockfile другого менеджера
-      for (const fields of [{}, { packageManager: "bun@1.4.3" }]) {
+      for (const fields of [{}, { packageManager: "bun@1.5.0" }]) {
         writePkg(fields);
         writeTree(sb.proj, { [file]: "{}\n" });
         const r = elves(sb, ["check"]);
@@ -1339,7 +1339,7 @@ describe("check проекта держит стек Bun: менеджер па�
   it("`elves check` проекта с `vitest` или `jest` в зависимостях любого `package.json` проекта — строка ❌ с пакетом и заменой — `bun test`", () => {
     elves(sb, ["install"]);
     writePkg({
-      packageManager: "bun@1.4.3",
+      packageManager: "bun@1.5.0",
       workspaces: ["packages/*"],
       devDependencies: { vitest: "^4.0.0" },
     });
@@ -1379,6 +1379,25 @@ describe("check проекта держит стек Bun: менеджер па�
     ]);
   });
 
+  it("`packageManager` проекта ниже `engines` Эльфов — строка ❌ с шагом; не ниже, canary и без точной версии — нет строки", () => {
+    const LOW = "Elves needs Bun >=1.5";
+    expect(elves(sb, ["install"]).code).toBe(0);
+    for (const field of ["bun@1.4.4", "bun@1.4.4+sha512.abc"]) {
+      writePkg({ packageManager: field });
+      const r = elves(sb, ["check"]);
+      expect(r.code).toBe(1);
+      expect(r.stdout).toContain(
+        `  ❌ package.json: "packageManager": ${JSON.stringify(field)} — ${LOW}, an older Bun has no bun lint; "packageManager": "bun@${Bun.version}", bun install\n`,
+      );
+    }
+    // проект на Bun — установка идёт
+    expect(elves(sb, ["install"]).code).toBe(0);
+    for (const field of ["bun@1.5.0", "bun@1.5.1-canary.3", "bun@latest"]) {
+      writePkg({ packageManager: field });
+      expect(elves(sb, ["check"]).stdout).not.toContain(LOW);
+    }
+  });
+
   it("`elves install` в проект не на Bun — отказ до изменений (код 2) с той же причиной", () => {
     const cases: [
       fields: Record<string, unknown>,
@@ -1412,7 +1431,7 @@ describe("check проекта держит стек Bun: менеджер па�
   it("Проект на Bun без чужих лок-файлов и раннеров — ни одной такой строки", () => {
     // поле packageManager Bun и проект `bun init`, у которого поля нет, — по lockfile Bun; пакет с Playwright — ES-модули
     // (#917), как у `bun init`
-    for (const fields of [{ packageManager: "bun@1.4.3" }, {}]) {
+    for (const fields of [{ packageManager: "bun@1.5.0" }, {}]) {
       fresh();
       writePkg({
         ...fields,
@@ -1503,7 +1522,7 @@ function replacements() {
 describe("check проекта держит встроенные инструменты Bun вместо пакетов, которые они заменяют", () => {
   it("`elves check` проекта с зависимостью, которую заменяет встроенный инструмент Bun, — строка ❌ с пакетом, заменой и шагом: задача проекта на переход, а не правка в текущей сессии", () => {
     writePkg({
-      packageManager: "bun@1.4.3",
+      packageManager: "bun@1.5.0",
       workspaces: ["packages/*"],
       dependencies: { pg: "^8.16.0", zod: "^4.1.0" },
       devDependencies: { dotenv: "^17.2.0" },
@@ -1857,6 +1876,22 @@ describe("Копия на машине (-g) сверяется и обновля
     const r = elves(sb, ["check", "-g"]);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("on the machine: up to date");
+  });
+
+  it("Bun машины ниже `engines` Эльфов — строка ❌ с шагом владельца в `check -g`, код 1; не ниже — строки нет", () => {
+    const pkg = JSON.parse(read(path.join(REPO, "package.json")));
+    const ahead = elvesPackage(path.join(sb.tmp, "ahead"), {
+      "package.json": JSON.stringify({ ...pkg, engines: { bun: ">=99.1" } }),
+    });
+    expect(elves(sb, ["install", "-g"], { bin: ahead.bin }).code).toBe(0);
+    const r = elves(sb, ["check", "-g"], { bin: ahead.bin });
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("on the machine: up to date");
+    expect(r.stdout).toContain(
+      `  ❌ Bun ${Bun.version} on the machine: Elves needs Bun >=99.1 — an older Bun has no bun lint; the owner updates it: bun upgrade\n`,
+    );
+    elves(sb, ["install", "-g"]);
+    expect(elves(sb, ["check", "-g"]).stdout).not.toContain("Elves needs Bun");
   });
 
   it("Elves ушёл вперёд (новое правило, новый скилл) — check -g называет отставание канона и скиллов, код 1, ничего не меняет; update -g доводит канон, скиллы и хук машины до актуального", () => {
@@ -3194,7 +3229,7 @@ describe("В начале сессии Claude Code проверка идёт с�
     expect(r.stdout).toContain(
       "The project's stack isn't Bun's — each ❌ line names the file and the step; moving it to Bun is a task of its own in the project.",
     );
-    writePkg({ packageManager: "bun@1.4.3" });
+    writePkg({ packageManager: "bun@1.5.0" });
     expect(runHook().stdout).not.toContain("isn't Bun's");
   });
 

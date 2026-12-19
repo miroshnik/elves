@@ -293,6 +293,19 @@ describe("Скрипты флоу запускают команды проект
     ],
   });
 
+  it("версия Bun из поля — как написана после `bun@`; другой менеджер, поле без версии и его отсутствие — null", () => {
+    const versions = ["bun@1.4.4", "bun", "pnpm@10.1.0", undefined].map(
+      (field, i) => {
+        const dir = path.join(fixtures.dir, `version-${i}`);
+        writeTree(dir, {
+          "package.json": JSON.stringify({ packageManager: field }),
+        });
+        return packageManager(dir).version;
+      },
+    );
+    expect(versions).toEqual(["1.4.4", null, null, null]);
+  });
+
   it("таблица ловит расхождения копий поверх правила: забытые packageManager и lockfile другого менеджера при lockfile Bun, забытый .yarnrc.yml", () => {
     expect(
       [...mismatches(bunByLockfile), ...mismatches(yarnrcIsYarn)].map(
