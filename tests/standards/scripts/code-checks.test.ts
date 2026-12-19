@@ -1,10 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
 import { flowDocs } from "../../lib/documents.ts";
+import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
+
+setDefaultTimeout(SPAWN_TIMEOUT);
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
@@ -58,6 +62,35 @@ describe("Код Эльфов проверяют `bun lint` и `bun fmt` с на
       "Biome, Prettier and ESLint",
     ])
       expect(rule).toContain(part);
+  });
+});
+
+const IGNORE_REVS = ".git-blame-ignore-revs";
+const git = (...args: string[]) =>
+  execFileSync("git", args, { cwd: ROOT, encoding: "utf8" });
+
+describe("`git blame` показывает авторов кода, а не переформатирование", () => {
+  it("`.git-blame-ignore-revs` называет полные SHA коммитов `style:`, которые лежат в `main`, — с ним `git blame` отдаёт строки прежним коммитам", () => {
+    const revs = read(IGNORE_REVS)
+      .split("\n")
+      .filter((l) => l.trim() && !l.startsWith("#"));
+    expect(revs).not.toEqual([]);
+    for (const sha of revs) {
+      expect(sha).toMatch(/^[0-9a-f]{40}$/);
+      // SHA ветки или пачки до rebase-мержа в main не лежит: git merge-base выходит с кодом 1, и вызов бросает
+      git("merge-base", "--is-ancestor", sha, "origin/main");
+      expect(git("log", "-1", "--format=%s", sha)).toStartWith("style: ");
+
+      // blame на самом коммите: его история больше не меняется
+      const file = "skills/spec/scripts/precommit.ts";
+      const own = (...flags: string[]) =>
+        git("blame", "--porcelain", ...flags, sha, "--", file)
+          .split("\n")
+          .filter((l) => l.startsWith(`${sha} `)).length;
+      const before = own();
+      expect(before).toBeGreaterThan(0);
+      expect(own("--ignore-revs-file", IGNORE_REVS)).toBeLessThan(before / 10);
+    }
   });
 });
 
