@@ -234,11 +234,8 @@ describe("каждый обработчик экспортирует default", (
 
 const handlers = { "handlers/a.ts": "export default () => 1;\n", "handlers/b.ts": "export const b = 2;\n" };
 
-/**
- * Харнесс не зависит от раннера: `it` передаёт тест. Тесты проекта — bun test, а фрагмент ESLint и `node --test`
- * грузят харнесс под Node; тесты проверки видны в отчёте раннера, а значит и в спеке.
- */
-describe("Тесты проверки — в отчёте любого раннера: bun test, node:test", () => {
+/** Харнесс не знает раннера: `it` передаёт тест. Тесты проверки видны в отчёте раннера, а значит и в спеке. */
+describe("Тесты проверки — в отчёте раннера проекта", () => {
   it("bun test: по тесту на обработчик, нарушитель и «не пуст» — в отчёте, нарушающий обработчик падает", () => {
     writeTree(dir, { ...handlers, "handlers.test.ts": fixture('import { describe, it } from "bun:test";') });
     const r = spawnSync("bun", ["test", "--reporter=junit", "--reporter-outfile=r.xml"], { cwd: dir, encoding: "utf8" });
@@ -249,16 +246,6 @@ describe("Тесты проверки — в отчёте любого ранн�
     }
     expect(xml).toMatch(/name="b\.ts экспортирует default"[^>]*>\s*<failure/);
     expect(xml).not.toMatch(/name="a\.ts экспортирует default"[^>]*>\s*<failure/);
-  });
-
-  it("node:test под Node без Bun: те же тесты, нарушающий обработчик падает", () => {
-    writeTree(dir, { ...handlers, "handlers.test.ts": fixture('import { describe, it } from "node:test";') });
-    const r = spawnSync("node", ["--test", "--test-reporter=tap", "handlers.test.ts"], { cwd: dir, encoding: "utf8" });
-    expect(r.status).toBe(1);
-    expect(r.stdout).toContain("ok 1 - реестр «обработчики» не пуст");
-    expect(r.stdout).toContain("ok 2 - нарушитель не проходит: обработчик без export default");
-    expect(r.stdout).toContain("ok 3 - a.ts экспортирует default");
-    expect(r.stdout).toContain("not ok 4 - b.ts экспортирует default");
   });
 });
 

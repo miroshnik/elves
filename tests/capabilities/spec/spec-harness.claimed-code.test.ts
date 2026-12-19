@@ -12,7 +12,7 @@ import { SCRIPTS, tmpDir, writeTree } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
-// типы проверяет `bun check`; типы Node — из devDependencies Elves: во временном каталоге фикстуры своего node_modules нет
+// типы проверяет `bun check`; типы Node приходят с `@types/bun` из devDependencies Elves: во временном каталоге фикстуры своего node_modules нет
 const TYPES = path.join(path.dirname(createRequire(import.meta.url).resolve("@types/node/package.json")), "..");
 // настоящий knip — из devDependencies Elves, как его бин кладёт менеджер пакетов проекта
 const KNIP = path.join(path.dirname(createRequire(import.meta.url).resolve("knip/package.json")), "bin/knip.js");

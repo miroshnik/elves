@@ -23,11 +23,12 @@ Which check for what:
 
 A deterministic check is runner tests: they are in the report, and so in
 `docs/spec` and in `spec-diff`. The harness doesn't depend on the runner — you
-pass it the runner's `it` (bun test, Playwright `test`, `node:test`). Import it from
+pass it the runner's `it` (bun test, Playwright `test`). Import it from
 the project's package: `@miroshnik/elves/spec/harness` (the model —
 `@miroshnik/elves/spec/architecture`, the ESLint fragment —
-`@miroshnik/elves/spec/eslint-config`); a runner on Node takes the package's
-build, Bun and the type checker — its TypeScript source.
+`@miroshnik/elves/spec/eslint-config`); the package gives the TypeScript
+source, and only Bun loads it — `bun test`, Playwright and ESLint under
+`bun --bun`.
 
 - The type checker reads that source, and the harness imports `speclib.ts`
   and `architecture.ts` with the `.ts` extension: `allowImportingTsExtensions`
@@ -40,8 +41,8 @@ build, Bun and the type checker — its TypeScript source.
 - A project on `module: commonjs` under TypeScript 5.x without
   `esModuleInterop` can't type-check the harness: `import path from
   "node:path"` is TS1259; `bun test` and Playwright run it without the flag
-  too (Playwright — as CommonJS, without `"type": "module"`). Tests with the
-  harness go under a tsconfig with `esModuleInterop` or `module: nodenext`;
+  too. Tests with the harness go under a tsconfig with `esModuleInterop` or
+  `module: nodenext`;
   TypeScript 6+ always enables `esModuleInterop`.
 
 **Standards and architecture run once — `test:spec`.** They are static checks
@@ -167,9 +168,7 @@ import { restrict } from "@miroshnik/elves/spec/eslint-config";
 export default restrict({ id: "no-alert", selectors: ["CallExpression[callee.name='alert']"], message: "alert — use notifications instead", files: ["src/**"] });
 ```
 
-A fragment is `eslint.ts`, `eslint.mts` (ESM even in a project without
-`"type": "module"`, without the `MODULE_TYPELESS_PACKAGE_JSON` warning),
-`eslint.mjs` or `eslint.js`, a section's — the same under its prefix
+A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section's — the same under its prefix
 (`<section>.eslint.mts`); a knip entry for the fragments —
 `tests/**/*eslint.{ts,mts}`; `tests/lib` holds helpers, not fragments.
 

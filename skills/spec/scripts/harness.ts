@@ -6,11 +6,11 @@
  * of a registry taken from the code, not on one example. "Examples" — a lint rule is checked on code where it must
  * fire, stay silent and not apply; the linter goes through an adapter (ESLint — `eslintLinter`).
  *
- * The runner doesn't matter: `it` passes the test (bun test, Playwright's `test`, node:test — all have `it(name, fn)`).
- * Import from the project's package (`@miroshnik/elves/spec/harness`); the project's test loads it
- * under the project's runner — bun test or Playwright, the project's ESLint config and `node --test` under Node, as ESM
- * or as CommonJS — so only erasable TypeScript syntax and `node:` APIs, with no dependencies
- * (tests/standards/exports/harness-load).
+ * The runner doesn't matter: `it` passes the test (bun test, Playwright's `test` — both have `it(name, fn)`).
+ * Import from the project's package (`@miroshnik/elves/spec/harness`): the project's test loads the TypeScript source
+ * under Bun — bun test or Playwright under `bun --bun` (tests/standards/exports/harness-load). No dependencies, and
+ * only erasable TypeScript: the project's type checker reads the source with the project's options
+ * (tests/standards/exports/consumer-typecheck).
  */
 
 import { spawnSync } from "node:child_process";
@@ -1054,8 +1054,7 @@ const KNIP: [(n: Names) => string, string, string[]][] = [
 const KNIP_ROW = new Set(["file", "owners", ...KNIP.flatMap(([, , keys]) => keys)]);
 // kinds whose key used to have no file (`dependency:lodash`) and covered the package in all workspaces
 const KEYED_BY_NAME = new Set(["dependency", "unlisted", "binary", "catalog"]);
-// the configuration hints reporter: knip's JSON doesn't have them; the path comes from the file itself, import.meta
-// can't be used here (harness-load)
+// the configuration hints reporter: knip's JSON doesn't have them; the path comes from the reporter itself
 const HINTS_REPORTER = knipHints.file;
 
 type KnipItem = { name: string; namespace?: string };

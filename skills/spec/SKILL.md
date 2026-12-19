@@ -194,9 +194,8 @@ in `devDependencies`, committed with its version: the scripts run as
 `bun --no-env-file node_modules/.bin/elves spec-…` (in CI —
 `oven-sh/setup-bun@v2`); the modules the project's tests and config import
 (`@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/eslint-config`) load under the project's own runner on Node — from
-the package's build. Each step with its details — `reference.md`,
-"Wiring into a repository"; an old spec's requirements — `migration.md`.
+`…/spec/eslint-config`) are the TypeScript sources, loaded under Bun. Each
+step with its details — `reference.md`, "Wiring into a repository"; an old spec's requirements — `migration.md`.
 
 1. **Install** at the project root, the result into a commit:
    `bunx @miroshnik/elves install` — the package version, the manifest, the
