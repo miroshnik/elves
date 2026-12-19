@@ -42,7 +42,7 @@ export interface Transition {
 }
 
 /**
- * The transitions of a task in the queue — the table `reference.md` ("task queue") shows. A state's step for the
+ * The transitions of a task in the queue: this table is their one place. A state's step for the
  * dispatcher is the `step` of its first transition with one: what it does or waits for to move the task on.
  */
 export const TRANSITIONS: readonly Transition[] = [
@@ -79,7 +79,7 @@ export interface ExecutorTransition {
   step: string;
 }
 
-/** The executor's way — by its answers; the dispatcher's reaction to each (the table of `reference.md`, "task queue"). */
+/** The executor's way — by its answers; the dispatcher's reaction to each. */
 export const EXECUTOR_TRANSITIONS: readonly ExecutorTransition[] = [
   { from: "working", event: "answeredMerged", to: "answered", step: "task queue again" },
   { from: "working", event: "answeredQuestion", to: "answered", step: "the question to the owner; the answer — ✅ in the task and to the same executor with SendMessage" },
@@ -342,7 +342,7 @@ export interface ReleaseTransition {
 }
 
 /**
- * The release's transitions — the table `reference.md` ("batch release") shows. A state's step is the `step` of its
+ * The release's transitions: this table is their one place. A state's step is the `step` of its
  * first transition with one; `merged` → `none` — the queue starts the next batch from the merged default branch, and
  * the session's batch is that one, without a release.
  */

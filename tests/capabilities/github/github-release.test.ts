@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "bun:test";
 
 import {
@@ -248,30 +247,5 @@ describe("Сценарии выпуска пачки на модели", () => {
     expect(releaseStateStep("none")).toBeNull();
     // каждый шаг выпуска — шаг какого-то перехода, лишних нет
     expect(RELEASE_STEPS.filter((s) => !RELEASE_TRANSITIONS.some((t) => t.step === s))).toEqual([]);
-  });
-});
-
-/**
- * Справка «batch release» показывает переходы и починки таблицами — строкой на переход модели и на починку: правка
- * таблицы в коде без справки, как и строка справки без перехода, — красный тест.
- */
-describe("Справка github показывает таблицы модели выпуска пачки", () => {
-  const REFERENCE = readFileSync(new URL("../../../skills/github/reference.md", import.meta.url), "utf8");
-  /** Раздел справки `### batch release` — до следующего `### `. */
-  const SECTION = REFERENCE.split(/^### /m).find((s) => s.startsWith("batch release\n")) ?? "";
-  /** Строки таблицы под строкой-заголовком `header` — до пустой строки. */
-  const table = (header: string) => {
-    const lines = SECTION.split("\n");
-    const at = lines.indexOf(header);
-    return at < 0 ? [] : lines.slice(at + 2, lines.indexOf("", at));
-  };
-
-  it("Справка batch release — строка на каждый переход выпуска, лишних нет", () => {
-    const expected = RELEASE_TRANSITIONS.map((t) => `| \`${t.from}\` | \`${t.event}\` | \`${t.to}\` | ${t.by} | ${t.step ? `\`${t.step}\`` : "—"} |`);
-    expect(table("| From | Event | To | By | Step |")).toEqual(expected);
-  });
-
-  it("Справка batch release — строка на каждую починку красного выпуска, в порядке выбора", () => {
-    expect(table("| Fix | When | `Next:` |").map((l) => /^\| `(\w+)` \|/.exec(l)?.[1])).toEqual([...FIXES]);
   });
 });

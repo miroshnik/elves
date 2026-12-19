@@ -177,7 +177,7 @@ describe("Ссылка на раздел документа флоу по наз
       "bin/elves.ts → AGENTS.md, «First step of a session»",
       "skills/task-env/scripts/task-env.ts → skills/task-env/SKILL.md, «Docker and the sandbox»",
       "skills/github/scripts/github.ts → skills/github/SKILL.md, «Git, PRs and merging — mechanics»",
-      "skills/github/reference.md → AGENTS.md, «Task tracking»",
+      "skills/github/SKILL.md → skills/github/reference.md, «The plan limit before a launch»",
       "skills/ci-wait/SKILL.md → claude/CLAUDE.md, «Auto-fix is off»",
       "skills/spec/SKILL.md → skills/spec/SKILL.md, «Checks»",
     ],
