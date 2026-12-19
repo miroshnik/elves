@@ -1,0 +1,5 @@
+# Коммиты, которые git blame пропускает: только переформатирование, SHA — из main (rebase-мерж меняет SHA ветки).
+# GitHub читает файл сам; локально — git blame --ignore-revs-file .git-blame-ignore-revs <файл>
+
+# style: bun fmt — весь репозиторий (#830)
+b92db54ab1e06eab0b1529d5735f67efc68f5e06
