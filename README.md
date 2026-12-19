@@ -86,7 +86,7 @@ An agent writes code fast; everything around the code is what becomes slow and e
 
 ## Installation
 
-You need `git` and [Bun](https://bun.sh) ≥ 1.2; the `github` and `est` skills also need [`gh`](https://cli.github.com) with the `project` scope, `task-env` — Docker with Compose. The flow runs in a local Claude Code session: in a cloud one (claude.ai/code) its scripts refuse.
+You need `git` and [Bun](https://bun.sh) ≥ 1.5; the `github` and `est` skills also need [`gh`](https://cli.github.com) with the `project` scope, `task-env` — Docker with Compose. The flow runs in a local Claude Code session: in a cloud one (claude.ai/code) its scripts refuse.
 
 ```bash
 bunx @miroshnik/elves install -g   # onto the machine: the canon and the Claude Code plugin
