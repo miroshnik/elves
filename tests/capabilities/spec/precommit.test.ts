@@ -129,6 +129,36 @@ describe("Проверки перед коммитом — одним вызов
     expect(readFileSync(`${dir}/args.txt`, "utf8").trim().split("\n").sort()).toEqual(["--changed=main", "./tests/infra.test.ts ./tests/standards/x.test.ts"]);
   });
 
+  // раннер проекта начинает прогон с чистого каталога журнала: второй прогон рядом стёр бы журнал первого (#949)
+  it("правка модуля и не-модуля вместе: второй прогон `test` в `elves precommit` ждёт первого и не стирает его журнал", () => {
+    const repo = gitRepo(dir, { init: false });
+    repo.commit({
+      "package.json": JSON.stringify({ name: "app", packageManager: "bun@1.4.4", scripts: { test: "sh test.sh" } }),
+      ".gitignore": "journal/\n*.started\n",
+      // идут рядом — второй дождётся журнала первого и сотрёт его, пока первый ждёт второго до 1 с
+      "test.sh": [
+        "wait_for() { i=0; while [ ! -f $1 ] && [ $i -lt 20 ]; do sleep 0.05; i=$((i+1)); done; }",
+        'case "$1" in --changed*) mine=changed;; *) mine=readers; wait_for changed.started;; esac',
+        "rm -rf journal; mkdir journal; echo '{}' >journal/$$.jsonl; touch $mine.started",
+        "[ $mine = readers ] || wait_for readers.started",
+        `if [ -f journal/$$.jsonl ]; then ${BUN_SUMMARY(1, 0)}; else echo "ENOENT: journal/$$.jsonl"; ${BUN_SUMMARY(0, 1)}; exit 1; fi`,
+        "",
+      ].join("\n"),
+      "src/a.ts": "export const a = 1;\n",
+      "db/1.sql": "select 1;\n",
+      "tests/db.test.ts": 'readFileSync("db/1.sql");\n',
+    });
+    writeTree(dir, { "src/a.ts": "export const a = 2;\n", "db/1.sql": "select 2;\n" });
+    const r = runScript("precommit", ["--base", "main"], dir);
+    expect(r.stdout).not.toContain("ENOENT");
+    expect(r.stdout.trim().split("\n").map((l) => l.replace(/ \[.*\]$/, "")).slice(-3)).toEqual([
+      "✅ test --changed=main — 1 passed",
+      "✅ test <1 test file naming a changed non-module file> — 1 passed",
+      "precommit: all 2 green",
+    ]);
+    expect(r.code).toBe(0);
+  });
+
   it("тест, читающий правку, скрыт от скрипта test (уровень test:spec) — не провал: прогонять нечего", () => {
     const repo = gitRepo(dir, { init: false });
     const unmatched = "printf 'The following filters did not match any test files in --cwd=x:\\n ./tests/standards/x.test.ts\\n'; exit 1";

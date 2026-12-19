@@ -16,7 +16,9 @@
  * import graph of `--changed` doesn't see it (#929): a changed file that isn't a module (`.tf`, `.yaml`, `.sql`, `.json`,
  * `.md`, …) runs, by path, the test files whose text names its file name — one more `test` check. Its files the `test`
  * script ignores (`--path-ignore-patterns`, the `test:spec` level) leave `bun test` with `filters did not match` — nothing
- * of `test`'s to run, not a failure: `test:spec` runs in full anyway.
+ * of `test`'s to run, not a failure: `test:spec` runs in full anyway. The two `test` checks go in turn, not at once: a
+ * project's runner starts a run by clearing its directories (the entry-point log), and the second run would erase the
+ * first one's (#949).
  *
  * The scripts run by `bun run` (`projectCommands` of the github skill — the one answer of the flow,
  * tests/standards/scripts/package-manager), from the git root. The details of a failed check — its output without the lines of
@@ -46,7 +48,7 @@ The checks before a commit in one call: the project's package.json scripts lint,
 the change affects (test --changed=<base>, by default origin/main; in a batch — origin/<batch branch>) — all at once,
 each through the machine queue of its script. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
 the import graph doesn't see a test reading it at run time — runs by path the test files that name its file name: one
-more test check. Prints a line per check as it finishes, then the details of the failed
+more test check, after the first test run. Prints a line per check as it finishes, then the details of the failed
 ones only: their output without the passed tests and the file with the whole output. A test check's result is the
 runner's summary (bun test, Playwright), not the exit code: no summary — the run didn't finish. A script
 the project doesn't have — an ○ line. The machine slept during the failed checks (macOS, pmset -g log) — the
@@ -177,6 +179,22 @@ const command = (root: string, check: Check): string[] => [...projectCommands(ro
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
+/**
+ * All the checks at once, the checks of one script in turn: two runs of one script share its directories in the checkout
+ * — a runner that clears its entry-point log at the start would erase the log of the run next to it (#949).
+ */
+function runChecks(root: string, checks: Check[]): Promise<Outcome[]> {
+  const last = new Map<string, Promise<Outcome>>();
+  return Promise.all(
+    checks.map((c) => {
+      const before = last.get(c.script);
+      const run = before ? before.then(() => runCheck(root, c)) : runCheck(root, c);
+      last.set(c.script, run);
+      return run;
+    }),
+  );
+}
+
 /** One check: the script by the package manager, stdout and stderr together; the outcome line goes out as it finishes. */
 function runCheck(root: string, check: Check): Promise<Outcome> {
   const [cmd, ...args] = command(root, check) as [string, ...string[]];
@@ -237,7 +255,7 @@ export async function main(argv: string[]): Promise<number> {
   if (!present.length) return console.log("precommit: no checks to run"), 0;
   const readers = present.some((c) => c.script === "test") ? runtimeReaders(root, base) : [];
   if (readers.length) present.push(readersCheck(readers));
-  const outcomes = await Promise.all(present.map((c) => runCheck(root, c)));
+  const outcomes = await runChecks(root, present);
   const failed = outcomes.filter((o) => !o.ok);
   if (!failed.length) return console.log(`precommit: all ${outcomes.length} green`), 0;
   const dir = mkdtempSync(path.join(os.tmpdir(), "elves-precommit-"));
