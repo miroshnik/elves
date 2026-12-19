@@ -79,7 +79,9 @@
  * re-creates the links with the code of the updated clone.
  * `update` says what changed — the agent tells the user: a copy and a project — every release after the installed one
  * (a project — after its package version), newest first, with the list of changes its GitHub Release has (one
- * function, `changeItems`, builds both); a `--link` clone — the flow commits it pulled.
+ * function, `changeItems`, builds both); a `--link` clone — the flow commits it pulled. It goes from UPDATE_FLOOR on:
+ * an older install is refused with the `install` that puts the flow anew, and what a release newer than the floor
+ * left the installer still takes away — TRANSITIONS.
  *
  * TypeScript under Bun, like the skills' scripts: bunx runs the package's bin by its shebang, and Bun strips types in
  * node_modules too — so the installer imports the skills' values (the language module, the task-env compose files and
@@ -157,7 +159,7 @@ const PLUGIN_NOTE = "the Elves plugin: the skills elves:<name>, the SessionStart
 /**
  * The hooks a previous version put into `~/.claude/settings.json` — the plugin runs them now, from its
  * `hooks/hooks.json`: both in place — each runs twice. Known by the command: SessionStart — the flow check through
- * bunx or npx (`github:miroshnik/elves check --hook`), PreToolUse — the machine's github script with `hook guard`.
+ * bunx (`github:miroshnik/elves check --hook`), PreToolUse — the machine's github script with `hook guard`.
  */
 const OLD_HOOKS: Record<string, (command: string) => boolean> = {
   SessionStart: (c) => c.includes(`${SOURCE} check --hook`),
@@ -174,6 +176,25 @@ const RELEASED = FLOW;
 const RELEASE_TAG = /^v(\d{4})\.(\d{2})\.(\d{2})(?:\.([1-9]\d*))?$/;
 /** Elves releases on GitHub: a release's page is `${RELEASES}/tag/<tag>`. */
 const RELEASES = `https://github.com/${SOURCE}/releases`;
+/**
+ * The oldest release `update` goes from — npm 2026.1105.1: no install anywhere is older, and the installer doesn't
+ * know the layouts before it. An older install is refused (`belowFloor`) with the `install` that puts the flow anew.
+ */
+export const UPDATE_FLOOR = "v2026.11.05.1";
+/**
+ * The transitions — what a release before the named one left in a project or on the machine and `install`, `update`
+ * and `check` still know and take away, by the name of the code that does it. A transition lives while its release is
+ * newer than UPDATE_FLOOR; the floor is raised together with removing the next one — its code, its tests and its line
+ * in tests/capabilities/elves/update.md, which a test holds equal to this registry.
+ */
+export const TRANSITIONS = {
+  oldCloudHook: "v2026.11.17",
+  oldAgentRules: "v2026.11.17",
+  oldSkillCopy: "v2026.11.17",
+  oldSkillLinks: "v2026.11.17",
+  oldHooks: "v2026.11.17",
+  SLOT_STRING: "v2026.11.26",
+};
 /** Lines of the change list in `check` output — beyond that, "… and N more". */
 const MAX_LINES = 20;
 /** The compose file check — a command of the task-env skill, from the package `check` runs from. */
@@ -265,7 +286,9 @@ Brings it up to date: a --link clone — git pull --ff-only, the machine's copy 
 canon, the plugin and the elves shim of that release, the skill links and hooks of a previous version removed; a project — install of the latest release: ${PACKAGE} in package.json and the
 lockfile, a few lines in the branch of the current task; from the npm package — by restarting from the latest release's package. The
 project's mode and language are kept; ${PACKAGE} in package.json without the manifest — a refusal (2): the language is unknown,
-the manifest comes from the main checkout or install --lang. In a project install and update un-ignore flow files from
+the manifest comes from the main checkout or install --lang. An install older than ${UPDATE_FLOOR} — a project's package
+version, the machine's release — a refusal (2) too, with the install that puts the flow anew: update goes from that
+release on. In a project install and update un-ignore flow files from
 .gitignore patterns with exceptions at its end and wrap the package.json checks (lint, typecheck, test, test:*) in the machine queue slot;
 prints what changed: every release after the installed one, newest first, with the list of changes of its GitHub
 Release (a --link clone — the flow commits it pulled), and the git add of what changed; -g — also the prompt cache TTL
@@ -747,7 +770,7 @@ function readManifest(root: string): Manifest {
  * Skills: `.agents/skills/<name>` — a symlink into the installed Elves' skills (`.agents/elves/skills/<name>` of the
  * copy, with `--link` the clone's): the path of the Agent Skills standard, which the owner's rules (the sandbox's
  * `excludedCommands`, `permissions`) and printed commands name; Claude Code takes the skills from the plugin
- * (`pluginLink`). A copy of a previous version there is replaced by the link. Someone else's directory with the same
+ * (`pluginLink`). A copy of a previous version there is replaced by the link (`oldSkillCopy`). Someone else's directory with the same
  * name is left alone; skills from a previous install that Elves no longer has are removed. `.agents/elves.json` holds
  * the source SHA, the release tag and the installed skills; a dry run doesn't compare the SHA and the tag: the install
  * is up to date if what it installs matches (a release that changes only the installer doesn't touch projects). The
@@ -766,7 +789,7 @@ function installSkills(src: string, root: string, linkMode: boolean) {
   const installed = names.filter((name) => {
     const dst = path.join(root, ".agents/skills", name);
     const st = lstat(dst);
-    if (!st || st.isSymbolicLink() || before.includes(name)) return true;
+    if (!st || st.isSymbolicLink() || oldSkillCopy(name, before)) return true;
     warn(`${path.relative(root, dst)} already exists and isn't an Elves skill — left; remove it to install the Elves skill`);
     return false;
   });
@@ -795,6 +818,12 @@ function installSkills(src: string, root: string, linkMode: boolean) {
 }
 
 /**
+ * A skill's copy a release before the plugin put into `~/.agents/skills` (TRANSITIONS): a directory there under a
+ * name its manifest lists is the flow's — the link replaces it; any other directory is someone else's.
+ */
+const oldSkillCopy = (name: string, before: string[]) => before.includes(name);
+
+/**
  * The Elves plugin (PLUGIN_LINK): one link `~/.claude/skills/elves` to the installed Elves — the copy, with `--link` the
  * clone. In place, but the target without the plugin's manifest — Claude Code doesn't load it: a dry run names that.
  */
@@ -813,7 +842,7 @@ function pluginLink(src: string, home: string, linkMode: boolean) {
  * this release's skill as `elves:<name>`, with the link Claude Code would have both; a skill this release doesn't have
  * the plugin doesn't give either — its reason is that of its `.agents/skills/<name>` (`installSkills`). The agent
  * retells these lines to the user as what changed. Someone else's link or directory stays, and so does a link of a
- * skill that isn't Elves' (`bunx skills` links its skills the same way).
+ * skill that isn't Elves' (`bunx skills` links its skills the same way). A transition (TRANSITIONS).
  */
 function oldSkillLinks(home: string, before: string[], skills: string[]) {
   const dir = path.join(home, ".claude/skills");
@@ -853,10 +882,10 @@ const SLOT_SHIM_TEXT = [
 /** A package.json script wrapped in slot: `. SLOT_SHIM && <command>`. */
 const SLOT_WRAPPED = /^\. \.agents\/slot\.sh && ([^]*)$/;
 /**
- * A wrapper of a previous install — the command a string argument of slot: `PACKAGE_BUNX slot` of a project on Yarn 2+
- * (#608, until #910), before it — `elves slot`; tools that read package.json scripts (knip) don't see the command.
+ * A wrapper of a previous install (TRANSITIONS) — the command a string argument of slot: `PACKAGE_BUNX slot` of a
+ * project on Yarn 2+ (#608, until #910); tools that read package.json scripts (knip) don't see the command.
  */
-const SLOT_STRING = new RegExp(String.raw`^(?:elves|${locale.escapeRe(PACKAGE_BUNX)}) slot '((?:[^']|'\\'')*)'$`);
+const SLOT_STRING = new RegExp(String.raw`^${locale.escapeRe(PACKAGE_BUNX)} slot '((?:[^']|'\\'')*)'$`);
 /** The script's own command, without the slot wrapper of any install. */
 const unslot = (cmd: string) => SLOT_WRAPPED.exec(cmd)?.[1] ?? SLOT_STRING.exec(cmd)?.[1]?.replaceAll("'\\''", "'") ?? cmd;
 /**
@@ -1093,7 +1122,8 @@ function withoutHooks(settings: Record<string, unknown>, ours: Record<string, (c
 
 /**
  * The hooks of a previous version in `~/.claude/settings.json` (OLD_HOOKS) go: the plugin runs them. The user's own
- * settings and hooks stay; no file, not JSON or none of ours — nothing to do, the install writes nothing there.
+ * settings and hooks stay; no file, not JSON or none of ours — nothing to do, the install writes nothing there. A
+ * transition (TRANSITIONS).
  */
 function oldHooks(home: string) {
   const file = path.join(home, ".claude/settings.json");
@@ -1113,7 +1143,7 @@ const OLD_CLOUD_HOOK = "the cloud session's SessionStart hook of a previous vers
  * `.claude/settings.json` (#610) goes: the flow doesn't support cloud sessions (#837). Known as before — by the cloud
  * guard and the flow check in its command. The user's own settings and hooks stay (`withoutHooks`); a file left `{}`
  * is removed, and an empty `.claude/` with it; the change goes into the commit with the flow. No file, not JSON or no
- * such hook — nothing to do.
+ * such hook — nothing to do. A transition (TRANSITIONS).
  */
 function oldCloudHook(root: string) {
   const file = path.join(root, PROJECT_SETTINGS);
@@ -1295,9 +1325,9 @@ const PROJECT_SETTINGS = ".claude/settings.json";
  * without auto, `.claude/settings.json` with the ask rules: another checkout asks too. With auto the file is the
  * project's own, if any: an ignored one stays ignored.
  */
-function flowEntries(root: string) {
+function flowFiles(root: string) {
   const files = [MANIFEST, SLOT_SHIM, "AGENTS.md", WORKTREE_INCLUDE, ...(autoOf(root) ? [] : [PROJECT_SETTINGS])];
-  return files.map((p) => ({ path: p, dir: false })).filter((e) => lstat(path.join(root, e.path))?.isDirectory() === e.dir);
+  return files.filter((p) => lstat(path.join(root, p))?.isDirectory() === false);
 }
 
 interface Ignored {
@@ -1307,35 +1337,28 @@ interface Ignored {
 
 /**
  * One pass: flow files that git ignores → exception lines and what is ignored (the path — a file or the topmost
- * ignored directory). A flow directory (`.agents/skills/spec/…/vendor/`) is un-ignored as a whole — everything in it
- * is ours. A directory above a flow file (`.claude/`) — by the chain `!/.claude/`, `/.claude/*`, `!/.claude/rules/` …
- * down to the file: the rest of it stays ignored, as before; only for a repository rule — for a personal rule
- * `/.claude/*` would hide the rest for everyone who doesn't have that rule (personal). The next pass lifts a deeper
- * pattern.
+ * ignored directory). A directory above a flow file (`.claude/`) — by the chain `!/.claude/`, `/.claude/*` … down to
+ * the file: the rest of it stays ignored, as before; only for a repository rule — for a personal rule `/.claude/*`
+ * would hide the rest for everyone who doesn't have that rule (personal). The next pass lifts a deeper pattern.
  */
-function giRound(root: string, entries: { path: string; dir: boolean }[]) {
-  const files = entries.flatMap((e) => (e.dir ? [...walk(path.join(root, e.path)).keys()].map((rel) => `${e.path}/${rel}`) : [e.path]));
+function giRound(root: string, files: string[]) {
   const ignored = ignoredBy(root, files);
   const lines: string[] = [];
   const found = new Map<string, Ignored>();
   if (!ignored.size) return { lines, found };
   const dirs = ignoredBy(root, [...new Set([...ignored.keys()].flatMap(dirsAbove))]);
   for (const [file, own] of ignored) {
-    const entry = entries.find((e) => file === e.path || file.startsWith(e.path + "/"));
     const above = dirsAbove(file);
     const top = above.find((d) => dirs.has(d));
     const rule = top ? dirs.get(top) : undefined;
-    if (!entry || !top || !rule) {
+    if (!top || !rule) {
       lines.push(`!/${glob(file)}`);
       found.set(file, { rule: own.rule });
-    } else if (top === entry.path || top.startsWith(entry.path + "/")) {
-      lines.push(`!/${glob(top)}/`);
-      found.set(top + "/", { rule: rule.rule });
     } else if (!rule.local) {
       found.set(top + "/", { rule: rule.rule, personal: true });
     } else {
-      for (const d of above.slice(above.indexOf(top), dirsAbove(entry.path).length)) lines.push(`!/${glob(d)}/`, `/${glob(d)}/*`);
-      lines.push(`!/${glob(entry.path)}${entry.dir ? "/" : ""}`);
+      for (const d of above.slice(above.indexOf(top))) lines.push(`!/${glob(d)}/`, `/${glob(d)}/*`);
+      lines.push(`!/${glob(file)}`);
       found.set(top + "/", { rule: rule.rule });
     }
   }
@@ -1362,10 +1385,10 @@ function gitignoreFlow(root: string) {
   } catch {
     return false;
   }
-  const entries = flowEntries(root);
+  const files = flowFiles(root);
   const file = path.join(root, ".gitignore");
   if (dry) {
-    for (const [p, i] of giRound(root, entries).found) change("❌", path.join(root, p), { note: ignoredNote(i, false), manual: Boolean(i.personal) });
+    for (const [p, i] of giRound(root, files).found) change("❌", path.join(root, p), { note: ignoredNote(i, false), manual: Boolean(i.personal) });
     return false;
   }
   const before = existsSync(file) ? readFileSync(file, "utf8") : "";
@@ -1381,7 +1404,7 @@ function gitignoreFlow(root: string) {
   try {
     put(base);
     for (let pass = 0; ; pass++) {
-      const r = giRound(root, entries);
+      const r = giRound(root, files);
       const fresh = r.lines.filter((l) => !lines.includes(l));
       if (!fresh.length || pass === 10) {
         stuck = r.found;
@@ -1419,14 +1442,10 @@ function projectRoot() {
   return gitRoot() ?? process.cwd();
 }
 
-/**
- * An Elves clone: its canon is the root AGENTS.md, the flow needn't be installed into it. The package is PACKAGE; before
- * it — named after the repository, `elves`: a clone or a branch that hasn't pulled the package name yet is a clone too.
- */
+/** An Elves clone — its package is PACKAGE: its canon is the root AGENTS.md, the flow needn't be installed into it. */
 function isElvesClone(root: string) {
   try {
-    const name: unknown = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).name;
-    return name === PACKAGE || name === SOURCE.split("/")[1];
+    return JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).name === PACKAGE;
   } catch {
     return false;
   }
@@ -1603,7 +1622,7 @@ const OLD_AGENT_RULES = [".codex/AGENTS.md", ".gemini/GEMINI.md", ".copilot/copi
 /**
  * The rule files of `OLD_AGENT_RULES` go — only ours: a symlink into the canon, the way a previous version wrote it;
  * someone else's file or symlink — the user's own rules — stays. The agent's directory stays too: the install never
- * created it.
+ * created it. A transition (TRANSITIONS).
  */
 function oldAgentRules(home: string) {
   const canon = path.join(home, CANON) + path.sep;
@@ -1780,18 +1799,11 @@ function installGlobal(src: string, linkMode: boolean) {
     pluginLink(src, home, linkMode);
     oldSkillLinks(home, before, skills);
     oldHooks(home);
-    // install.sh installed ~/.claude/CLAUDE.md as a symlink to claude/CLAUDE.md, and that one imported AGENTS.md
-    const old = path.join(home, ".claude/CLAUDE.md");
-    if (lstat(old)?.isSymbolicLink() && readlinkSync(old).endsWith(path.join("claude", "CLAUDE.md"))) {
-      if (dry) change("-", old);
-      else rmSync(old), note(".claude/CLAUDE.md — the old install.sh symlink removed: the canon comes from ~/.claude/rules");
-    }
   }
 
   // The default location of the personal configuration. ELVES_CONFIG_DIR is deliberately not read here: the
   // variable overrides the whole directory and needs no symlink — the skills' scripts look where it points
   // (tests/standards/scripts/config-dir).
-  removeRenameLinks(home);
   const priv = process.env.ELVES_PRIVATE;
   if (priv) {
     const dst = path.join(home, CONFIG);
@@ -1808,22 +1820,6 @@ function installGlobal(src: string, linkMode: boolean) {
   }
   // the last step: an agent's sandbox may refuse a directory of PATH — the canon and the plugin are in place
   installCommand(src, home, linkMode);
-}
-
-/**
- * The symlinks left on the machine by the flow's rename to Elves; a directory or a file in their place isn't ours. The
- * one place of the old name in the flow (tests/standards/scripts/old-name).
- */
-const RENAME_LINKS = [".config/ai-dev", ".claude/est"];
-
-/** The rename's symlinks go: nothing reads them. */
-function removeRenameLinks(home: string) {
-  for (const rel of RENAME_LINKS) {
-    const p = path.join(home, rel);
-    if (!lstat(p)?.isSymbolicLink()) continue;
-    if (dry) change("-", p);
-    else rmSync(p), note(`~/${rel} — removed: a symlink left by the flow's rename`);
-  }
 }
 
 /** A dry-run install: what it would change. */
@@ -2189,9 +2185,9 @@ function linkedClone(home: string) {
 function target(global: boolean) {
   const home = os.homedir();
   const root = global ? home : projectRoot();
-  // the home directory is the machine's install, not a project; an Elves clone is the canon itself: its manifest
-  // keeps only the mode
-  const installed = [CANON, MANIFEST].some((p) => lstat(path.join(root, p))) && (global || (!samePath(root, home) && !isElvesClone(root)));
+  // the machine — by its canon or manifest; a project — by its manifest: the home directory is the machine's install,
+  // not a project, and an Elves clone is the canon itself — its manifest keeps only the mode
+  const installed = global ? [CANON, MANIFEST].some((p) => lstat(path.join(root, p))) : Boolean(lstat(path.join(root, MANIFEST))) && !samePath(root, home) && !isElvesClone(root);
   return { home, root, installed };
 }
 
@@ -2682,13 +2678,24 @@ function committable(root: string, changed: string[]) {
       return false;
     }
   };
-  const flow = flowEntries(root).map((e) => e.path).filter((rel) => !tracked(rel));
+  const flow = flowFiles(root).filter((rel) => !tracked(rel));
   return [...new Set([...changed, ...flow])].filter((rel) => lstat(path.join(root, rel)) || tracked(rel));
 }
 
 /**
+ * The install stands on a release older than UPDATE_FLOOR — the line `update` refuses with: that release, the one the
+ * update goes from and the `install` that puts the flow anew. A release unknown (no package or not a release's
+ * version, a manifest without a tag) isn't older.
+ */
+function belowFloor(tag: string | null | undefined, install: string): string | null {
+  if (!tag || !RELEASE_TAG.test(tag) || compareTags(tag, UPDATE_FLOOR) >= 0) return null;
+  return `update: Elves ${tag} is older than ${UPDATE_FLOOR}, the release update goes from — install the flow anew: ${RUN} ${install}`;
+}
+
+/**
  * Bring the install up to date. A machine with `--link` — `updateLink`; the machine's copy — `install` by this
- * package; a project — `installProject` with what changed and the commit of what it wrote, in the session's task.
+ * package; a project — `installProject` with what changed and the commit of what it wrote, in the session's task. An
+ * install older than UPDATE_FLOOR — a refusal before any change (`belowFloor`).
  */
 function update(global: boolean) {
   if (global) {
@@ -2696,6 +2703,8 @@ function update(global: boolean) {
     const clone = linkedClone(home);
     if (clone) return updateLink(clone);
     const from = readManifest(home);
+    const old = belowFloor(from.tag, "install -g");
+    if (old) return warn(old), 2;
     installGlobal(SRC, false);
     note(whatChanged(from).join("\n"));
     ownerNotes();
@@ -2707,6 +2716,9 @@ function update(global: boolean) {
   // another language — check's ❌ and its way out
   const missing = projectPackage(root) !== undefined ? locale.missingManifest(root) : null;
   if (missing) return warn(`update: ${missing}; a project the flow never installed — ${RUN} install --lang <project language>`), 2;
+  const spec = projectPackage(root);
+  const old = belowFloor(spec === undefined ? null : releaseTag(spec), "install");
+  if (old) return warn(old), 2;
   const { from, why } = packageFrom(root);
   installProject(root);
   const version = ownLabel();
