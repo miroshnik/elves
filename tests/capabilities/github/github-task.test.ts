@@ -1433,7 +1433,7 @@ describe("task show печатает задачу одним выводом", ()
     // старое поле оценки (#835) не печатается
     f.numbers[47] = { "Оценка, ч": 0.5 };
     f.blockedBy[47] = [49, 46];
-    f.prs[80] = { files: [], closes: [47], head: "feat/47-task", base: "main", model: null, checks: { tests: "SUCCESS", "spec-publish": "SKIPPED", e2e: "IN_PROGRESS", lint: "FAILURE" } };
+    f.prs[80] = { files: [], closes: [47], head: "feat/47-task", base: "main", model: null, checks: { tests: "SUCCESS", deploy: "SKIPPED", e2e: "IN_PROGRESS", lint: "FAILURE" } };
     // вне чекаута и без auto: последняя строка — шаг автомата (#842), ответы владельца
     const r = task(f, ["show", "47"], REPO, { cwd: elsewhere() });
     expect(r.err).toBe("");

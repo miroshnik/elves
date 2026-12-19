@@ -1001,9 +1001,7 @@ tip of `main`) and a red run that started after every cancelled run of its
 check suite had finished (an aggregate like `ci-ok` of a superseded run; a
 fail-fast job started before them and stays red) aren't red — an `○` line
 each, not counted; `wait-ci.sh merged` likewise waits only for the runs of
-the PR's base. The spec
-publish job (`spec-publish`, `<job> / spec-publish`) isn't a check of `main`:
-red, it is an `○` line and not counted (#443). With
+the PR's base. With
 «`main` is red» the session doesn't merge and doesn't fix it in its PR: one bug for
 everyone — an open issue titled «`<base>` is red…» (REST
 search) that names the failed check (or script) — the whole name: `test` isn't

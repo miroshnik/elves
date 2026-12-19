@@ -81,7 +81,7 @@ export class FakeGitHub {
   comments: Record<number, FakeComment[]> = {};
   /**
    * Основная ветка `main` (MergeRules) — как у Elves после fix: ruleset «elves» без strict, с обязательным `tests`;
-   * у влитых PR `tests` зелёный, `spec-publish` пропущен. Правила держит фейк, а не запись: она их не задаёт. Чеки
+   * у влитых PR `tests` зелёный, `deploy` пропущен. Правила держит фейк, а не запись: она их не задаёт. Чеки
    * головы PR: имя → вывод чека или IN_PROGRESS.
    * `org` — ruleset организации: действует на ветку, но в rulesets репозитория его нет. `upgrade` — приватный
    * репозиторий на Free: GraphQL отдаёт пустые правила, REST — 403. `methods` — разрешённые способы мержа PR, как у
@@ -93,7 +93,7 @@ export class FakeGitHub {
     methods: { merge: false, squash: false, rebase: true },
     protection: null as { strict: boolean; contexts: string[] } | null,
     rulesets: [{ id: "RRS_elves", name: "elves", org: false, enforcement: "ACTIVE", include: ["~DEFAULT_BRANCH"], strict: false, contexts: ["tests"], admin: true }],
-    merged: Array.from({ length: 12 }, (_, i) => ({ number: 120 + i, checks: { tests: "SUCCESS", "spec-publish": "SKIPPED" } as Record<string, string> })),
+    merged: Array.from({ length: 12 }, (_, i) => ({ number: 120 + i, checks: { tests: "SUCCESS", deploy: "SKIPPED" } as Record<string, string> })),
     open: [] as { number: number; checks: Record<string, string> }[],
   };
   /**
