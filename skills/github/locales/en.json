@@ -324,6 +324,7 @@
       "good": "allowed",
       "outsideExample": "outside scope",
       "codeFiles": "there are code files in {dirs}",
+      "lintRules": "the [lint] section of bunfig.toml is assembled from the standards' fragments",
       "lintExceptions": "exceptions in {file}: {rules}{issues}",
       "knip": {
         "files": "no files without a consumer",

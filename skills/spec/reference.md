@@ -448,8 +448,8 @@ in `devDependencies`, its version committed with the project. The scripts run
 under Bun — the flow's only runtime, a Node project included (in CI — the
 `oven-sh/setup-bun@v2` step, `ci.md`). The modules the project's tests and
 config import — `@miroshnik/elves/spec/harness`, `…/spec/architecture`,
-`…/spec/eslint-config` — are the TypeScript sources, and only Bun loads them:
-`bun test`, Playwright and ESLint under `bun --bun`
+`…/spec/lint-config` — are the TypeScript sources, and only Bun loads them:
+`bun test`, `bun lint`, Playwright under `bun --bun`
 (tests/standards/exports/harness-load). The agent before a PR and CI call the same project `spec:doc` / `spec:diff` at
 the same version, so what the agent sees locally matches CI. Why a package and
 not a copy, a submodule or a checkout in the workflow — section "Wiring into
@@ -608,7 +608,7 @@ the project's CI" below.
   `.skipIf`, `.if`, `.todoIf` the name is on the second call. A file that
   can't be parsed is an error with its location, not an empty test list.
 - There is one parse — `parseCode` in `speclib.ts`: it serves the name
-  scanner, the harness (ESLint comments, `codeOnly`, lines of neighboring
+  scanner, the harness (`eslint-disable` comments, `codeOnly`, lines of neighboring
   files) and the «Harness checks» section of `spec-diff` —
   the `registry` option of `invariant` and `rule` of `examples` in the call
   arguments (`callOptions`); regexes over the text took a fixture in a string
@@ -736,7 +736,7 @@ the project's CI" below.
     its own, plus exceptions in `.gitignore`, linters and formatters (#552);
   - an Elves submodule: an extra step in every clone and worktree
     (`git submodule update --init`), and its tests and code arrive in the
-    project, where the project's bun test and ESLint pick them up;
+    project, where the project's bun test and lint pick them up;
   - an Elves checkout in the workflow (`repository` + `ref: <SHA>`) pins only
     CI: the agent locally calls the skill of another version.
 - **Playwright merges its shards.** `spec-doc` merges several reports but
