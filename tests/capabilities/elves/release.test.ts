@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
@@ -169,6 +169,22 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
     expect(exitOf(r)).toBe(0);
     expect(r.stdout).toStartWith("elves — ");
     expect(r.stdout).toContain("\n  bun --no-env-file node_modules/.bin/elves spec-doc ");
+  });
+
+  /**
+   * Команда `elves` агенту — `bin/elves` плагина (#958, capability `elves#install`): машина получает её копией пакета из
+   * npm, и бит исполнения должен пережить `npm pack`, `bun install` и копию установки — иначе оболочка агента команду
+   * не найдёт. PATH Bash-вызова агента — PATH песочницы и `bin/` плагина в конце, как его дописывает Claude Code.
+   */
+  it("установка на машину из пакета npm даёт плагину исполняемый `elves`", () => {
+    const proj = packageProject("release-command");
+    mkdirSync(path.join(sb.home, ".claude"));
+    const i = spawnSync(path.join(proj, "node_modules/.bin/elves"), ["install", "-g"], { cwd: sb.proj, env: sb.env, encoding: "utf8" });
+    expect({ code: exitOf(i), stderr: i.stderr }).toEqual({ code: 0, stderr: "" });
+    const agentPath = `${sb.env.PATH}:${path.join(sb.home, ".claude/skills/elves/bin")}`;
+    const r = spawnSync("sh", ["-c", "elves --help"], { cwd: sb.proj, env: { ...sb.env, PATH: agentPath }, encoding: "utf8" });
+    expect({ code: exitOf(r), stderr: r.stderr }).toEqual({ code: 0, stderr: "" });
+    expect(r.stdout).toStartWith("elves — ");
   });
 
   /**

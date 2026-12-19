@@ -6,8 +6,7 @@
  *
  *   bunx @miroshnik/elves install                      — into the project: the git root (or the current directory)
  *   bunx @miroshnik/elves install -g                   — machine-wide: the canon and the Elves plugin
- *   elves install -g                                   — the same from the npm package (bun add -g @miroshnik/elves);
- *                                                        install -g puts the elves command on PATH (`installCommand`)
+ *   elves <command>                                    — in the agent's Bash: the plugin's `bin/elves`, the installed Elves
  *   bun <Elves clone>/bin/elves.ts install -g --link   — from a clone: symlinks to the clone, edits show at once
  *   bunx @miroshnik/elves check [-g]                   — is the install behind: 0 — no, 1 — yes, 2 — can't tell
  *   bunx @miroshnik/elves update [-g]                  — bring the install up to date
@@ -88,7 +87,7 @@
  * proxy name) instead of holding copies. No dependencies, only node: APIs.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { accessSync, constants as fsConstants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isatty } from "node:tty";
@@ -145,13 +144,14 @@ const BLOCK = [
  * changes with each version and would break the owner's rules and printed commands, #849). It gives the skills
  * `elves:<name>` of `skills/`, the hooks of `hooks/hooks.json` — SessionStart: `check --hook` and the agent's Bash
  * environment; PreToolUse: the guard, one handler per bypass of `BYPASSES` with its `if` — the executor agent
- * `elves:executor` of `agents/` and `bin/` at the end of the Bash tool's PATH. One link to the installed Elves: the
- * machine's copy `~/.agents/elves` (CANON), with `--link` the clone.
+ * `elves:executor` of `agents/` and `bin/` at the end of the Bash tool's PATH: its `bin/elves` is the agent's `elves`
+ * command (#958) — this installer of the installed Elves, no shim on the terminal's PATH (`oldCommand`). One link to the
+ * installed Elves: the machine's copy `~/.agents/elves` (CANON), with `--link` the clone.
  */
 const PLUGIN_LINK = ".claude/skills/elves";
 /** The plugin's manifest: without it Claude Code doesn't load the directory as a plugin. */
 const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
-/** The plugin's directories besides `skills/`: the machine's copy holds them, `bin/` — for the hooks' commands. */
+/** The plugin's directories besides `skills/`: the machine's copy holds them, `bin/` — the hooks' commands and the agent's `elves`. */
 const PLUGIN_DIRS = [".claude-plugin", "hooks", "agents", "bin"];
 /** What the install and a dry run say about the plugin's link. */
 const PLUGIN_NOTE = "the Elves plugin: the skills elves:<name>, the SessionStart hook (the flow check and the agent's Bash environment), the PreToolUse guard and the executor agent";
@@ -194,6 +194,7 @@ export const TRANSITIONS = {
   oldSkillLinks: "v2026.11.17",
   oldHooks: "v2026.11.17",
   SLOT_STRING: "v2026.11.26",
+  oldCommand: "v2026.12.19",
 };
 /** Lines of the change list in `check` output — beyond that, "… and N more". */
 const MAX_LINES = 20;
@@ -233,13 +234,12 @@ over as in a project.
 elves@skills-dir — the skills elves:<name>, the hooks of its hooks/hooks.json (SessionStart — the flow check and the
 agent's Bash environment; PreToolUse — a bypass of a flow command, gh issue view of a task or gh run watch, denied with
 the flow's command) and the executor agent elves:executor; ~/.agents/skills/<name> — links into its skills. The skill
-links ~/.claude/skills/<name> and the hooks in ~/.claude/settings.json a previous version put go, others' stay. And
-the elves command in the terminal — in ~/.local/bin or
-the first directory of PATH inside the home directory that can be written: with --link a symlink to the clone's
-bin/elves.ts, otherwise a shim to the machine's release (bunx ${PACKAGE}@<version>); someone else's elves there stays
-(!), no such directory — no command, check -g names how to add one. Other agents' rule files a previous version wrote
+links ~/.claude/skills/<name> and the hooks in ~/.claude/settings.json a previous version put go, others' stay. The
+elves command — the plugin's bin/elves: Claude Code puts the plugin's bin/ at the end of the agent's Bash PATH, in a
+terminal the command is ${RUN} <command>; the shim or symlink ~/.local/bin/elves a previous version put goes, someone
+else's elves stays. Other agents' rule files a previous version wrote
 (~/.codex/AGENTS.md, ~/.gemini/GEMINI.md and others) go — only its own symlinks into the canon; another agent —
-docs/other-agents.md. From the npm package (bun add -g ${PACKAGE}) — the release of its version, without
+docs/other-agents.md. From the npm package — the release of its version, without
 the network. --link — from an Elves clone: ~/.agents/elves and the plugin link lead into the clone instead of a copy,
 edits show up immediately. With Claude Code's prompt cache TTL not chosen or cleanupPeriodDays under 365 — the lines
 check -g prints, with the owner's command (docs/prompt-cache.md): install sets nothing in ~/.claude/settings.json.
@@ -260,10 +260,9 @@ package — by restarting from the latest release's package), a --link clone —
 missing the ask rules (permissions.ask) or one missing the .worktreeinclude line — behind too. For a project names the mode (auto) and the language, holds the compose file to the task isolation rules (❌ per violation, ! — a warning, ○ — not checked: no
 docker compose; the task-env skill), names a test that runs standards and architecture again next to test:spec (○, the
 ready test without them) and warns (!) if a script in slot calls turbo and turbo.json doesn't pass the queue variables
-to tasks (the exit code stays the same); for the machine the elves command missing or of another release is falling
-behind, someone else's elves in its place or one earlier on PATH — !, no directory for it — ! with the command that
-adds ~/.local/bin to PATH; the Elves plugin not loaded (no ~/.claude/skills/elves or no .claude-plugin/plugin.json in
-it) and the skill links or hooks of a previous version left (each hook would run twice) — behind too; a project behind
+to tasks (the exit code stays the same); for the machine the Elves plugin not loaded (no ~/.claude/skills/elves or no
+.claude-plugin/plugin.json in it) and the skill links, the hooks (each would run twice) or the elves command
+(~/.local/bin/elves: it would run instead of the plugin's) of a previous version left — behind too; a project behind
 — update in this session's task (the package version in package.json and the lockfile). For the machine names the task-env proxy of *.localhost addresses — running or not running, with the
 command (with Docker on the machine; the exit code stays the same), run from the agent's Bash in Claude Code — a session
 without the agent's Bash environment, for a --link clone run from an Elves clone — flow commits not in a release yet;
@@ -283,7 +282,7 @@ Examples:
   update: `elves update [-g]
 
 Brings it up to date: a --link clone — git pull --ff-only, the machine's copy — install of the latest release: the
-canon, the plugin and the elves shim of that release, the skill links and hooks of a previous version removed; a project — install of the latest release: ${PACKAGE} in package.json and the
+canon and the plugin of that release, the skill links, hooks and elves command of a previous version removed; a project — install of the latest release: ${PACKAGE} in package.json and the
 lockfile, a few lines in the branch of the current task; from the npm package — by restarting from the latest release's package. The
 project's mode and language are kept; ${PACKAGE} in package.json without the manifest — a refusal (2): the language is unknown,
 the manifest comes from the main checkout or install --lang. An install older than ${UPDATE_FLOOR} — a project's package
@@ -361,7 +360,7 @@ const synopses = (s: Script) => (typeof s.HELP === "string" ? [s.HELP] : Object.
 /**
  * A script's help under the elves name: its synopsis and example lines start with the package's script in the project
  * (`PACKAGE_RUN <command>`) — the agent copies an example as is: the form of package.json and CI and the project's
- * version, while bare `elves` in the agent's shell is the machine's global package, if it's on PATH at all
+ * version, while bare `elves` in the agent's shell is the machine's plugin (`bin/elves`), at the machine's version
  * (tests/standards/scripts/no-env-file).
  */
 const underElves = (cmd: string, text: string) => text.replace(new RegExp(`^( *)${cmd}(?= |$)`, "gm"), `$1${PACKAGE_RUN} ${cmd}`).trimEnd();
@@ -1634,43 +1633,21 @@ function oldAgentRules(home: string) {
 }
 
 /**
- * The `elves` command in the terminal (#632): `bunx @miroshnik/elves …` and `bun <clone>/bin/elves.ts …` aren't a
- * command, and the global package's bin directory (`~/.bun/bin`) may not be on PATH at all — Bun from Homebrew.
- * Where — `commandDir`; what — with `--link` a symlink to the clone's `bin/elves.ts` (its `sh` shebang works through a
- * symlink), otherwise a shim to the machine's release through bunx (`commandShim`): the bunx directory is temporary,
- * and the command matches the canon on the machine — `update -g` rewrites it with the release. Ours (`ownCommand`) is
- * replaced; someone else's `elves` in that directory — a script of the user's, a global package — stays with a `!`
- * line, and so does an `elves` earlier on PATH that the shell runs instead. No directory for it — no command: the `!`
- * line of `check -g` has the command that adds `~/.local/bin` to PATH.
+ * The `elves` command a previous version put on the terminal's PATH (#632, until #958) — in `~/.local/bin` or a
+ * directory of PATH inside the home directory: with `--link` a symlink to the clone's `bin/elves.ts`, otherwise a shim
+ * to the machine's release through bunx. The agent's `elves` is the plugin's `bin/elves` now, and Claude Code puts the
+ * plugin's `bin/` at the end of the Bash tool's PATH: the old command comes before it and would run the release it was
+ * written for. So it goes — only ours (`ownCommand`); someone else's `elves` — a script of the user's, a global package
+ * — stays and isn't named, the install doesn't read PATH for anything else. In a terminal the command is `RUN <command>`.
  */
 const COMMAND = "elves";
-/** The shim's line by which the install knows its own file. */
+/** The line of the previous version's shim by which the install knows its own file. */
 const COMMAND_MARK = "# Elves: the machine's elves command";
-/** What a dry run names next to the command's path. */
-const COMMAND_NOTE = "the elves command in the terminal";
+/** What the install and a dry run say about the previous version's command. */
+const OLD_COMMAND_NOTE = `the elves command of a previous version: the agent's elves is the plugin's bin/elves, in a terminal — ${RUN} <command>`;
 
 /** PATH directories: absolute, in order, without repeats. */
 const pathDirs = () => [...new Set((process.env.PATH ?? "").split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.resolve(d)))];
-
-/** A directory the install can write into. */
-function writableDir(dir: string) {
-  try {
-    accessSync(dir, fsConstants.W_OK);
-    return statSync(dir).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-/** A file the shell runs: a regular file (through symlinks) with the execute bit. */
-function runnable(file: string) {
-  try {
-    accessSync(file, fsConstants.X_OK);
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
 
 /** Under dir, dir itself aside — by the path as given or by the real one (macOS /var → /private/var). */
 function inside(dir: string, p: string) {
@@ -1691,8 +1668,8 @@ function inside(dir: string, p: string) {
 }
 
 /**
- * The install's own command: a symlink to a clone's `bin/elves.ts` — not into node_modules, that is a global package;
- * a clone gone or moved too — or a file with COMMAND_MARK.
+ * The previous version's own command: a symlink to a clone's `bin/elves.ts` — not into node_modules, that is a global
+ * package or bunx's `.bin`; a clone gone or moved too — or a file with COMMAND_MARK.
  */
 function ownCommand(file: string) {
   const st = lstat(file);
@@ -1709,79 +1686,24 @@ function ownCommand(file: string) {
 }
 
 /**
- * The command's directory: where PATH already has ours; otherwise `~/.local/bin` — if PATH has it (missing — the
- * install creates it); otherwise the first directory of PATH inside the home directory that can be written — not
- * outside it: system directories need root, and the install doesn't ask for it. null — no such directory on PATH.
+ * The command of a previous version goes (see COMMAND): from `~/.local/bin` and the directories of PATH inside the home
+ * directory. A transition (TRANSITIONS).
  */
-function commandDir(home: string): string | null {
-  const dirs = pathDirs();
-  const own = dirs.find((d) => ownCommand(path.join(d, COMMAND)));
-  if (own) return own;
-  const mine = dirs.filter((d) => inside(home, d));
-  const local = path.join(home, ".local/bin");
-  if (mine.includes(local) && (!lstat(local) || writableDir(local))) return local;
-  return mine.find(writableDir) ?? null;
-}
-
-/**
- * The shim of a machine with a copy: the release it was installed from by its npm package — the bunx package of the
- * same version as the canon; a release unknown — by the SHA (a clone without `--link`, a package pinned by SHA),
- * without it — the latest release.
- */
-function commandShim(src: string) {
-  const version = release ? npmVersion(release) : null;
-  const sha = version ? null : sourceSha(src);
-  const spec = version ? `${PACKAGE}@${version}` : sha ? `github:${SOURCE}#${sha}` : PACKAGE;
-  const what = version ? `release ${release}` : sha ? `Elves ${short(sha)}` : "the latest release";
-  return ["#!/bin/sh", `${COMMAND_MARK} — ${what}; set by \`${RUN} install -g\`, update -g rewrites it`, `exec bunx --silent ${spec} "$@"`, ""].join("\n");
-}
-
-/**
- * No directory for the command: what the owner runs — `~/.local/bin` into PATH in the shell's profile and the same
- * install with it on PATH.
- */
-function pathCommand(src: string, linkMode: boolean) {
-  const shell = path.basename(process.env.SHELL ?? "");
-  const profile = shell === "zsh" ? "~/.zshrc" : shell === "bash" ? "~/.bashrc" : "~/.profile";
-  const again = linkMode ? `bun --no-env-file ${shWord(path.join(src, "bin/elves.ts"))} install -g --link` : `${RUN} update -g`;
-  return `mkdir -p ~/.local/bin && echo 'export PATH="$HOME/.local/bin:$PATH"' >> ${profile} && PATH="$HOME/.local/bin:$PATH" ${again}`;
-}
-
-/** The `elves` command (see COMMAND): a dry run names what it would change and the `!` lines. */
-function installCommand(src: string, home: string, linkMode: boolean) {
-  const shown = (p: string) => (inside(home, p) ? `~/${path.relative(home, p)}` : p);
-  const say = (file: string, text: string) => (dry ? void change("!", file, { note: text }) : warn(`${shown(file)} — ${text}`));
-  const dir = commandDir(home);
-  if (!dir) {
-    const text = `${COMMAND_NOTE} isn't installed: PATH has no directory inside the home directory that can be written — add ~/.local/bin: ${pathCommand(src, linkMode)}`;
-    return dry ? void change("!", path.join(home, ".local/bin", COMMAND), { note: text }) : void note(text);
+function oldCommand(home: string) {
+  const dirs = new Set([path.join(home, ".local/bin"), ...pathDirs().filter((d) => inside(home, d))]);
+  for (const file of [...dirs].map((d) => path.join(d, COMMAND)).filter(ownCommand)) {
+    const rel = path.relative(home, file);
+    if (dry) change("-", file, { note: OLD_COMMAND_NOTE });
+    else rmSync(file, { force: true }), note(`${rel.startsWith("..") ? file : `~/${rel}`} — removed: ${OLD_COMMAND_NOTE}`);
   }
-  const dst = path.join(dir, COMMAND);
-  const st = lstat(dst);
-  if (st && !ownCommand(dst)) return say(dst, `someone else's elves (a script of the user's, a global package) — left as is; the machine's command goes here once it's removed: ${RUN} update -g`);
-  const target = path.join(src, "bin/elves.ts");
-  const text = linkMode ? linkText(target, dst, home) : commandShim(src);
-  const same = linkMode ? Boolean(st?.isSymbolicLink()) && readlinkSync(dst) === text : Boolean(st?.isFile()) && runnable(dst) && readFileSync(dst, "utf8") === text;
-  if (!same && dry) change(st ? "~" : "+", dst, { note: COMMAND_NOTE });
-  else if (!same) {
-    if (st) rmSync(dst);
-    mkdirSync(dir, { recursive: true });
-    if (linkMode) symlinkSync(text, dst);
-    else writeFileSync(dst, text, { mode: 0o755 });
-    note(`${shown(dst)} — ${COMMAND_NOTE}: ${linkMode ? `→ ${target}` : (/^exec (.*) "\$@"$/m.exec(text)?.[1] ?? "")}`);
-  }
-  const dirs = pathDirs();
-  // `node_modules/.bin` in the process's PATH is the package manager's (bunx, a script), not the terminal's (#642)
-  const first = dirs.slice(0, dirs.indexOf(dir)).filter((d) => !/(?:^|\/)node_modules\/\.bin$/.test(d)).map((d) => path.join(d, COMMAND)).find(runnable);
-  if (first) say(first, `comes first on PATH: elves runs it, not ${shown(dst)} — remove it or put ${shown(dir)} before ${shown(path.dirname(first))} in PATH`);
 }
 
 /**
  * The machine (#557): Elves in `~/.agents/elves/` — a copy or, with `--link`, a symlink to the clone — with Claude
- * Code's rules `~/.claude/rules/elves*.md` (`installRules`, `claudeRules`), the skills' links, the plugin's link
- * (`pluginLink`) and the `elves` command in the terminal (`installCommand`); what a previous version put go — other
- * agents' rule files (`oldAgentRules`), the skill links of `~/.claude/skills` (`oldSkillLinks`) and the hooks of
- * `~/.claude/settings.json` (`oldHooks`). The plugin's link comes before them: the sandbox refuses it — the previous
+ * Code's rules `~/.claude/rules/elves*.md` (`installRules`, `claudeRules`), the skills' links and the plugin's link
+ * (`pluginLink`); what a previous version put go — other agents' rule files (`oldAgentRules`), the skill links of
+ * `~/.claude/skills` (`oldSkillLinks`), the hooks of `~/.claude/settings.json` (`oldHooks`) and the `elves` command on
+ * the terminal's PATH (`oldCommand`). The plugin's link comes before them: the sandbox refuses it — the previous
  * links and hooks still work. Claude Code is on the machine — `~/.claude` or `claude` on PATH.
  */
 function installGlobal(src: string, linkMode: boolean) {
@@ -1818,7 +1740,7 @@ function installGlobal(src: string, linkMode: boolean) {
     }
   }
   // the last step: an agent's sandbox may refuse a directory of PATH — the canon and the plugin are in place
-  installCommand(src, home, linkMode);
+  oldCommand(home);
 }
 
 /** A dry-run install: what it would change. */

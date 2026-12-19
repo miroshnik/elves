@@ -1254,52 +1254,24 @@ describe("Копия на машине (-g) сверяется и обновля
   });
 
   /**
-   * Команда elves машины (#632): её нет — машина отстала, `update -g` её ставит; другой `elves` раньше по PATH —
-   * терминал зовёт его, а не команду машины: строка `!`, отставанием не считается — это настройка пользователя.
-   */
-  it("check -g называет отсутствующую команду elves или ведущую не туда", () => {
-    const other = path.join(sb.tmp, "other");
-    mkdirSync(other);
-    const env = { PATH: `${other}:${path.join(sb.home, ".local/bin")}:${sb.bin}` };
-    const command = path.join(sb.home, ".local/bin/elves");
-    expect(elves(sb, ["install", "-g"], { env }).code).toBe(0);
-    expect(existsSync(command)).toBe(true);
-    const fresh = elves(sb, ["check", "-g"], { env });
-    expect(fresh.code).toBe(0);
-    expect(fresh.stdout).not.toContain("elves command");
-    rmSync(command);
-    const before = snapshot(sb.home);
-    const missing = elves(sb, ["check", "-g"], { env });
-    expect(missing.code).toBe(1);
-    expect(missing.stdout).toContain("  + ~/.local/bin/elves — the elves command in the terminal\n");
-    expect(missing.stdout).toContain("Update: bunx @miroshnik/elves update -g");
-    expect(snapshot(sb.home)).toEqual(before);
-    expect(elves(sb, ["update", "-g"], { env }).code).toBe(0);
-    expect(existsSync(command)).toBe(true);
-    expect(elves(sb, ["check", "-g"], { env }).code).toBe(0);
-    writeFileSync(path.join(other, "elves"), "#!/bin/sh\necho другой elves\n", { mode: 0o755 });
-    const shadowed = elves(sb, ["check", "-g"], { env });
-    expect(shadowed.code).toBe(0);
-    expect(shadowed.stdout).toContain(`  ! ${path.join(other, "elves")} — comes first on PATH: elves runs it, not ~/.local/bin/elves — remove it or put ~/.local/bin before ${other} in PATH\n`);
-  });
-
-  /**
    * bunx кладёт в `.bin` пакета относительную ссылку `../elves/bin/elves.ts`: `node_modules` в её строке нет, он в
-   * разрешённом пути (#642). Хук SessionStart идёт через bunx — его `.bin` первым в PATH не делает машину отставшей.
+   * разрешённом пути (#642). Хук SessionStart идёт через bunx — его `.bin` в PATH, в домашнем каталоге (кеш bunx):
+   * команда прошлой установки, которую убирает `update -g` (#958, capability `elves#install`), — не она.
    */
   it("check -g: elves из .bin пакета bunx — относительная ссылка на bin/elves.ts — не команда машины, машина не отстаёт", () => {
-    const local = path.join(sb.home, ".local/bin");
-    expect(elves(sb, ["install", "-g"], { env: { PATH: `${local}:${sb.bin}` } }).code).toBe(0);
-    const modules = path.join(sb.tmp, "bunx-1/node_modules");
+    expect(elves(sb, ["install", "-g"]).code).toBe(0);
+    const modules = path.join(sb.home, ".bun/install/cache/.bunx-1/node_modules");
     mkdirSync(path.join(modules, "elves/bin"), { recursive: true });
     mkdirSync(path.join(modules, ".bin"));
     writeFileSync(path.join(modules, "elves/bin/elves.ts"), "// пакет bunx\n", { mode: 0o755 });
     symlinkSync("../elves/bin/elves.ts", path.join(modules, ".bin/elves"));
-    const c = elves(sb, ["check", "-g"], { env: { PATH: `${path.join(modules, ".bin")}:${local}:${sb.bin}` } });
+    const env = { PATH: `${path.join(modules, ".bin")}:${sb.bin}` };
+    const c = elves(sb, ["check", "-g"], { env });
     expect(c.stdout).not.toContain("elves command");
-    expect(c.stdout).not.toContain("comes first on PATH");
     expect(c.stdout).not.toContain("behind");
     expect(c.code).toBe(0);
+    expect(elves(sb, ["update", "-g"], { env }).code).toBe(0);
+    expect(readlinkSync(path.join(modules, ".bin/elves"))).toBe("../elves/bin/elves.ts");
   });
 });
 
@@ -1523,12 +1495,12 @@ describe("Пакет из npm — сам релиз: install -g ставит е�
   });
 
   // машина поставлена глобальным пакетом v2026.12.05, вышел v2026.12.12 с новым правилом и скиллом — его пакет есть в
-  // npm; env — окружение установщика сверх песочницы
-  function behindLatest(env: Record<string, string> = {}) {
+  // npm
+  function behindLatest() {
     const r = withReleases();
     const from = r.release("v2026.12.05");
     const bin = npmPackage(path.join(sb.tmp, "global"), r.up.dir, "2026.1205.0", from);
-    const run = (args: string[]) => elves(sb, args, { bin, env: { ELVES_REPO: r.up.dir, ...env } });
+    const run = (args: string[]) => elves(sb, args, { bin, env: { ELVES_REPO: r.up.dir } });
     expect(run(["install", "-g"]).code).toBe(0);
     r.commit({ ...rule(r.up, "Правило релиза."), "skills/fresh/SKILL.md": "---\nname: fresh\ndescription: новый скилл\n---\n" }, "feat(agents): правило релиза\n\nRefs #7");
     const to = r.release("v2026.12.12");
@@ -1560,20 +1532,6 @@ describe("Пакет из npm — сам релиз: install -g ставит е�
     const again = run(["check", "-g"]);
     expect(again.code).toBe(0);
     expect(again.stdout).toContain("Elves on the machine: up to date (v2026.12.12)");
-  });
-
-  /** Команда elves машины (#632) — шим на её релиз: вышел новее — шим отстаёт вместе с каноном. */
-  it("update -g переписывает шим elves на новую версию", () => {
-    const { run } = behindLatest({ PATH: `${path.join(sb.home, ".local/bin")}:${sb.bin}` });
-    const shim = path.join(sb.home, ".local/bin/elves");
-    expect(read(shim)).toContain('exec bunx --silent @miroshnik/elves@2026.1205.0 "$@"\n');
-    const c = run(["check", "-g"]);
-    expect(c.code).toBe(1);
-    expect(c.stdout).toContain("  ~ ~/.local/bin/elves — the elves command in the terminal\n");
-    expect(run(["update", "-g"]).code).toBe(0);
-    expect(read(shim)).toContain('exec bunx --silent @miroshnik/elves@2026.1212.0 "$@"\n');
-    expect(read(shim)).not.toContain("2026.1205.0");
-    expect(run(["check", "-g"]).code).toBe(0);
   });
 });
 
@@ -1764,7 +1722,8 @@ describe("Нижняя граница версии у update: переход ж�
     expect(outlived(UPDATE_FLOOR)).toEqual([]);
     // сверка ловит: граница на релизе плагина догнала переходы с раскладки до него
     expect(outlived("v2026.11.17")).toEqual(["oldCloudHook", "oldAgentRules", "oldSkillCopy", "oldSkillLinks", "oldHooks"]);
-    expect(outlived("v2026.11.26")).toEqual(Object.keys(TRANSITIONS));
+    expect(outlived("v2026.11.26")).toEqual(Object.keys(TRANSITIONS).filter((name) => name !== "oldCommand"));
+    expect(outlived("v2026.12.19")).toEqual(Object.keys(TRANSITIONS));
   });
 
   /** Граница не задевает тех, кто на ней и новее: проект релиза границы обновляется со всеми своими настройками. */
