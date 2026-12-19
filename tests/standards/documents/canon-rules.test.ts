@@ -19,7 +19,7 @@ const JUDGMENT = "Judgment";
 const JUDGMENT_LIMIT = 16;
 
 /** Правило канона — пункт списка с жирным именем: файл, раздел `##`, имя без точки в конце и текст пункта целиком. */
-export interface Rule {
+interface Rule {
   file: string;
   section: string;
   name: string;
@@ -30,10 +30,7 @@ export interface Rule {
  * Правила файла канона и проза вне них. Пункт — строка `- ` и строки продолжения с отступом; имя — жирное начало
  * без знака препинания в конце. Абзац вне списка (кроме вступления под заголовком файла) и пункт без имени — проза.
  */
-export function rulesOf(
-  file: string,
-  md: string,
-): { rules: Rule[]; loose: string[] } {
+function rulesOf(file: string, md: string): { rules: Rule[]; loose: string[] } {
   const rules: Rule[] = [];
   const loose: string[] = [];
   let section = "";
@@ -50,14 +47,19 @@ export function rulesOf(
   for (const line of md.split("\n")) {
     if (/^#{1,6}\s/.test(line)) {
       close();
-      if (/^##\s/.test(line))
-        ((section = line.replace(/^##\s+/, "").trim()), (intro = false));
-    } else if (line.startsWith("- ")) (close(), (item = [line]));
-    else if (item && /^\s+\S/.test(line)) item.push(line.trim());
+      if (/^##\s/.test(line)) {
+        section = line.replace(/^##\s+/, "").trim();
+        intro = false;
+      }
+    } else if (line.startsWith("- ")) {
+      close();
+      item = [line];
+    } else if (item && /^\s+\S/.test(line)) item.push(line.trim());
     else if (!line.trim()) close();
-    else if (!intro)
-      (close(),
-        loose.push(`${file}: абзац вне правил — ${line.trim().slice(0, 80)}`));
+    else if (!intro) {
+      close();
+      loose.push(`${file}: абзац вне правил — ${line.trim().slice(0, 80)}`);
+    }
   }
   close();
   return { rules, loose };
@@ -97,7 +99,7 @@ const BYPASSES = "skills/github/scripts/bypasses.ts";
  * Таблица «правило → механизм»: имя правила канона → механизм, который его держит, или суждение. Правило без строки,
  * строка без правила и механизм, которого нет в коде, — красный тест.
  */
-export const HOLDERS: Record<string, Holder> = {
+const HOLDERS: Record<string, Holder> = {
   // стек флоу (эпик #906): проект не на Bun и пакет, который заменяет встроенный инструмент Bun, — ❌ у check
   "Elves is for Claude Code, Bun and GitHub": installer(
     "elves check",
@@ -254,7 +256,7 @@ export const HOLDERS: Record<string, Holder> = {
 };
 
 /** Нарушение правила: текст ошибки, держится — null. `file` — текст файла репозитория или null, если его нет. */
-export function unheld(
+function unheld(
   rule: Rule,
   holders: Record<string, Holder>,
   file: (rel: string) => string | null,

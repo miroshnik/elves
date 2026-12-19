@@ -10,7 +10,7 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Ссылка на раздел документа флоу по названию: где стоит, на какой файл и какое название. */
-export interface Ref {
+interface Ref {
   file: string;
   line: number;
   target: string;
@@ -99,7 +99,7 @@ const examplesOut = (md: string) =>
   );
 
 /** Файл, на который ведёт ссылка: `SKILL.md`/`reference.md` без имени скилла — того же скилла, что и ссылка. */
-export function resolve(
+function resolve(
   from: string,
   file: string,
   skill: string | undefined,
@@ -116,7 +116,7 @@ export function resolve(
 }
 
 /** Ссылки текста на разделы по названию; в коде — без ссылок «на себя»: заголовков у него нет. */
-export function refsIn(src: Source): Ref[] {
+function refsIn(src: Source): Ref[] {
   const doc = src.file.endsWith(".md");
   const out: Ref[] = [];
   for (const m of flatten(doc ? examplesOut(src.text) : src.text).matchAll(
@@ -157,7 +157,7 @@ export function refsIn(src: Source): Ref[] {
  * Разделы документа вне блоков кода: заголовки `#` и жирное начало пункта списка (`- **A decision is the unit….**`) —
  * так разбит `canon.md` спеки.
  */
-export function headings(md: string): string[] {
+function headings(md: string): string[] {
   let fenced = false;
   const out: string[] = [];
   for (const line of md.split("\n")) {
@@ -176,15 +176,12 @@ export function headings(md: string): string[] {
  * Заголовок — это название, за ним конец или знак препинания: «Task tracking» → `## Task tracking — structure`, но
  * «Task» — не `## Task tracking`.
  */
-export const titles = (heading: string, name: string): boolean =>
+const titles = (heading: string, name: string): boolean =>
   heading.startsWith(name) &&
   /^(?:\s*[—–:(,.;]|$)/.test(heading.slice(name.length));
 
 /** Битая ссылка — текст ошибки, целая — null. `file` — текст файла флоу или null, если его нет. */
-export function broken(
-  ref: Ref,
-  file: (rel: string) => string | null,
-): string | null {
+function broken(ref: Ref, file: (rel: string) => string | null): string | null {
   const text = file(ref.target);
   if (text === null)
     return `${ref.file}:${ref.line}: «${ref.name}» — нет файла ${ref.target}`;
@@ -202,7 +199,7 @@ interface FileRef {
  * md-файлы скиллов, названные в тексте: путь `skills/<скилл>/<файл>.md` — везде, а в файле скилла и `reference.md` без
  * пути — свой или названного рядом скилла (`reference.md of the github skill`). Скиллы примеров (`skills/x/…`) — не в счёт.
  */
-export function skillFilesIn(src: Source): FileRef[] {
+function skillFilesIn(src: Source): FileRef[] {
   const targets = [
     ...src.text.matchAll(
       new RegExp(`(?<![\\w./-])skills/(?:${NAMES})/[\\w-]+\\.md\\b`, "g"),

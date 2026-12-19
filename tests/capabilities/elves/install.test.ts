@@ -34,7 +34,6 @@ import {
   elves,
   elvesPackage,
   bunxPackage,
-  bunxServesPackages,
   loadedAtStart,
   machineManifest,
   npmPackage,
@@ -916,9 +915,6 @@ describe("Проверки проекта идут очередью машины
  * диалога внешних импортов и во всех проектах машины.
  */
 describe("На машину (-g) — канон, скиллы и хук: тонкий проект берёт канон с машины", () => {
-  const canon = () =>
-    realpathSync(path.join(home, ".claude/skills/elves/AGENTS.md"));
-
   it("скилл, которого больше нет в Elves, при переустановке удаляется; свой скилл на машине не трогается", () => {
     install(["-g"]);
     writeTree(home, {
@@ -1638,9 +1634,10 @@ describe("Команда elves — из bin плагина: шима в ~/.local
     }).toEqual({ code: 0, lines: false });
     // чужой elves — на её прежнем месте и раньше по PATH
     const other = path.join(tmp, "other");
-    for (const dir of [local(), other])
-      (writeTree(dir, { elves: "#!/bin/sh\necho чужой elves\n" }),
-        chmodSync(path.join(dir, "elves"), 0o755));
+    for (const dir of [local(), other]) {
+      writeTree(dir, { elves: "#!/bin/sh\necho чужой elves\n" });
+      chmodSync(path.join(dir, "elves"), 0o755);
+    }
     const foreign = { PATH: `${other}:${local()}:${sb.bin}` };
     const i = install(["-g"], proj, foreign);
     const c = elves(sb, ["check", "-g"], { env: foreign });

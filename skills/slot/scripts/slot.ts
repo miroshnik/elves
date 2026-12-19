@@ -443,7 +443,7 @@ export async function finish(
 function readRuns(dirs: string[]): RunRecord[] {
   const runs: RunRecord[] = [];
   for (const dir of dirs) {
-    let text = "";
+    let text: string;
     try {
       text = readFileSync(logOf(dir), "utf8");
     } catch {
@@ -710,8 +710,8 @@ export async function main(argv: string[]): Promise<number> {
   let confirmed = false;
   let told = "";
   let toldAt = 0;
-  let neighbors = 0;
-  let queued = 0;
+  let neighbors: number;
+  let queued: number;
   /** Since when the run stands at a free slot on an overloaded machine; the start line of a run admitted past the wait limit. */
   let loadSince = 0;
   let overloaded = "";
@@ -739,8 +739,10 @@ export async function main(argv: string[]): Promise<number> {
       // a free slot — and the machine's load from outside the queue
       const limit = machineLoadLimit();
       for (const w of limit.warnings)
-        if (!warned.has(w))
-          (warned.add(w), process.stderr.write(`slot: ${w}\n`));
+        if (!warned.has(w)) {
+          warned.add(w);
+          process.stderr.write(`slot: ${w}\n`);
+        }
       const load = machineLoad(limit);
       if (!load.over) break;
       loadSince ||= Date.now();

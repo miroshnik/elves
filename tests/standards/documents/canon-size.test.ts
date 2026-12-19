@@ -72,14 +72,14 @@ const REFERENCES: Doc[] = [
 }));
 
 /** Слова файла — всё, что между пробелами, как `wc -w`: в контекст попадает весь файл, блоки кода и frontmatter тоже. */
-export const wordsOf = (text: string): number =>
+const wordsOf = (text: string): number =>
   text.split(/\s+/).filter(Boolean).length;
 
 const frontmatter = (md: string): string | undefined =>
   /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md)?.[1];
 
 /** Описание скилла — `description` из frontmatter SKILL.md, как его читает YAML; нет frontmatter или описания — null. */
-export function descriptionOf(md: string): string | null {
+function descriptionOf(md: string): string | null {
   const fm = frontmatter(md);
   if (fm === undefined) return null;
   const data = Bun.YAML.parse(fm) as { description?: unknown } | null;
@@ -91,7 +91,7 @@ export function descriptionOf(md: string): string | null {
  * пропадает молча (так было у github: «do all tasks of epic #M»). Сырое значение строки `description:` — начало
  * прочитанного; в кавычках или блоком (`"`, `'`, `>`, `|`) комментария нет.
  */
-export function descriptionCut(md: string): boolean {
+function descriptionCut(md: string): boolean {
   const raw = /^description:[ \t]*(.*)$/m
     .exec(frontmatter(md) ?? "")?.[1]
     ?.trim();
@@ -100,7 +100,7 @@ export function descriptionCut(md: string): boolean {
 }
 
 /** Длина в символах (кодовых точках), не в байтах и не в UTF-16: «—» — один символ. */
-export const charsOf = (s: string): number => [...s].length;
+const charsOf = (s: string): number => [...s].length;
 
 const overBudget = (d: Doc, hint: string) => {
   const words = wordsOf(d.text);
@@ -134,12 +134,12 @@ const checkReference = (d: Doc) => {
  * Правило репозитория Elves на случай упора в бюджет: удаляется неиспользуемое — по отчёту `est usage` (#845), а бюджет —
  * потолок. Оно в `.claude/CLAUDE.md` клона, а не в каноне: канон грузится в каждый проект, а правят флоу только в Elves.
  */
-export const BUDGET_RULE = [
+const BUDGET_RULE = [
   "`documents#canon-size`",
   "**Unused is deleted.**",
   "`est usage`",
 ];
-export const missingBudgetRule = (md: string): string[] =>
+const missingBudgetRule = (md: string): string[] =>
   BUDGET_RULE.filter((part) => !md.includes(part));
 const checkDescription = (d: Doc) => {
   const desc = descriptionOf(d.text);
@@ -166,7 +166,7 @@ interface Pointer {
   kind: "skill" | "doc";
   name: string;
 }
-export function pointers(md: string): Pointer[] {
+function pointers(md: string): Pointer[] {
   const out = new Map<string, Pointer>();
   for (const m of md.matchAll(
     /`(?:elves:)?([a-z][\w-]*)`\s+skills?\b|\bskills?\s+`(?:elves:)?([a-z][\w-]*)`/g,
