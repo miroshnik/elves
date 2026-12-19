@@ -19,7 +19,7 @@ import path from "node:path";
 
 import locale from "../../github/scripts/locale.ts";
 import type { Names } from "../../github/scripts/locale.ts";
-import { codeOnly, envNamesInCode, invariant, workspacePatterns } from "./harness.ts";
+import { codeOnly, envNamesInCode, invariant, workspaceDirs } from "./harness.ts";
 import type { EnvReader, Exception, Invariant, It } from "./harness.ts";
 
 export interface Module {
@@ -155,31 +155,10 @@ const TF_RESOURCE = /^[ \t]*resource\s+"([\w-]+)"\s+"([\w-]+)"/gm;
 
 /**
  * Monorepo workspace packages — directories with `package.json` by the `workspaces` patterns of the root `package.json`
- * (`workspacePatterns` of the harness); `!pattern` excludes. `*` — one directory level, `**` — any depth.
+ * (`workspaceDirs` of the harness); `!pattern` excludes.
  */
 export function workspacePackages(root: string): string[] {
-  const patterns = workspacePatterns(root);
-  if (!patterns.length) return [];
-  const include = patterns.filter((p) => !p.startsWith("!")).map(glob);
-  const exclude = patterns.filter((p) => p.startsWith("!")).map((p) => glob(p.slice(1)));
-  const out: string[] = [];
-  walkDirs(root, (rel, entries) => {
-    if (!rel || !entries.some((e) => e.isFile() && e.name === "package.json")) return;
-    if (include.some((r) => r.test(rel)) && !exclude.some((r) => r.test(rel))) out.push(rel);
-  });
-  return sorted(out);
-}
-
-/** Workspace directory pattern → RegExp: `*` and `?` stay within one level, `**` — any depth, including zero. */
-function glob(pattern: string): RegExp {
-  const segs = pattern.replace(/^\.\//, "").replace(/\/+$/, "").split("/");
-  const body = segs
-    .map((s) => (s === "**" ? "\0" : s.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")))
-    .join("/")
-    .replace(/\0\//g, "(?:.*/)?")
-    .replace(/\/\0/g, "(?:/.*)?")
-    .replace(/\0/g, ".*");
-  return new RegExp(`^${body}$`);
+  return sorted(workspaceDirs(root));
 }
 
 /**
