@@ -933,6 +933,6 @@ describe("Страницы собираются и отдаются артефа
     expect(skill("canon.md")).toContain("`docs/spec` isn't committed: the spec is read in the `tests/` tree, the\n  pages are built from a run's reports");
     expect(skill("reference.md")).toContain("## `docs/spec` — built, not committed, not published\n");
     const stale = /spec-publish|`spec` branch|origin\/spec|tests\.json|--spec-branch|spec-run --tree/;
-    expect(["SKILL.md", "reference.md", "canon.md", "checks.md", "migration.md", "ci.md"].filter((name) => stale.test(skill(name)))).toEqual([]);
+    expect(["SKILL.md", "reference.md", "canon.md", "checks.md", "ci.md"].filter((name) => stale.test(skill(name)))).toEqual([]);
   });
 });

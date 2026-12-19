@@ -261,10 +261,6 @@ no decision claims is dead and is deleted.
   on task close" section of `skills/github/reference.md`) a repetition found becomes a
   "Standard · …" issue; the result is a rule in `tests/standards/` and a
   refactoring.
-- **Migrating an old spec** (OpenSpec, a technical specification) into
-  decisions — the `migration.md` reference next to this file: an outcome for
-  each requirement, check by breaking, removal categories, "the spec fell
-  behind the code".
 - **What's not here:** state markers and todos as a plan (the plan is in the
   issue), ADRs (the reason is in the section's `<section>.md`), capability
   registries, handwritten documentation of behavior and hand-drawn diagrams,
