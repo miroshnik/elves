@@ -159,6 +159,7 @@ describe("В проект — тонкий флоу: версия пакета, 
    * Подпись файлов установки — команда из npm (#559): пакет из npm — сам релиз, а `bunx github:miroshnik/elves` —
    * запасной путь в docs/installation.md.
    */
+  // spec-existing #957: подпись шима и .gitignore прежняя, из теста ушёл только блок AGENTS.md
   it("шим очереди и блок .gitignore подписаны командой из npm — bunx @miroshnik/elves install, а не bunx github:", () => {
     writeFileSync(path.join(proj, ".gitignore"), ".agents/\n");
     expect(install().code).toBe(0);
@@ -233,6 +234,7 @@ describe("Отказ в записи посреди установки — по�
     expect(install(["-g"]).code).toBe(0);
     const whole = snapshot(home);
     for (const f of readdirSync(pluginRoot(home)).filter((n) => n !== ".agents")) rmSync(path.join(pluginRoot(home), f), { recursive: true });
+    expect(readdirSync(pluginRoot(home))).toEqual([".agents"]);
     const r = install(["-g"]);
     expect({ code: r.code, warned: r.stderr.includes("isn't the Elves plugin") }).toEqual({ code: 0, warned: false });
     expect(snapshot(home)).toEqual(whole);
@@ -914,6 +916,7 @@ describe("Эльфы — для Claude Code: другим агентам уст�
     expect(read(path.join(REPO, "README.md"))).toContain("For Claude Code");
   });
 
+  // spec-existing #957: строка живёт в tests/, а прогон на базе берёт tests/ из PR — красным там он быть не может
   it("Строка «Оставить, потому что (#934 …)» о `docs/other-agents.md` удалена", () => {
     const keep = read(path.join(REPO, "tests/capabilities/elves/install.md")).split("\n\n").filter((p) => p.startsWith("Оставить, потому что (#934"));
     expect(keep).toHaveLength(1);
