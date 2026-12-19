@@ -5428,6 +5428,72 @@ describe("task queue убирает worktree исполнителей закры
   });
 
   /**
+   * #948: четыре исполнителя подряд ответили и влили PR, а сторож через 30 минут поднимал «hangs». Записи
+   * `api-request-blob` повторяют историю разговора: вызов из неё ложился в ожидающие уже после своего результата. И отчёт
+   * исполнитель отдаёт вызовом `SubagentHandback` — текстового ответа после него нет.
+   */
+  const blob = (...content: unknown[]) => ({ type: "api-request-blob", role: "assistant", message: { role: "assistant", content } });
+  const bashUse = { type: "tool_use", id: "t1", name: "Bash", input: { command: "elves precommit" } };
+  const bashDone = [toolCall("t1", "Bash", { command: "elves precommit" }), toolResult("t1")];
+  const handback = [toolCall("h1", "SubagentHandback", { message: "влито #99" }), toolResult("h1")];
+  const ANSWERED = "= #47: its executor agent-a1 answered — the watch ends";
+
+  it("task queue --watch: tool_use из api-request-blob после его tool_result — не вызов без ответа", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    transcriptOf(claude, executor, [...bashDone, said("влито #99"), blob(bashUse)], 31);
+    const r = watch(f, config, claude, d.work);
+    expect(r.out.split("\n")[0]).toBe(ANSWERED);
+    expect(r.code).toBe(0);
+  });
+
+  it("task queue --watch: исполнитель ответил вызовом SubagentHandback — answered, сторож кончается кодом 0", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    // предел чтений: неузнанный ответ — это бесконечный опрос, а не падение
+    const bounded = () => {
+      throw new Error("the watch polls on");
+    };
+    transcriptOf(claude, executor, [...bashDone, ...handback, blob(bashUse)], 31);
+    const r = watch(f, config, claude, d.work, bounded);
+    expect(r.out.split("\n")[0]).toBe(ANSWERED);
+    expect(r.code).toBe(0);
+    const queue = d.queue(f, config, claude);
+    expect(queue).toContain(`= #47 «${f.issue(47).title}» — handed out to an executor of this session; its executor agent-a1 answered, its transcript quiet 31 min`);
+    expect(queue.filter((l) => l.startsWith("! "))).toEqual([]);
+    // результат вызова, посланного рядом с отчётом, ответа не отменяет
+    transcriptOf(claude, executor, [handback[0], toolCall("t2", "Bash", {}), handback[1], toolResult("t2")], 31);
+    expect(watch(f, config, claude, d.work, bounded).out.split("\n")[0]).toBe(ANSWERED);
+  });
+
+  // без перегиба: непринятый отчёт и сообщение после ответа — исполнитель ещё работает
+  it("Отказанный SubagentHandback и сообщение строкой после ответа — исполнитель не ответил", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    const refused = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "h1", content: "no", is_error: true }] } };
+    const message = { type: "user", message: { role: "user", content: "Ответ владельца: вариант А" } };
+    const quiet = `= #47 «${f.issue(47).title}» — handed out to an executor of this session; its executor agent-a1: its transcript quiet 31 min`;
+    for (const entries of [[handback[0], refused], [...handback, message], [said("вопрос: А или Б"), message]]) {
+      transcriptOf(claude, executor, entries, 31);
+      expect(d.queue(f, config, claude)).toContain(quiet);
+    }
+  });
+
+  it("task queue --watch: вызов без tool_result в записи разговора дольше SILENT_MINUTES — hangs, как прежде", () => {
+    const d = dispatcher();
+    const { f, config, executor } = handedOutTo(d);
+    const claude = scratch();
+    // история в блобе не подменяет и не закрывает настоящий вызов без ответа
+    transcriptOf(claude, executor, [...hungBrowser, blob(bashUse)], 31);
+    const r = watch(f, config, claude, d.work);
+    expect(r.code).toBe(1);
+    expect(r.out).toStartWith(`! #47: its executor agent-a1 hangs — its transcript quiet 31 min in a tool call, over the limit of 30 — ${BROWSER} `);
+  });
+
+  /**
    * #899: Claude Code блокирует worktree агента с pid своего процесса — процесса приложения, а не агента: он жив всю
    * сессию. Два исполнителя пачки ответили промежуточным «жду свою фоновую работу», итоговым — позже, и блокировку
    * приложение не сняло: `lockHolds` видел живой pid, ни выпуск, ни очередь, ни `task close` их worktree не убрали, а
