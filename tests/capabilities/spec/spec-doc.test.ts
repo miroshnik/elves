@@ -508,8 +508,8 @@ describe("Отчёты bun test и Playwright — в любом сочетани
     expect(r.stdout).not.toContain("Вне дерева");
   });
 
-  // bun пишет хук (beforeAll, afterAll) пропущенного describe отдельным testcase «(unnamed)» без line: без Docker
-  // describe с ним пропускаются, и spec-doc требовал назвать хук при зелёных тестах
+  // хук (beforeAll, afterAll) пропущенного describe Bun 1.4 писал отдельным testcase «(unnamed)», и spec-doc требовал
+  // назвать его при зелёных тестах; Bun 1.5 такой записи не пишет — отчёт здесь от настоящего bun test
   describe("bun test: хук describe — testcase «(unnamed)» без строки", () => {
     const file = "tests/capabilities/probe/probe.test.ts";
     const junit = (cases: string) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -534,14 +534,9 @@ describe.skipIf(true)("Стек в Docker", () => {
     );
 
     it("пропущенный хук `(unnamed)` в отчёте JUnit bun — не тест: `spec-doc --strict` его не требует назвать и в спеку не выводит", () => {
-      const r = doc(
-        "bun.xml",
-        junit(`      <testcase name="(unnamed)" classname="Стек в Docker" file="${file}"><skipped /></testcase>
-      <testcase name="стек поднимается" classname="Стек в Docker" file="${file}" line="4"><skipped /></testcase>
-      <testcase name="(unnamed)" classname="Стек в Docker" file="${file}"><skipped /></testcase>`),
-        "--stdout",
-        "--strict",
-      );
+      const run = spawnSync(process.execPath, ["test", "--reporter=junit", "--reporter-outfile=bun.xml"], { cwd: dir, encoding: "utf8" });
+      expect(run.status, run.stderr).toBe(0);
+      const r = runScript("spec-doc", ["bun.xml", "--stdout", "--strict"], dir);
       expect(r.stderr).not.toContain("(unnamed)");
       expect(r.stdout).not.toContain("(unnamed)");
       expect(r.stdout).toContain("<summary>⏭️ 1 тест, 1 пропущен</summary>\n\n- ⏭️ стек поднимается — пропущен\n\n</details>");
@@ -587,6 +582,10 @@ describe.skipIf(true)("Стек в Docker", () => {
     const r = doc("r.json", JSON.stringify(vitest), "--stdout");
     expect([r.code, r.stdout]).toEqual([2, ""]);
     expect(r.stderr).toContain("r.json: unknown report format (expected JUnit XML from bun test or Playwright JSON)");
+    // оборванный отчёт — ошибка с именем файла, а не спека без части тестов
+    const torn = doc("torn.xml", billing().replace("</testsuites>", ""), "--stdout");
+    expect([torn.code, torn.stdout]).toEqual([2, ""]);
+    expect(torn.stderr).toStartWith("spec-doc: torn.xml: XML Parse error");
   });
 
   it("без отчётов — код 2 и подсказка", () => {

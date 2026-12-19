@@ -264,7 +264,7 @@ export function toRepoPath(p: string, root: string): string {
 
 // ---------- reports ----------
 
-type Report = { kind: "junit"; text: string } | { kind: "playwright"; data: Json };
+type Report = { kind: "junit"; root: Bun.XML.Node } | { kind: "playwright"; data: Json };
 
 /**
  * A report's format — by the content, not the extension: XML — JUnit of `bun test`, JSON — Playwright. The project's
@@ -272,7 +272,13 @@ type Report = { kind: "junit"; text: string } | { kind: "playwright"; data: Json
  */
 function readReport(file: string): Report {
   const text = readFileSync(file, "utf8");
-  if (text.trimStart().startsWith("<")) return { kind: "junit", text };
+  if (text.trimStart().startsWith("<")) {
+    try {
+      return { kind: "junit", root: parseXml(text) };
+    } catch (e) {
+      throw new Error(`${file}: ${(e as Error).message}`);
+    }
+  }
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -285,7 +291,7 @@ function readReport(file: string): Report {
 
 export function loadReport(file: string, root: string): Test[] {
   const r = readReport(file);
-  if (r.kind === "junit") return parseJunit(r.text, root);
+  if (r.kind === "junit") return junitTests(r.root, root);
   return parsePlaywright(r.data, root);
 }
 
@@ -305,19 +311,7 @@ export function loadDurations(file: string): Map<string, number> {
   const num = (v: unknown): number => (typeof v === "number" ? v : 0);
   if (r.kind === "junit") {
     // the file's suite is a testsuite at the top level (<testsuites> isn't one), describe — nested ones
-    let depth = 0;
-    for (const m of r.text.matchAll(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<(\/?)testsuite\b([^>]*?)(\/?)>/g)) {
-      if (m[0][1] === "!") continue;
-      if (m[1] === "/") {
-        depth--;
-        continue;
-      }
-      if (depth === 0) {
-        const a = xmlAttrs(m[2] ?? "");
-        add(a["file"] || a["name"] || "", Number(a["time"]) * 1000);
-      }
-      if (m[3] !== "/") depth++;
-    }
+    for (const { attributes: a } of elements(r.root, "testsuite")) add(a["file"] || a["name"] || "", Number(a["time"]) * 1000);
   } else {
     const rootDir = str(((r.data["config"] ?? {}) as Json)["rootDir"]).replace(/\\/g, "/");
     const total = (suite: Json): number =>
@@ -375,87 +369,47 @@ export function parsePlaywright(data: Json, root: string): Test[] {
   return tests;
 }
 
-const XML_ENTITY = /&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g;
-function xmlUnescape(s: string): string {
-  return s.replace(XML_ENTITY, (_, e: string) => {
-    if (e[0] === "#") return String.fromCodePoint(e[1] === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
-    return { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[e] ?? "";
-  });
-}
+/** An XML document as a tree: only it keeps the order of a suite's tests and nested suites (the compact shape doesn't). */
+const parseXml = (text: string): Bun.XML.Node => Bun.XML.parse(text, { compact: false });
 
-function xmlAttrs(s: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const m of s.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) out[m[1]!] = xmlUnescape(m[2] ?? m[3] ?? "");
-  return out;
+/** An element's child elements of these names, in document order. */
+function elements(node: Bun.XML.Node, ...names: string[]): Bun.XML.Node[] {
+  return node.children.filter((c): c is Bun.XML.Node => typeof c === "object" && "name" in c && names.includes(c.name));
 }
-
-type Suite = { name: string; file: string };
 
 /**
  * JUnit XML from `bun test --reporter=junit`: a file is a testsuite with name = file, describe — nested testsuites with
- * the file attribute, a test — a testcase (file, name). Parsing with regular expressions and a suite stack: there's no
- * XML parser without dependencies, and the format is simple. `<skipped/>` — skipped, `<skipped message="TODO"/>` —
- * todo, failure/error — failed. A hook (`beforeAll`, `afterAll`) of a skipped describe bun writes as a skipped testcase
- * `(unnamed)` without `line` — it isn't a test and is dropped; a failed hook stays: its failure is visible.
+ * the file attribute, a test — a testcase (file, name). `<skipped/>` — skipped, `<skipped message="TODO"/>` — todo,
+ * failure/error — failed. A failed hook (`beforeAll`, `afterAll`) is a failed testcase `(unnamed)`: its failure is
+ * visible.
  */
 export function parseJunit(text: string, root: string): Test[] {
+  return junitTests(parseXml(text), root);
+}
+
+function junitTests(report: Bun.XML.Node, root: string): Test[] {
   const tests: Test[] = [];
-  const stack: Suite[] = [];
-  const TOKEN = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<(\/?)(testsuite|testcase)\b([^>]*?)(\/?)>/g;
-  let caseAttrs: Record<string, string> | null = null;
-  let caseStart = 0;
-  for (const m of text.matchAll(TOKEN)) {
-    if (!m[2]) continue; // CDATA or a comment
-    const closing = m[1] === "/";
-    const selfClosing = m[4] === "/";
-    if (m[2] === "testsuite") {
-      if (closing) stack.pop();
-      else if (!selfClosing) {
-        const a = xmlAttrs(m[3] ?? "");
-        stack.push({ name: a["name"] ?? "", file: (a["file"] ?? "").replace(/\\/g, "/") });
-      }
-      continue;
+  const walk = (node: Bun.XML.Node, describes: string[], suiteFile: string): void => {
+    for (const el of elements(node, "testsuite", "testcase")) {
+      const name = el.attributes["name"] ?? "";
+      const file = (el.attributes["file"] ?? "").replace(/\\/g, "/");
+      if (el.name === "testcase") tests.push(makeTest(toRepoPath(file || suiteFile, root), describes, name, ...junitStatus(el)));
+      // describe — a nested suite with file whose name isn't the file (the file's own suite isn't a describe)
+      else walk(el, file && name !== file ? [...describes, name] : describes, file || suiteFile);
     }
-    if (!closing) {
-      const a = xmlAttrs(m[3] ?? "");
-      if (selfClosing) tests.push(junitCase(a, "", stack, root));
-      else {
-        caseAttrs = a;
-        caseStart = m.index + m[0].length;
-      }
-    } else if (caseAttrs) {
-      const body = text.slice(caseStart, m.index);
-      if (!skippedHook(caseAttrs, body)) tests.push(junitCase(caseAttrs, body, stack, root));
-      caseAttrs = null;
-    }
-  }
+  };
+  walk(report, [], "");
   return mergeTests(tests);
 }
 
-/** A skipped describe's hook: a test always has `line`, a hook — the name `(unnamed)` and no `line` (bun 1.4). */
-function skippedHook(a: Record<string, string>, body: string): boolean {
-  return a["name"] === "(unnamed)" && a["line"] === undefined && /<skipped\b/.test(body);
-}
-
-function junitCase(a: Record<string, string>, body: string, stack: Suite[], root: string): Test {
-  // describe — nested suites with file whose name isn't the file (the file's own suite isn't a describe)
-  const describes = stack.filter((s) => s.file && s.name !== s.file).map((s) => s.name);
-  const suiteFile = [...stack].reverse().find((s) => s.file)?.file ?? "";
-  const file = toRepoPath((a["file"] ?? "").replace(/\\/g, "/") || suiteFile, root);
-  let status: Status = "passed";
-  let reason = "";
-  const sk = /<skipped\b([^>]*)/.exec(body);
-  if (sk) {
-    const msg = (xmlAttrs(sk[1] ?? "")["message"] ?? "").trim();
-    if (msg === "TODO") status = "todo";
-    else {
-      status = "skipped";
-      reason = msg;
-    }
-  } else if (/<(failure|error)\b/.test(body)) {
-    status = "failed";
+/** A testcase's status and the skip reason. */
+function junitStatus(testcase: Bun.XML.Node): [Status, string] {
+  const [skipped] = elements(testcase, "skipped");
+  if (skipped) {
+    const message = (skipped.attributes["message"] ?? "").trim();
+    return message === "TODO" ? ["todo", ""] : ["skipped", message];
   }
-  return makeTest(file, describes, a["name"] ?? "", status, reason);
+  return [elements(testcase, "failure", "error").length ? "failed" : "passed", ""];
 }
 
 // ---------- source parsing ----------

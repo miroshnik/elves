@@ -418,7 +418,7 @@ describe("Каждая переменная окружения объявлен�
     writeTree(dir, {
       "env.test.mts": `import { envNamesIn } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};\n\nexport const names: string[] = ["const a = process.env.A;"].flatMap(envNamesIn);\n`,
       "tsconfig.json": JSON.stringify({
-        compilerOptions: { strict: true, target: "es2022", module: "nodenext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: true, typeRoots: [TYPES], types: ["node"] },
+        compilerOptions: { strict: true, target: "es2022", module: "nodenext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: true, typeRoots: [TYPES], types: ["bun"] },
         files: ["env.test.mts"],
       }),
     });
