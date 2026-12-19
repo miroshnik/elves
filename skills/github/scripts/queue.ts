@@ -277,7 +277,7 @@ export const SILENT_MINUTES = 30;
 /**
  * What the script reads of an executor's transcript (`subagents/agent-<id>.jsonl`): minutes since the last write of it
  * or of its subagents' at any depth; its tool call without a result — the latest, named; none — null; its last message
- * a text without a tool call — its turn is over, it answered.
+ * a text without a tool call or a `SubagentHandback` with its result — its turn is over, it answered.
  */
 export interface TranscriptFacts {
   minutes: number;
