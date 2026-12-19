@@ -4,23 +4,32 @@
  * `{ "configurationHints": [{ type, identifier, workspace, file? }] }`. knip's `json` reporter doesn't print them,
  * and `--treat-config-hints-as-errors` gives only an exit code — the hints themselves aren't visible.
  *
- *   knip --reporter json --reporter node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs
+ *   bun --bun knip --reporter json --reporter node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.ts
  *
- * The second output line is its own: `deadCode` joins both. CommonJS, not TypeScript: knip loads the reporter itself,
- * under Node by its bin's shebang, and Node doesn't strip types in `node_modules`
- * (tests/standards/exports/harness-load). The harness and a project's code take the file path from the reporter
- * (`report.file`) — a project's by the package's export `@miroshnik/elves/spec/knip-hints` (#620). Types —
- * `knip-hints.d.cts`.
+ * The second output line is its own: `deadCode` joins both. knip loads the reporter itself, so knip runs under Bun: Node
+ * doesn't strip types in `node_modules` (tests/standards/exports/harness-load). The harness and a project's code take
+ * the file path from the reporter (`file`) — a project's by the package's export `@miroshnik/elves/spec/knip-hints`
+ * (#620).
  */
-"use strict";
+import path from "node:path";
 
-const path = require("node:path");
+/** A configuration hint as knip collected it. */
+interface Hint {
+  type: string;
+  identifier: string | RegExp;
+  workspaceName?: string;
+  filePath?: string;
+}
 
 /**
  * Hints as knip collected them (`ReporterOptions.configurationHints`): an identifier may be a regex (an `ignore`
  * pattern), a file path is absolute; `--no-config-hints` — the project itself opted out of hints.
  */
-function report(options) {
+function report(options: {
+  cwd: string;
+  configurationHints: Hint[];
+  isDisableConfigHints?: boolean;
+}): void {
   const hints = options.isDisableConfigHints
     ? []
     : options.configurationHints.map((h) => ({
@@ -28,7 +37,7 @@ function report(options) {
         identifier:
           h.identifier instanceof RegExp
             ? h.identifier.source.replaceAll("\\/", "/")
-            : String(h.identifier),
+            : h.identifier,
         workspace: h.workspaceName ?? ".",
         ...(h.filePath
           ? {
@@ -42,5 +51,6 @@ function report(options) {
   process.stdout.write(JSON.stringify({ configurationHints: hints }) + "\n");
 }
 
-report.file = __filename;
-module.exports = report;
+/** Path of the reporter file — for `knip --reporter`. */
+report.file = import.meta.path;
+export default report;

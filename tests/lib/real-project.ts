@@ -194,8 +194,8 @@ export interface RealProject {
  * Проект магазина в `sb.proj` — закоммичен, флоу ещё не стоит: workspace-пакет цен, маршруты, юниты под `bun test`,
  * стандарты своим `test:spec`, e2e под Playwright, реестр точек входа, deadCode. Зависимости — ссылки на `node_modules` Elves (knip и Playwright —
  * его devDependencies), пакет workspace — ссылкой, как его кладёт менеджер пакетов, пакет Elves — из tarball'а релиза,
- * как из npm (Playwright под Bun грузит харнесс из исходника — условие `bun` в `exports`); в PATH песочницы — node: на
- * нём идёт knip.
+ * как из npm (Playwright под Bun грузит харнесс из исходника — условие `bun` в `exports`). Node в PATH
+ * песочницы нет: knip и Playwright идут под Bun.
  */
 export function realProject(sb: Sandbox): RealProject {
   const { proj } = sb;
@@ -231,10 +231,6 @@ export function realProject(sb: Sandbox): RealProject {
     path.join(modules, ".bin/playwright"),
   );
   symlinkSync("../../packages/prices", path.join(modules, "@shop/prices"));
-  symlinkSync(
-    execFileSync("sh", ["-c", "command -v node"], { encoding: "utf8" }).trim(),
-    path.join(sb.bin, "node"),
-  );
   // кэш трансформаций Playwright — свой: прогон не возьмёт модуль, разобранный прошлым запуском
   sb.env.PWTEST_CACHE_DIR = path.join(sb.tmp, "playwright-cache");
   const repo = gitRepo(proj, { init: false });

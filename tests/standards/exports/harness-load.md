@@ -12,13 +12,13 @@
   файлу — значение при загрузке модуля.
 - Своего `scripts/package.json` с `"type": "module"` у скиллов нет: формат модуля Bun берёт из самого файла, и копия
   скилла грузится в проекте с `"type": "commonjs"` без него.
-- Репортёр knip `spec/knip-hints` — файл `.cjs` с типами рядом (`knip-hints.d.cts`): его грузит сам knip — под Node, по
-  шебангу своего bin, а Node типы в `node_modules` не снимает.
+- Репортёр knip `spec/knip-hints` — такой же модуль `.ts` (#999): его грузит сам knip, и `deadCode` запускает knip под
+  Bun, мимо шебанга его bin. Под Node он был файлом `.cjs` с типами рядом: Node типы в `node_modules` не снимает.
 - Под Node модуль пакета не грузится: проект получает ошибку самого Node о типах в `node_modules`
   (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), своей проверки рантайма у модулей нет. Проект не на Bun и Playwright
   под Node раньше называет `elves check` (`tests/capabilities/elves/update`).
-- Типы Node приходят с `@types/bun` — своей строки `@types/node` в devDependencies Elves нет; Node в CI Elves ставит
-  только публикация (стандарт `workflows#setup-node`).
+- Типы Node приходят с `@types/bun` — своей строки `@types/node` в devDependencies Elves нет; Node CI Elves не
+  ставит (стандарт `workflows#setup-node`).
 
 Проверка — настоящие раннеры во временном проекте: `bun test` и Playwright под Bun, с копией скиллов и с пакетом,
 поставленным `bun install` из tarball `npm pack`, как из реестра. Имитация загрузки своими средствами — не тот

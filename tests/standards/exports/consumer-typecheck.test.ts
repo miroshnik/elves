@@ -62,7 +62,7 @@ const EXPORTS = Object.keys(
  * берёт). Возвращает каталог.
  */
 function consumer(): string {
-  // тип модуля, а не `export *`: так берётся и `export =` (knip-hints), а тайпчек проверяет файл модуля целиком
+  // тип модуля, а не `export *`: так берётся и экспорт по умолчанию, а тайпчек проверяет файл модуля целиком
   const test = EXPORTS.map(
     (m, i) => `export type M${i} = typeof import("${m}");\n`,
   ).join("");

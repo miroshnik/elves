@@ -1,11 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  symlinkSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import {
@@ -71,8 +65,22 @@ afterEach(() => cleanup());
 
 // отчёт `knip --reporter json`: issues — по файлу, в каждом — ключи видов (knip.dev, «Reporters»)
 const knip = (issues: object[]) => JSON.stringify({ issues });
+/**
+ * Заглушка бина knip проекта — скрипт JavaScript с шебангом node, как настоящий: печатает `lines`, кладёт в args.txt
+ * рантайм и аргументы и выходит с `code`.
+ */
+function fakeKnip(lines: string[], code = 0, stderr = ""): void {
+  writeTree(dir, {
+    "node_modules/.bin/knip": `#!/usr/bin/env node
+require("node:fs").writeFileSync("args.txt", [process.versions.bun ? "bun" : "node", ...process.argv.slice(2)].join(" "));
+process.stderr.write(${JSON.stringify(stderr)});
+process.stdout.write(${JSON.stringify(lines.join("\n"))});
+process.exitCode = ${code};
+`,
+  });
+}
 // вторая строка вывода — подсказки конфигурации от репортера скилла
-const HINTS = path.join(SCRIPTS, "knip-hints.cjs");
+const HINTS = path.join(SCRIPTS, "knip-hints.ts");
 const hints = (list: object[]) => JSON.stringify({ configurationHints: list });
 
 /**
@@ -266,60 +274,52 @@ describe("Код, до которого не доходит ни одна точ
   });
 
   it("без отчёта — knip проекта запускается сам (node_modules/.bin/knip --reporter json)", async () => {
-    writeTree(dir, {
-      "node_modules/.bin/knip": `#!/bin/sh\necho '${knip([{ file: "src/old.ts", files: [{ name: "src/old.ts" }] }])}'\nexit 1\n`,
-    });
-    chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
+    fakeKnip(
+      [knip([{ file: "src/old.ts", files: [{ name: "src/old.ts" }] }])],
+      1,
+    );
     const r = await outcomes((it) => deadCode(it, { root: dir }));
     expect(r["нет файлов без потребителя"]).toBe("✗ src/old.ts");
   });
 
   // knip выходит с 0 (чисто) или 1 (есть находки); иное — сбой, и пустой вывод не значит «мёртвого кода нет»
   it("knip упал или вывел не JSON — упавший тест с причиной, а не зелёный", async () => {
-    const fake = (script: string) => {
-      writeTree(dir, { "node_modules/.bin/knip": `#!/bin/sh\n${script}\n` });
-      chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
-      return outcomes((it) => deadCode(it, { root: dir }));
-    };
-    const crashed = await fake("echo 'ERROR: не найден tsconfig' >&2\nexit 2");
+    const run = () => outcomes((it) => deadCode(it, { root: dir }));
+    fakeKnip([], 2, "ERROR: не найден tsconfig\n");
+    const crashed = await run();
     expect(crashed["нет файлов без потребителя"]).toStartWith(
       "✗ knip exited with code 2: ERROR: не найден tsconfig",
     );
-    const garbage = await fake("echo 'Unused files (1)'\nexit 1");
+    fakeKnip(["Unused files (1)"], 1);
+    const garbage = await run();
     expect(garbage["нет экспортов без потребителя"]).toStartWith(
       "✗ knip printed non-JSON",
     );
   });
 
-  it("аргументы knip проекта передаются запуску", async () => {
-    writeTree(dir, {
-      "node_modules/.bin/knip": `#!/bin/sh\necho "$@" > args.txt\necho '${knip([])}'\necho '${hints([])}'\n`,
-    });
-    chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
+  it("knip проекта идёт под Bun, мимо шебанга бина, и получает аргументы проекта", async () => {
+    fakeKnip([knip([]), hints([])]);
     const r = await outcomes((it) =>
       deadCode(it, { root: dir, args: ["--tsConfig", "tsconfig.test.json"] }),
     );
     expect(r["нет файлов без потребителя"]).toBe("✓");
     expect(r["нет подсказок конфигурации knip"]).toBe("✓");
     expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(
-      `--reporter json --reporter ${HINTS} --tsConfig tsconfig.test.json`,
+      `bun --reporter json --reporter ${HINTS} --tsConfig tsconfig.test.json`,
     );
     await outcomes((it) => deadCode(it, { root: dir, hints: false }));
     expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(
-      "--reporter json",
+      "bun --reporter json",
     );
   });
 
   // bun test даёт тесту 5 с, а knip монорепо идёт дольше: запуск под таймаутом первого теста обрывался
   it("knip запускается при регистрации тестов, а не под таймаутом первого теста", () => {
-    writeTree(dir, {
-      "node_modules/.bin/knip": `#!/bin/sh\ntouch ran\necho '${knip([])}'\necho '${hints([])}'\n`,
-    });
-    chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
+    fakeKnip([knip([]), hints([])]);
     const names: string[] = [];
     deadCode((name) => void names.push(name), { root: dir });
     expect(names).toContain("нет файлов без потребителя");
-    expect(existsSync(path.join(dir, "ran"))).toBe(true);
+    expect(existsSync(path.join(dir, "args.txt"))).toBe(true);
   });
 
   it("находки knip 6: члены перечислений и пространств имён, дубли, бинарники, каталог — упавшие тесты своих видов", async () => {
@@ -455,9 +455,9 @@ describe("Подсказка конфигурации knip — упавший т
     const r = await outcomes((it) =>
       deadCode(it, { root: dir, report: ".knip.json" }),
     );
-    // репортер — путём от корня проекта: в проекте это копия скилла, .agents/skills/spec/scripts/knip-hints.cjs
+    // репортер — путём от корня проекта: в проекте это копия скилла, .agents/skills/spec/scripts/knip-hints.ts
     expect(r["нет подсказок конфигурации knip"]).toBe(
-      `✗ report .knip.json has no configuration hints — generate it: knip --reporter json --reporter ${path.relative(dir, HINTS)} > .knip.json (or hints: false)`,
+      `✗ report .knip.json has no configuration hints — generate it: bun --bun knip --reporter json --reporter ${path.relative(dir, HINTS)} > .knip.json (or hints: false)`,
     );
     expect(r["нет файлов без потребителя"]).toBe("✓");
     const off = await outcomes((it) =>
@@ -495,10 +495,10 @@ report({ cwd: "/repo", isDisableConfigHints: false, configurationHints: [
  */
 describe("Код, до которого доходят только тесты, — находка режима production", () => {
   it("режим production — knip с --production, тесты с пометкой (production)", async () => {
-    writeTree(dir, {
-      "node_modules/.bin/knip": `#!/bin/sh\necho "$@" > args.txt\necho '${knip([{ file: "src/a.ts", exports: [{ name: "onlyInTests" }] }])}'\necho '${hints([])}'\n`,
-    });
-    chmodSync(path.join(dir, "node_modules/.bin/knip"), 0o755);
+    fakeKnip([
+      knip([{ file: "src/a.ts", exports: [{ name: "onlyInTests" }] }]),
+      hints([]),
+    ]);
     const r = await outcomes((it) =>
       deadCode(it, { root: dir, production: true, args: ["--strict"] }),
     );
@@ -508,7 +508,7 @@ describe("Код, до которого доходят только тесты, 
     expect(r["нет экспортов без потребителя"]).toBeUndefined();
     expect(r["нет подсказок конфигурации knip (production)"]).toBe("✓");
     expect(readFileSync(path.join(dir, "args.txt"), "utf8").trim()).toBe(
-      `--reporter json --reporter ${HINTS} --production --strict`,
+      `bun --reporter json --reporter ${HINTS} --production --strict`,
     );
   });
 

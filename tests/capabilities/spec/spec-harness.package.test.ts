@@ -132,10 +132,10 @@ describe("Харнесс и spec-скрипты — из пакета @miroshnik
 
   /**
    * Тест мёртвого кода проекта берёт путь репортёра подсказок knip у самого репортёра (`file`), а не строкой пути в
-   * node_modules (#620): строка ломается, когда пакет не поднят в корень node_modules. Репортёр — файл CommonJS: один и
-   * под Bun теста проекта, и под Node, которым идёт knip.
+   * node_modules (#620): строка ломается, когда пакет не поднят в корень node_modules. Репортёр — TypeScript: knip идёт
+   * под Bun (#999), а он снимает типы и в node_modules.
    */
-  it("репортёр knip — экспорт @miroshnik/elves/spec/knip-hints: под Bun и под Node его file — файл репортёра в пакете, knip --reporter печатает им подсказки", () => {
+  it("репортёр knip — экспорт @miroshnik/elves/spec/knip-hints: его file — файл репортёра в пакете, knip под Bun печатает им подсказки", () => {
     const proj = packageProject("knip-hints-export", {
       "probe.mjs":
         'import knipHints from "@miroshnik/elves/spec/knip-hints";\nconsole.log(knipHints.file);\n',
@@ -149,21 +149,16 @@ describe("Харнесс и spec-скрипты — из пакета @miroshnik
     });
     const reporter = path.join(
       realpathSync(proj),
-      "node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.cjs",
+      "node_modules/@miroshnik/elves/skills/spec/scripts/knip-hints.ts",
     );
-    for (const runtime of [
-      [process.execPath, "--no-env-file"],
-      ["node"],
-    ] as const) {
-      const r = run(proj, runtime[0], [...runtime.slice(1), "probe.mjs"]);
-      expect({
-        runtime: runtime[0],
-        code: exitOf(r),
-        file: r.stdout.trim(),
-        stderr: r.stderr,
-      }).toEqual({ runtime: runtime[0], code: 0, file: reporter, stderr: "" });
-    }
-    const knip = run(proj, "node", [
+    const r = run(proj, process.execPath, ["--no-env-file", "probe.mjs"]);
+    expect({
+      code: exitOf(r),
+      file: r.stdout.trim(),
+      stderr: r.stderr,
+    }).toEqual({ code: 0, file: reporter, stderr: "" });
+    const knip = run(proj, process.execPath, [
+      "--no-env-file",
       path.join(REPO, "node_modules/knip/bin/knip.js"),
       "--reporter",
       "json",

@@ -15,7 +15,7 @@
     "./spec/architecture": "./skills/spec/scripts/architecture.ts",
     "./spec/lint-config": "./skills/spec/scripts/lint-config.ts",
     "./spec/lint-plugin": "./skills/spec/scripts/lint-plugin.ts",
-    "./spec/knip-hints": "./skills/spec/scripts/knip-hints.cjs",
+    "./spec/knip-hints": "./skills/spec/scripts/knip-hints.ts",
     "./github": "./skills/github/scripts/github.ts",
     "./package.json": "./package.json"
   },
