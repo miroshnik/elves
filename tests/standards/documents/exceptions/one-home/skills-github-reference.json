@@ -1,5 +1,0 @@
-{
-  "item": "skills/github/reference.md",
-  "issue": 964,
-  "reason": "повторы на 2026-12-19 — 121: skills/github/SKILL.md (36), github task queue --help (19), github pr premerge --help (9), github task start --help (7), github task close --help (5), github task finish --help (5), github task status --help (5), AGENTS.md (4), github hook guard --help (4), github task actualize --help (4), github batch release --help (3), github task edit --help (3), claude/CLAUDE.md (2), github task next --help (2), github task show --help (2), skills/est/SKILL.md (2), skills/spec/reference.md (2), docs/testing.md (1), elves check --help (1), github task answer --help (1), github task resume --help (1), skills/spec/canon.md (1), skills/spec/ci.md (1), spec-red --help (1)"
-}
