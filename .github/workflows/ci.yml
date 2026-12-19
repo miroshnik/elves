@@ -1,4 +1,4 @@
-# CI Elves: тесты скиллов (bun test), типы, документация спеки собирается (--strict), дифф спеки в summary PR; docs/spec
+# CI Elves: тесты скиллов (bun test), линтер, формат, типы, документация спеки собирается (--strict), дифф спеки в summary PR; docs/spec
 # никуда не выкладывается (#960: спеку читают из дерева tests/). Ветки и PR — параллельно, устаревший прогон PR отменяется;
 # прогон main не отменяется и не вытесняется (docs/ci-concurrency.md): группа у него своя, общего ресурса у тестов нет.
 # Elves — проект с пачками ("batch": true в .agents/elves.json, эпик #645): PR в ветку пачки
@@ -41,6 +41,8 @@ jobs:
           exit 1
       - run: bun install --frozen-lockfile
         timeout-minutes: 5
+      - run: bun run lint
+      - run: bun fmt --check
       - run: bun run typecheck
       # Времена файлов тестов (#904): spec:doc идёт в воркерах bun test --parallel, и с --timings воркеры первыми берут
       # самые медленные файлы — иначе файл стеков task-env на 90 с может стартовать последним. Прогон main сохраняет
