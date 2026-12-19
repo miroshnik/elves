@@ -15,10 +15,10 @@ task, not an edit in the session that saw the line.
   built-ins don't exist, so a `package.json` with `next` keeps these packages
   (`○` lines).
 - **Playwright runs under Bun:** `bun --bun playwright test` — without `--bun`
-  the bin goes under Node by its shebang — in a package with `"type":
-  "module"`: for a CommonJS one Playwright under Bun loads `.ts` specs as
-  JavaScript and fails with «N errors building …». Its config, fixtures and
-  factories use the built-ins too.
+  the bin goes under Node by its shebang — in a package with `"type": "module"`:
+  for a CommonJS one Playwright under Bun loads `.ts` specs as JavaScript and
+  fails with «N errors building …». Its config, fixtures and factories use the
+  built-ins too.
 
 | Package | Bun's built-in | Bun docs |
 |---|---|---|
