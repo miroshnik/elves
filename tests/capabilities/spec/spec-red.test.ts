@@ -218,5 +218,9 @@ describe("Раннер добавленных тестов — тот, что у
     expect(outcomesOf(added, report, 1)).toEqual([{ kind: "red", loaded: true }, { kind: "green" }, { kind: "red", loaded: false }]);
     // прогон зелёный, а теста нет под его именем — не проверен, а не красный
     expect(outcomesOf([added[2]!], [], 0)).toEqual([{ kind: "unchecked", why: "not in the run under this name (computed at run time?)" }]);
+    // импорт, которого нет на базе, bun test пишет упавшей записью файла `(unhandled error)` — файл не загрузился, тест красный;
+    // тест, которого нет под его именем в файле без такой записи, — не проверен
+    const unhandled = parseJunit(junitReport("/w", { "tests/a.test.ts": [[[], "падает", "failed"]], "tests/b.test.ts": [[[], "(unhandled error)", "failed"]] }), "/w");
+    expect(outcomesOf(added, unhandled, 1)).toEqual([{ kind: "red", loaded: true }, { kind: "unchecked", why: "not in the run under this name (computed at run time?)" }, { kind: "red", loaded: false }]);
   });
 });
