@@ -259,8 +259,10 @@ export async function main(argv: string[]): Promise<number> {
   const failed = outcomes.filter((o) => !o.ok);
   if (!failed.length) return console.log(`precommit: all ${outcomes.length} green`), 0;
   const dir = mkdtempSync(path.join(os.tmpdir(), "elves-precommit-"));
-  for (const o of failed) {
-    const file = path.join(dir, `${o.check.script.replace(/[^a-z0-9-]/gi, "-")}.log`);
+  for (const [i, o] of failed.entries()) {
+    // two failed checks of one script (the `test` runs) — a file each: test.log, test-2.log (#972)
+    const nth = failed.slice(0, i).filter((f) => f.check.script === o.check.script).length + 1;
+    const file = path.join(dir, `${o.check.script.replace(/[^a-z0-9-]/gi, "-")}${nth > 1 ? `-${nth}` : ""}.log`);
     writeFileSync(file, o.output);
     console.log(`\n${o.line}\n${detailsOf(o.output).join("\n")}\nthe whole output: ${file}`);
   }
