@@ -356,7 +356,7 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
    * Модули пакета грузит только Bun (стандарт `exports#harness-load`): собирать нечего, пакет — те же исходники, что в
    * репозитории. `pack` меняет два файла — версии пакета и плагина; что уходит в реестр, показывает tarball `npm pack`.
    */
-  it("В пакете нет `dist/`: `files` его не называет, `elves pack <tag>` ставит версию, `gitHead` и версию плагина и ничего не собирает; `npm.yml` публикует исходники через `npm publish` с provenance", () => {
+  it("В пакете нет `dist/`: `files` его не называет, `elves pack <tag>` ставит версию, `gitHead` и версию плагина и ничего не собирает; `npm.yml` публикует исходники через npm CLI с provenance", () => {
     const pkg = copyPackage(base, path.join(sb.tmp, "package"));
     expect(
       JSON.parse(read(path.join(pkg.dir, "package.json"))).files,
@@ -398,7 +398,7 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
       }
     ).jobs.publish.steps;
     expect(steps.flatMap((s) => (s.run ? [s.run] : [])).at(-1)).toBe(
-      "npm publish",
+      "bunx --bun npm@11 publish",
     );
     expect(
       JSON.parse(read(path.join(REPO, "package.json"))).publishConfig,
@@ -406,13 +406,12 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
   });
 
   /**
-   * CI по тегу: `elves pack` ставит версию, `npm publish` публикует через trusted publishing
+   * CI по тегу: `elves pack` ставит версию, npm CLI под Bun публикует через trusted publishing
    * (docs.npmjs.com/trusted-publishers): npm доверяет workflow `npm.yml` этого репозитория по OIDC — `id-token: write`,
-   * секрета и токена в workflow нет, provenance npm ставит сам. Нужен npm CLI ≥ 11.5.1: Node 22 несёт npm 10, поэтому
-   * Node — линия 24 (npm 11), как в примере документации, без кэша менеджера пакетов в релизной сборке. `repository.url`
-   * пакета должен совпадать с репозиторием. Публикация тега не отменяется: очередь `npm-publish` (стандарт ci-concurrency).
+   * секрета и токена в workflow нет, provenance npm ставит сам. Нужен npm CLI ≥ 11.5.1 — линия 11;
+   * `bun publish` ни OIDC, ни provenance не умеет (причины — release.md). `repository.url` пакета должен совпадать с репозиторием. Публикация тега не отменяется: очередь `npm-publish` (стандарт ci-concurrency).
    */
-  it("релиз публикует пакет в npm из CI по тегу без токена — через trusted publishing", () => {
+  it("Публикация в npm идёт под Bun: `npm publish` — только через `bunx --bun`, из CI по тегу без токена — через trusted publishing", () => {
     const text = read(path.join(REPO, ".github/workflows/npm.yml"));
     const wf = Bun.YAML.parse(text) as {
       on: Record<string, unknown>;
@@ -422,7 +421,6 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
           permissions?: Record<string, string>;
           steps: {
             uses?: string;
-            with?: Record<string, unknown>;
             run?: string;
             env?: Record<string, string>;
           }[];
@@ -435,19 +433,13 @@ describe("Релиз публикуется в npm пакетом @miroshnik/elv
     expect(job!.permissions?.["id-token"]).toBe("write");
     expect(text).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN/);
     expect(job!.steps.flatMap((s) => (s.env ? [s.env] : []))).toEqual([]);
-    const node = job!.steps.find((s) =>
-      s.uses?.startsWith("actions/setup-node@"),
-    );
-    expect(node?.with).toMatchObject({
-      "registry-url": "https://registry.npmjs.org",
-      "package-manager-cache": false,
-    });
-    expect(
-      Number(String(node?.with?.["node-version"]).split(".")[0]),
-    ).toBeGreaterThanOrEqual(24);
+    expect(job!.steps.flatMap((s) => (s.uses ? [s.uses] : []))).toEqual([
+      expect.stringMatching(/^actions\/checkout@/),
+      expect.stringMatching(/^oven-sh\/setup-bun@/),
+    ]);
     expect(job!.steps.flatMap((s) => (s.run ? [s.run] : []))).toEqual([
       'bun --no-env-file bin/elves.ts pack "$GITHUB_REF_NAME"',
-      "npm publish",
+      "bunx --bun npm@11 publish",
     ]);
     const pkg = JSON.parse(read(path.join(REPO, "package.json")));
     expect(pkg).toMatchObject({
