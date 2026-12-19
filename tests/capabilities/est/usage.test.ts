@@ -205,9 +205,9 @@ describe("Отчёт использования флоу — что из ком�
   it("`est usage` не называет кандидатом справку с paths: — она грузится правилом Claude Code, без чтения", () => {
     const docs = fileURLToPath(new URL("../../../docs", import.meta.url));
     expect(ruleRefs(docs)).toContain("docs/testing.md");
-    expect(ruleRefs(docs)).not.toContain("docs/installation.md");
-    const universe: Universe = { commands: {}, refs: ["docs/testing.md", "docs/installation.md"], rules: ruleRefs(docs) };
-    expect(usageSummary([], universe, NOW - 30 * DAY, NOW).unread).toEqual(["docs/installation.md"]);
+    expect(ruleRefs(docs)).not.toContain("docs/prompt-cache.md");
+    const universe: Universe = { commands: {}, refs: ["docs/testing.md", "docs/prompt-cache.md"], rules: ruleRefs(docs) };
+    expect(usageSummary([], universe, NOW - 30 * DAY, NOW).unread).toEqual(["docs/prompt-cache.md"]);
   });
 
   it("`est usage` считает обходы по списку защитного хука", () => {

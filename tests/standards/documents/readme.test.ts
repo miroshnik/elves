@@ -176,6 +176,21 @@ describe("README называет всё, что ставит флоу, и не 
     includes: ["github task close", "est period"],
   });
 
+  it("Как поставить и обновить Эльфов, сказано один раз — в README: `docs/installation.md` удалён, подробности команд — в их `--help`", () => {
+    expect(existsSync(path.join(ROOT, "docs/installation.md"))).toBe(false);
+    const section = /^## Installation\n([\s\S]*?)^## /m.exec(README)![1]!;
+    for (const part of ["@miroshnik/elves install -g ", "@miroshnik/elves install ", "@miroshnik/elves check -g", "@miroshnik/elves update -g", "`--help`", "install -g --link"]) expect(section).toContain(part);
+  });
+
+  it("`elves install --help`, `check --help` и `update --help` называют коды выхода и не пересказывают историю — причины в md решений", async () => {
+    const elves = clis().find((c) => c.name === "elves")!;
+    for (const command of ["install", "check", "update"]) {
+      const text = (await isolated(elves, [command, "--help"])).stdout;
+      expect({ command, codes: text.includes("Exit code: 0 — ") }).toEqual({ command, codes: true });
+      expect({ command, history: text.match(/#\d+|a previous version put|someone\s+else's elves|~\/\.agents/g) }).toEqual({ command, history: null });
+    }
+  });
+
   it("относительные ссылки и якоря README ведут на существующие файлы и разделы", () => {
     expect(brokenLinks(README, repoFile)).toEqual([]);
   });

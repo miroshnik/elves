@@ -23,10 +23,10 @@ For Claude Code, Bun and GitHub
 Elves is how Claude Code carries a task from issue to production, written down once for all projects on one stack — **Claude Code, Bun and GitHub**. It isn't universal: the flow is written, tested and run on this stack only.
 
 - **Claude Code** — the agent: the plugin's hooks, the session pinned to its task, the dispatcher's executors and the actuals from transcripts are its.
-- **Bun** — the flow's runtime and the project's: the package manager, `bun test` and Bun's built-in tools instead of the packages they replace — `Bun.sql`, `Bun.s3`, `Bun.redis` and the rest ([`docs/bun.md`](docs/bun.md)). Playwright is the tool for e2e in a browser — Bun has no browser runner — but its runner runs under Bun (`bun --bun`); the one exception is Next.js while its server runs under Node.
+- **Bun** — the flow's runtime and the project's: the package manager, `bun test` and Bun's built-in tools instead of packages ([`docs/bun.md`](docs/bun.md)). Playwright is the tool for e2e in a browser, its runner under Bun too; the one exception is Next.js while its server runs under Node.
 - **GitHub** — Issues and Actions; the Projects board is up to the project.
 
-`elves check` holds the stack: a project not on Bun, with a package a Bun built-in replaces or with Playwright under Node gets a `❌` line with the step, and `install` refuses a project not on Bun. Elves is where the knowledge and approaches of how to build projects with AI on this stack accumulate — rules, skills, references and checks: a lesson shared by projects comes here as a task instead of staying in an agent's memory.
+`elves check` holds the stack, and `install` refuses a project not on Bun. Elves is where the knowledge and approaches of how to build projects with AI on this stack accumulate — rules, skills, references and checks: a lesson shared by projects comes here as a task instead of staying in an agent's memory.
 
 What Elves is made of:
 
@@ -43,7 +43,7 @@ Developing any software is making decisions, of two kinds:
 
 Every decision has a **deterministic check** — run by the machine, not judged by a person or an agent — that the decision holds. A decision without a check is a wish: nothing tells when the code stops following it, and a prose spec is a list of such wishes. So the code answers what the system does and how it is built now, and the checks — what it should do and how it should be built: they are its specification.
 
-A check is written before the code and fails — the decision isn't implemented yet: that's its acceptance test. The code makes it pass, and from then on the check holds the decision against every later change: that's its regression test. A decision changes the same way — its check first, red on the current code, then the code follows it to green. A check that can't fail holds nothing: a regression test is proven by reverting the fix and seeing red.
+A check is written before the code and fails — the decision isn't implemented yet: that's its acceptance test. The code makes it pass, and from then on it is the regression test. A decision changes the same way: the check first, then the code. A check that can't fail holds nothing: a regression test is proven by reverting the fix and seeing red.
 
 | Decision | Kind | Check | Lives in |
 |---|---|---|---|
@@ -52,7 +52,7 @@ A check is written before the code and fails — the decision isn't implemented 
 | Every input form has a reset button | non-functional, a standard | "registry + invariant": a test per form from the code | `tests/standards/forms/reset-button` |
 | Data is stored in Postgres | non-functional, architecture | the model: a module importing another driver — red | `tests/architecture/model.ts` |
 
-A decision is a **topic with sections**: the topic is the subject (`orders`, `forms`) — a product area as the user names it, or the kind of element a rule applies to; a section is one statement about it (`reset-button`), with its reason in `<section>.md` and its checks in `<section>.test.ts`. A new rule goes in as a section of the topic whose subject covers it, not as a new folder. Decision labels on GitHub tasks name the topic and show its kind by color — 🟩 a capability, 🟦 a standard, 🟧 architecture; how each check is wired — the [`spec`](skills/spec/SKILL.md) skill.
+A decision lives in the folder of its subject (`orders`, `forms`): one statement — one section (`reset-button`), its reason in `<section>.md`, its checks in `<section>.test.ts`. How to choose the folder and wire a check — the [`spec`](skills/spec/SKILL.md) skill.
 
 ## Why
 
@@ -86,18 +86,30 @@ An agent writes code fast; everything around the code is what becomes slow and e
 
 ## Installation
 
-You need `git` and [Bun](https://bun.sh) ≥ 1.5; the `github` and `est` skills also need [`gh`](https://cli.github.com) with the `project` scope, `task-env` — Docker with Compose. The flow runs in a local Claude Code session: in a cloud one (claude.ai/code) its scripts refuse.
+You need `git` and [Bun](https://bun.sh) ≥ 1.5; the `github` and `est` skills also need [`gh`](https://cli.github.com) that may write projects (`gh auth refresh -s project`), `task-env` — Docker with Compose. The flow runs in a local Claude Code session: in a cloud one (claude.ai/code) its scripts refuse.
 
 ```bash
 bunx @miroshnik/elves install -g   # onto the machine: the canon and the Claude Code plugin
-bunx @miroshnik/elves install      # into a project, from its git root: the package version and the manifest, committed with it
-bunx @miroshnik/elves check -g     # is the flow behind the latest release: 0 — no, 1 — yes, 2 — can't check; changes nothing
-bunx @miroshnik/elves update -g    # bring it to the latest release
+bunx @miroshnik/elves install      # into a project, from its git root; commit what it wrote
+bunx @miroshnik/elves check -g     # is the flow behind; without -g — the project
+bunx @miroshnik/elves update -g    # bring it to the latest release; without -g — the project
 ```
 
-Without `-g` — the same for the project; in a terminal the command is `bunx @miroshnik/elves <command>`, the agent's Bash gets `elves` from the plugin's `bin/`. `install` in a project asks whether the agent runs a task entirely by itself, up to merging its own PR on green checks (`auto`, no by default), and which language it works in; in Claude Code the `SessionStart` hook puts the `check` output at the start of every session. The flow follows releases — date tags that `elves release` cuts as the owner's step and CI publishes to npm with `elves pack <tag>`. In a project the skills' scripts run at its package version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves spec-run`, `elves spec-shard`, `elves spec-claims`, `elves spec-break`, `elves spec-red`, `elves spec-lint`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
+What each command writes, asks and returns — its `--help`. The terminal's command is `bunx @miroshnik/elves <command>`, or straight from GitHub, without npm, `bunx github:miroshnik/elves <command>`; the agent's Bash gets `elves` from the plugin. After that nobody has to remember updates: the `SessionStart` hook checks the machine and the project in every session, and the agent does what it says.
 
-What goes where, the agent's sandbox, the mode and the language, releases, the package in a project and working from a clone — [`docs/installation.md`](docs/installation.md).
+Two answers `install` asks of a project are worth a thought: whether the agent runs a task to the merge by itself (`auto`, off by default) and the language it works in.
+
+**Releases.** The flow follows date tags, not `main`: `elves release` cuts one as the owner's step, and CI publishes it to npm with `elves pack <tag>`.
+
+**In a project** its tests import the harness from the package (`@miroshnik/elves/spec/harness` and others — the [`spec`](skills/spec/SKILL.md) skill), and the skills' scripts run at the project's version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves spec-run`, `elves spec-shard`, `elves spec-claims`, `elves spec-break`, `elves spec-red`, `elves spec-lint`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
+
+**From a clone** — to work on the flow itself:
+
+```bash
+git clone https://github.com/miroshnik/elves && cd elves
+bun bin/elves.ts install -g --link   # the machine runs the clone: edits show up immediately
+bun bin/elves.ts release --dry-run   # what goes into the next release
+```
 
 ## Skills
 
@@ -111,7 +123,7 @@ The GitHub project and tasks, a command per step and one entry that names the ne
 
 ### [`est`](skills/est/SKILL.md) — the actual from transcripts
 
-The actual of a task, set by `github task close` itself — active hours, tokens and the API equivalent in $ from Claude Code transcripts; a period's summary across all of a repository's sessions — the flow before and after a change; the flow's use — which commands and references the agent called, and which nothing did.
+Hours and tokens a closed task took, a period's summary — the flow before and after a change — and the flow's use: which commands and references nothing calls.
 
 `est fact` · `est period` · `est usage`
 
@@ -129,28 +141,27 @@ Waits for all checks of a PR or a commit — CI, deploy, an external check — w
 
 ### [`slot`](skills/slot/SKILL.md) — the machine's heavy runs in a queue
 
-Project checks and task stacks wait in the machine queue: as many runs at a time as the machine has slots, the rest in arrival order; the runner takes its workers from `ELVES_SLOT_CPUS`.
+Project checks and task stacks of parallel sessions wait for each other instead of choking the machine.
 
 `slot '<command>' [args…]` · in `package.json`: `. .agents/slot.sh && <command>`
 
 ### [`task-env`](skills/task-env/SKILL.md) — a task's environment: its Compose stack and addresses `*.localhost`
 
-A task's own Docker Compose stack `<project>-<N>` with addresses `http://<service>.<N>.<project>.localhost` through one Traefik proxy per machine — no host ports, separate cookies, parallel sessions don't touch each other; `check` holds the compose file to the isolation rules.
+A task's own Docker Compose stack `<project>-<N>` with addresses `http://<service>.<N>.<project>.localhost` through one Traefik proxy per machine — no host ports, separate cookies, parallel sessions don't touch each other.
 
-`task-env up | e2e | down | prune` · `task-env proxy up | down | status` · `task-env check [<dir>]`
+`task-env up | e2e | down | prune` · `task-env proxy up | down` · `task-env check [<dir>]`
 
 ### References
 
-A reference for the agent is a Claude Code rule with `paths:`: `install -g` links it into `~/.claude/rules`, and it loads by itself when the agent reads or edits a matching file.
+A reference for the agent loads by itself with the files it is about:
 
-- [`docs/testing.md`](docs/testing.md) — with tests and runner configs: what runs before a commit and what in CI, a run's result by the runner's summary, e2e without flakes, UI state by the DOM.
-- [`docs/ci-concurrency.md`](docs/ci-concurrency.md) — with workflows: CI for parallel tasks, parallel branches, a non-cancellable `main`, a deploy queue.
-- [`docs/parallel-checkouts.md`](docs/parallel-checkouts.md) — with compose and env files: parallel worktrees, shared ports, databases and `.git/config`.
-- [`docs/bun.md`](docs/bun.md) — with `package.json`: Bun's built-in tools instead of the packages they replace — `Bun.sql`, `Bun.s3`, `Bun.redis` and the rest; `elves check` reads its table, Next.js is the only exception; Playwright's runner runs under Bun (`bun --bun`).
+- [`docs/testing.md`](docs/testing.md) — tests and runner configs: runs and their result, e2e without flakes, UI state by the DOM.
+- [`docs/ci-concurrency.md`](docs/ci-concurrency.md) — workflows: parallel branches, a non-cancellable `main`, a deploy queue.
+- [`docs/parallel-checkouts.md`](docs/parallel-checkouts.md) — compose and env files, the Playwright config: what they hold so that parallel tasks share nothing.
+- [`docs/bun.md`](docs/bun.md) — `package.json`: the packages Bun's built-in tools replace.
 
 For people:
 
-- [`docs/installation.md`](docs/installation.md) — what goes into a project and onto the machine, the session hook and the sandbox, the mode and the language, releases, the package in a project, working from a clone.
 - [`docs/prompt-cache.md`](docs/prompt-cache.md) — Claude Code's prompt cache TTL: 5 minutes or the hour, and when the hour pays off.
 
 ## Repository layout

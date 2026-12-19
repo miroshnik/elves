@@ -157,7 +157,7 @@ describe("В проект — тонкий флоу: версия пакета, 
 
   /**
    * Подпись файлов установки — команда из npm (#559): пакет из npm — сам релиз, а `bunx github:miroshnik/elves` —
-   * запасной путь в docs/installation.md.
+   * запасной путь README.
    */
   // spec-existing #957: подпись шима и .gitignore прежняя, из теста ушёл только блок AGENTS.md
   it("шим очереди и блок .gitignore подписаны командой из npm — bunx @miroshnik/elves install, а не bunx github:", () => {
@@ -680,7 +680,7 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
     expect(r.stdout).toContain(".claude/rules/elves-testing.md → .claude/skills/elves/docs/testing.md (loads with **/*.test.*, **/*.spec.*");
     expect(readlinkSync(path.join(home, ".claude/rules/elves-ci-concurrency.md"))).toBe("../skills/elves/docs/ci-concurrency.md");
     // документ для человека — не правило: без paths: в правила машины не ставится
-    expect(gone(path.join(home, ".claude/rules/elves-installation.md"))).toBe(true);
+    expect(gone(path.join(home, ".claude/rules/elves-prompt-cache.md"))).toBe(true);
     // check -g называет недостающее правило справки отставанием, install -g ставит его снова
     rmSync(rule);
     const check = elves(sb, ["check", "-g"]);
@@ -909,19 +909,18 @@ describe("Эльфы — для Claude Code: другим агентам уст�
     for (const rel of files) expect(readlinkSync(path.join(home, rel))).toBe("../.agents/elves/AGENTS.md");
   });
 
-  it("`docs/other-agents.md` удалён; README, `docs/installation.md`, `AGENTS.md` и описание плагина не обещают работу с другим агентом", () => {
+  // spec-existing #966: поведение прежнее, из названия ушёл удалённый `docs/installation.md`
+  it("`docs/other-agents.md` удалён; README, `AGENTS.md` и описание плагина не обещают работу с другим агентом", () => {
     expect(existsSync(path.join(REPO, "docs/other-agents.md"))).toBe(false);
     const promise = /other[- ]agents?\b|another agent\b(?!'s)|(?:all|any|every) agents?\b|\b(?:Codex|Gemini|Cursor|Copilot|OpenCode|Amp)\b/gi;
-    for (const rel of ["README.md", "docs/installation.md", "AGENTS.md", ".claude-plugin/plugin.json", "package.json"]) expect({ rel, promises: read(path.join(REPO, rel)).match(promise) }).toEqual({ rel, promises: null });
+    for (const rel of ["README.md", "AGENTS.md", ".claude-plugin/plugin.json", "package.json"]) expect({ rel, promises: read(path.join(REPO, rel)).match(promise) }).toEqual({ rel, promises: null });
     expect(read(path.join(REPO, "README.md"))).toContain("For Claude Code");
   });
 
   // spec-existing #957: строка живёт в tests/, а прогон на базе берёт tests/ из PR — красным там он быть не может
   it("Строка «Оставить, потому что (#934 …)» о `docs/other-agents.md` удалена", () => {
     const keep = read(path.join(REPO, "tests/capabilities/elves/install.md")).split("\n\n").filter((p) => p.startsWith("Оставить, потому что (#934"));
-    expect(keep).toHaveLength(1);
-    expect(keep[0]).toContain("`docs/installation.md`");
-    expect(keep[0]).not.toContain("other-agents");
+    expect(keep.filter((p) => p.includes("other-agents"))).toEqual([]);
   });
 });
 
@@ -1051,13 +1050,12 @@ describe("Команда elves — из bin плагина: шима в ~/.local
     expect(read(path.join(local(), "elves"))).toBe("#!/bin/sh\necho чужой elves\n");
   });
 
-  it("README и `docs/installation.md` называют одну команду для терминала — `bunx @miroshnik/elves <команда>`", () => {
-    for (const rel of ["README.md", "docs/installation.md"]) {
-      const text = read(path.join(REPO, rel));
-      expect({ rel, command: text.includes("`bunx @miroshnik/elves <command>`") }).toEqual({ rel, command: true });
-      // ни глобального пакета, ни команды `elves` в PATH терминала, ни её каталога
-      expect({ rel, other: text.match(/bun add -g|npm i(?:nstall)? -g|\.local\/bin|`elves` command on|(?<!@miroshnik\/)\belves install -g/g) }).toEqual({ rel, other: null });
-    }
+  // spec-existing #966: поведение прежнее, из названия ушёл удалённый `docs/installation.md`
+  it("README называет одну команду для терминала — `bunx @miroshnik/elves <команда>`", () => {
+    const text = read(path.join(REPO, "README.md"));
+    expect(text).toContain("`bunx @miroshnik/elves <command>`");
+    // ни глобального пакета, ни команды `elves` в PATH терминала, ни её каталога
+    expect(text.match(/bun add -g|npm i(?:nstall)? -g|\.local\/bin|`elves` command on|(?<!@miroshnik\/)\belves install -g/g)).toBeNull();
   });
 });
 

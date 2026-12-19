@@ -197,32 +197,27 @@ const HELP: Record<string, string> = {
   install: `elves install [--auto | --no-auto] [--lang <code>]
 elves install -g [--link]
 
-The flow of the latest Elves release into the project (the git root or the current directory), thin — without a copy:
-${PACKAGE} of the release in devDependencies of package.json (bun install installs it, the lockfile
-changes too), .agents/elves.json, the machine queue's shim .agents/slot.sh and .worktreeinclude with .env*.local (Claude Code copies them into a new worktree); without auto —
-permissions.ask in .claude/settings.json for git commit, git push and gh pr merge: Claude Code asks the owner itself,
-with auto the rules go; the cloud session's SessionStart hook a previous version put into .claude/settings.json and its
-block in AGENTS.md go, your own settings, hooks and text stay; the package.json checks (lint, typecheck, test, test:*) go through the shim, the skills' scripts —
-${PACKAGE_RUN} <script>, without the project's env files.
-In a terminal asks whether the agent does tasks entirely by itself — answers by recommendation, commit, push,
-fixing CI, merge on green checks (auto in .agents/elves.json, default — no); without a terminal — the --auto or
---no-auto flag, without the flag the previous answer stays; with auto prints the Claude Code permission rule for the
-merge — Bash(gh pr merge *) in ~/.claude/settings.json: the owner adds it, install doesn't change the machine's
-settings. --lang <code> — the project language the agent works in: dialog, tasks, prompts, documents (language in
-.agents/elves.json, a BCP 47 code: ru, en, pt-BR); in a terminal — a question, en by default, without the flag and a
-terminal — the previous one. In an Elves clone writes only the manifest — auto and language, env and batch carried
-over as in a project.
--g — onto the machine, for Claude Code: the Elves plugin ~/.claude/skills/elves — a copy of the release with the canon,
-which Claude Code loads as elves@skills-dir — the skills elves:<name>, the hooks of its hooks/hooks.json (SessionStart —
-the flow check and the agent's Bash environment; PreToolUse — a bypass of a flow command, gh issue view of a task or gh
-run watch, denied with the flow's command) and the executor agent elves:executor — and the canon's rules
-~/.claude/rules/elves*.md, links into it. What a previous version put goes, others' stays: ~/.agents/elves,
-~/.agents/elves.json and its skill links in ~/.agents/skills and ~/.claude/skills, the hooks in ~/.claude/settings.json.
-The elves command — the plugin's bin/elves: Claude Code puts the plugin's bin/ at the end of the agent's Bash PATH, in a
-terminal the command is ${RUN} <command>; the shim or symlink ~/.local/bin/elves a previous version put goes, someone
-else's elves stays. From the npm package — the release of its version, without the network. --link — from an Elves
-clone: the plugin is a link to the clone instead of a copy, edits show up immediately. With Claude Code's prompt cache TTL not chosen or cleanupPeriodDays under 365 — the lines
-check -g prints, with the owner's command (docs/prompt-cache.md): install sets nothing in ~/.claude/settings.json.
+Puts the latest Elves release into the project or, with -g, onto the machine. What previous versions left goes; your own
+settings, hooks, skills and text stay. Exit code: 0 — installed, 2 — refused, with the reason.
+
+Into the project — files to commit with it, no copy of the flow:
+  package.json            ${PACKAGE} in devDependencies at the release's exact version (bun install runs, the lockfile
+                          changes); the checks lint, typecheck, test and test:* go through the machine queue
+  .agents/elves.json      auto, language; the project's own env (task-env) and batch (github task queue) are kept
+  .agents/slot.sh         the queue's shim those checks source
+  .worktreeinclude        .env*.local — Claude Code copies them into a new worktree
+  .claude/settings.json   without auto — permissions.ask for commit, push and merge
+  .gitignore              exceptions for these files if git ignores them
+--auto, --no-auto — whether the agent does tasks entirely by itself: answers by recommendation, commits, pushes, fixes CI,
+merges on green checks. --lang — the project language of its dialog, tasks and documents, a BCP 47 code (ru, en, pt-BR).
+Without a flag a terminal asks, otherwise the previous answer stays; first time — no auto, en. The merge with auto also
+needs the owner's rule for Claude Code, which the install prints. In an Elves clone only the manifest is written.
+
+-g — the Elves plugin in ~/.claude/skills/elves: skills elves:<name>, hooks, the agent elves:executor and the elves
+command for the agent's Bash; links to the canon and to the references with paths: — ~/.claude/rules/elves*.md. --link,
+from an Elves clone — a link to the clone instead of a copy: edits show up at once. ELVES_PRIVATE=<path> — makes
+~/.config/elves, the skills' personal configuration, a link to that directory. ~/.claude/settings.json isn't edited:
+a setting worth changing is printed as the owner's command.
 
 Examples:
   elves install --auto --lang en
@@ -230,66 +225,45 @@ Examples:
   check: `elves check [-g]
 elves check --hook
 
-Whether the install is behind, changes nothing: 0 — up to date, 1 — behind, the project's git ignores flow files, its
-manifest .agents/elves.json is missing next to ${PACKAGE} in package.json (without the mode and language lines) or
-isn't in git in a repository with commits (the github skill refuses to write names without it), its compose file
-breaks task isolation, standards and architecture have no test:spec script or the CI of a project (an
-Elves clone too) with "batch": true runs a workflow on a PR into a batch branch — on.pull_request lets a batch branch in,
-its gate is the checks before a commit and pr premerge (ci.md of the spec skill, «Batches»), 2 — the check is unavailable; the machine's copy and a project's package version are compared with the latest release (from the npm
-package — by restarting from the latest release's package), a --link clone — with origin/main; a project without auto
-missing the ask rules (permissions.ask) or one missing the .worktreeinclude line — behind too. For a project names the mode (auto) and the language, holds the compose file to the task isolation rules (❌ per violation, ! — a warning, ○ — not checked: no
-docker compose; the task-env skill), names a test that runs standards and architecture again next to test:spec (○, the
-ready test without them) and warns (!) if a script in slot calls turbo and turbo.json doesn't pass the queue variables
-to tasks (the exit code stays the same); for the machine the Elves plugin not loaded (no ~/.claude/skills/elves or no
-.claude-plugin/plugin.json in it) and ~/.agents/elves, the skill links, the hooks (each would run twice) or the elves
-command (~/.local/bin/elves: it would run instead of the plugin's) of a previous version left — behind too; a project behind
-— update in this session's task (the package version in package.json and the lockfile). For the machine names the task-env proxy of *.localhost addresses — running or not running, with the
-command (with Docker on the machine; the exit code stays the same), run from the agent's Bash in Claude Code — a session
-without the agent's Bash environment, for a --link clone run from an Elves clone — flow commits not in a release yet;
-Claude Code 2.1.242+ (or no claude on PATH) with promptCacheTtl or subagentPromptCacheTtl not chosen by a setting or
-its variable — a prompt cache TTL line with the owner's command that sets the hour (docs/prompt-cache.md); with
-cleanupPeriodDays in ~/.claude/settings.json missing or under 365 days — a transcript cleanup line with the owner's
-command that sets 365: est reads a task's actual from the transcripts (the exit code stays the same).
---hook — the machine and the project at once for the SessionStart hook of the Elves plugin: the exit code is always 0
-(else Claude Code drops its output), errors go to the output and don't block the session, the hook's timeout is 60 s;
-by the latest release, from the machine's copy and a --link clone too (a project follows releases, not main); writes
-the agent's Bash environment to $CLAUDE_ENV_FILE — zsh without errors on a glob without matches and on =word, timeout
-from bin/shims.
+Compares the project or, with -g, the machine with the latest release — a --link clone with origin/main — and changes
+nothing. Exit code: 0 — up to date, 1 — behind or a ❌ line, 2 — can't check.
+
+In a project ❌ is also: not on Bun, a package Bun's built-in replaces, Playwright under Node (docs/bun.md); flow files
+missing, ignored or not in git; standards or architecture without a test:spec script; a compose file against the rules of
+task-env check; with "batch": true — a workflow that runs on PRs into batch branches. Printed without changing the code: the
+mode and the language; ○ — not checked, or a test that repeats test:spec; ! — turbo.json that hides the queue's variables.
+On the machine 1 is also: the plugin isn't loaded, or files of a previous version are left. Without changing the code:
+the machine: line (slots, executors), the *.localhost proxy with its start command, the agent's Bash environment if it
+isn't set up, and the owner's commands for the prompt cache TTL (docs/prompt-cache.md) and cleanupPeriodDays.
+--hook — both at once for the plugin's SessionStart hook: always code 0, errors go to the output; also sets up the agent's
+Bash — zsh options and timeout.
 
 Examples:
   elves check
   elves check -g`,
   update: `elves update [-g]
 
-Brings it up to date: a --link clone — git pull --ff-only, the machine's copy — install of the latest release: the
-plugin with the canon of that release, what a previous version put elsewhere removed; a project — install of the latest release: ${PACKAGE} in package.json and the
-lockfile, a few lines in the branch of the current task; from the npm package — by restarting from the latest release's package. The
-project's mode and language are kept; ${PACKAGE} in package.json without the manifest — a refusal (2): the language is unknown,
-the manifest comes from the main checkout or install --lang. An install older than ${UPDATE_FLOOR} — a project's package
-version, the machine's release — a refusal (2) too, with the install that puts the flow anew: update goes from that
-release on. In a project install and update un-ignore flow files from
-.gitignore patterns with exceptions at its end and wrap the package.json checks (lint, typecheck, test, test:*) in the machine queue slot;
-prints what changed: every release after the installed one, newest first, with the list of changes of its GitHub
-Release (a --link clone — the flow commits it pulled), and the git add of what changed; -g — also the prompt cache TTL
-and transcript cleanup lines of check -g, without changing ~/.claude/settings.json.
+Brings the project or, with -g, the machine to the latest release, as install does, keeping the mode and the language;
+a --link clone — git pull --ff-only. Prints the changes of every release passed, newest first, and for a project the
+git add of what to commit in the current task's branch. Exit code: 0 — updated, 1 — the clone has edits or isn't on
+main, 2 — refused, with the command to run instead: an install older than ${UPDATE_FLOOR}, a project without its manifest.
 
 Examples:
   elves update
   elves update -g`,
   release: `elves release [--dry-run]
 
-From an Elves clone: a vYYYY.MM.DD tag on origin/main and a GitHub Release listing the flow changes since the previous
-release; --dry-run — only show them. CI publishes the tag to npm (.github/workflows/npm.yml, pack --help) by trusted
-publishing, without a token; the owner's step once — docs/installation.md, "Releases and the up-to-date check".
+From an Elves clone, the owner's step: a date tag (UTC) vYYYY.MM.DD[.N] on origin/main and its GitHub Release with the flow
+changes since the last one; CI then publishes it to npm. --dry-run — only show them. Exit code: 0 — released, 1 — nothing
+to release, 2 — not a clone, or git or gh failed.
 
 Examples:
   elves release --dry-run`,
   pack: `elves pack <tag>
 
-From an Elves checkout, in CI on a release tag: the npm package ${PACKAGE} of that release — the version
-from the tag into package.json and the plugin's .claude-plugin/plugin.json (vYYYY.MM.DD.N → YYYY.MMDD.N: semver without
-leading zeros, versions sort as tags) and the release commit into its gitHead; nothing is built — the package is the
-sources; then npm publish by trusted publishing (OIDC, no token). Not a release tag — code 2, nothing changes.
+Called by CI on a release tag, before npm publish: writes the tag's version (vYYYY.MM.DD.N → YYYY.MMDD.N) into
+package.json and .claude-plugin/plugin.json, and the commit into gitHead. Exit code: 0 — written, 2 — not a release tag
+or not an Elves checkout, nothing changes.
 
 Examples:
   elves pack v2026.10.15.1`,
@@ -1015,8 +989,8 @@ const ruleOf = (file: string) => `.claude/rules/elves-${file}`;
 /**
  * The references that are Claude Code's path-scoped rules (#846): `docs/*.md` with a `paths:` list in the frontmatter.
  * Claude Code loads such a rule when the agent reads or edits a matching file — the reference reaches the agent by
- * itself instead of «read it when needed»; one without `paths:` is a document for people (installation, the
- * prompt cache) and isn't linked. Only the YAML list form (`  - "<glob>"`) the references use is read.
+ * itself instead of «read it when needed»; one without `paths:` is a document for people (the prompt
+ * cache) and isn't linked. Only the YAML list form (`  - "<glob>"`) the references use is read.
  */
 export function pathRules(src: string): { file: string; paths: string[] }[] {
   const dir = path.join(src, "docs");
