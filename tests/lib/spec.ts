@@ -21,7 +21,7 @@ export interface Run {
  * `env` — поверх окружения прогона (заглушка `gh` в PATH).
  */
 export function runScript(
-  name: "spec-doc" | "spec-diff" | "spec-run" | "spec-shard" | "spec-claims" | "spec-break" | "spec-red" | "precommit",
+  name: "spec-doc" | "spec-diff" | "spec-run" | "spec-shard" | "spec-claims" | "spec-break" | "spec-red" | "spec-lint" | "precommit",
   args: string[],
   cwd: string,
   env: Record<string, string> = {},

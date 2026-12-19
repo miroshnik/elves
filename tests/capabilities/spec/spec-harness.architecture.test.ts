@@ -1,13 +1,12 @@
-import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
-import { architecture, boundariesConfig, cspConnectSrc, deployUnits, hostsIn, importsIn, networkGuard, workspacePackages } from "../../../skills/spec/scripts/architecture.ts";
+import { architecture, cspConnectSrc, deployUnits, hostsIn, importsIn, networkGuard, workspacePackages } from "../../../skills/spec/scripts/architecture.ts";
 import type { Model } from "../../../skills/spec/scripts/architecture.ts";
-import { configGet, eslintLinter, examples } from "../../../skills/spec/scripts/harness.ts";
+import { bunLinter, configGet, examples } from "../../../skills/spec/scripts/harness.ts";
 import type { It } from "../../../skills/spec/scripts/harness.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
+import { runScript, SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -58,6 +57,18 @@ const model: Model = {
   },
 };
 
+/** Проект с моделью и фрагментом границ по ней, раздел [lint] собран. */
+function boundaries(m: Model): void {
+  writeTree(dir, {
+    "package.json": JSON.stringify({ name: "app", type: "module" }),
+    "tsconfig.json": JSON.stringify({ compilerOptions: { module: "esnext", moduleResolution: "bundler", paths: { "@/*": ["./src/*"] } } }),
+    "bunfig.toml": `[lint]\nplugins = [${JSON.stringify(path.join(SCRIPTS, "lint-plugin.ts"))}]\n`,
+    "tests/architecture/model.ts": `export default ${JSON.stringify(m)};\n`,
+    "tests/architecture/boundaries/eslint.ts": `import { boundariesConfig } from ${JSON.stringify(path.join(SCRIPTS, "architecture.ts"))};\nimport model from "../model.ts";\nexport default boundariesConfig(model);\n`,
+  });
+  expect(runScript("spec-lint", ["--write"], dir)).toMatchObject({ code: 0 });
+}
+
 const code = {
   "src/domain/invoice.js": 'import { round } from "./money.js";\nimport fs from "node:fs";\nexport const total = round;\n',
   "src/domain/money.js": "export const round = (x) => x;\n",
@@ -68,42 +79,29 @@ const code = {
 
 /**
  * Модель архитектуры — модули (путь, назначение), от каких модулей и внешних пакетов каждый зависит — одна на проект,
- * в `tests/architecture/model.ts`. Из неё генерируются правила границ ESLint и тесты: код, который вышел за модель,
+ * в `tests/architecture/model.ts`. Из неё генерируются правила границ для `bun lint` и тесты: код, который вышел за модель,
  * валит проверку, а модель, которая разошлась с кодом, — тоже.
  */
 describe("Модель архитектуры проверяется кодом: модули, их зависимости и пакеты", () => {
-  // Границы — eslint-plugin-boundaries: работает с ESLint 10 (Sheriff заявляет только ESLint 8–9) и виден в редакторе.
-  // Внешние пакеты он в v7.2 не ловит даже явным disallow (проверено на фикстуре) — их проверяет разбор импортов ниже.
-  it("импорт через границу модулей — ошибка lint из правил, сгенерированных по модели; разрешённая зависимость — нет", async () => {
-    const boundaries = createRequire(import.meta.url).resolve("eslint-plugin-boundaries");
-    writeTree(dir, {
-      "package.json": JSON.stringify({ name: "app", type: "module" }),
-      "tests/architecture/model.ts": `export default ${JSON.stringify(model)};\n`,
-      "tests/architecture/boundaries/eslint.ts": [
-        `import boundaries from ${JSON.stringify(boundaries)};`,
-        `import { boundariesConfig } from ${JSON.stringify(path.join(SCRIPTS, "architecture.ts"))};`,
-        `import model from "../model.ts";`,
-        `export default boundariesConfig(model, boundaries);`,
-      ].join("\n"),
-      "eslint.config.mjs": `import { collectEslint } from ${JSON.stringify(path.join(SCRIPTS, "eslint-config.ts"))};\nexport default [...(await collectEslint(import.meta.dirname))];\n`,
-      ...code,
-    });
+  // внешние пакеты import/no-restricted-paths не проверяет — их проверяет разбор импортов ниже
+  it("Границы модулей держит встроенное правило `bun lint` вместо `eslint-plugin-boundaries`: импорт через границу — ошибка по модели, разрешённая зависимость — нет", async () => {
+    boundaries(model);
+    writeTree(dir, code);
     const r = await outcomes((it) =>
       examples(it, {
-        linter: eslintLinter({ cwd: dir, module: createRequire(import.meta.url).resolve("eslint") }),
-        rule: "boundaries/dependencies",
-        bad: [{ name: "домен импортирует инфраструктуру", path: "src/domain/rule.js", code: 'import { db } from "../infra/db.js";\nexport const x = db;\n' }],
+        linter: bunLinter({ cwd: dir }),
+        rule: "import/no-restricted-paths",
+        bad: [
+          { name: "домен импортирует инфраструктуру", path: "src/domain/rule.js", code: 'import { db } from "../infra/db.js";\nexport const x = db;\n' },
+          { name: "домен импортирует инфраструктуру по псевдониму", path: "src/domain/rule.ts", code: 'import { db } from "@/infra/db.js";\nexport const x = db;\n' },
+        ],
         good: [
           { name: "инфраструктура импортирует домен", path: "src/infra/repo.js", code: 'import { total } from "../domain/invoice.js";\nexport const x = total;\n' },
           { name: "импорт внутри модуля", path: "src/domain/other.js", code: 'import { round } from "./money.js";\nexport const x = round;\n' },
         ],
       }),
     );
-    expect(r).toEqual({
-      "нельзя: домен импортирует инфраструктуру": "✓",
-      "можно: инфраструктура импортирует домен": "✓",
-      "можно: импорт внутри модуля": "✓",
-    });
+    expect(Object.values(r)).toEqual(["✓", "✓", "✓", "✓"]);
   });
 
   // название — утверждение по-русски: о «src/app → app» без слов spec-doc предупреждает
@@ -117,18 +115,22 @@ describe("Модель архитектуры проверяется кодом:
   });
 
   // корень приложения и его библиотека: файлы корня src (proxy.ts, instrumentation.ts) — свой модуль, src/lib — свой
-  it("вложенный путь модуля: каталог — в модуле с самым длинным путём, в правилах ESLint он первым", async () => {
-    const nested: Model = { roots: ["src"], modules: { app: { path: "src", purpose: "приложение" }, lib: { path: "src/lib", purpose: "библиотека" } } };
-    writeTree(dir, { "src/proxy.ts": "export const p = 1;\n", "src/lib/money.ts": "export const m = 1;\n", "src/lib/fmt/date.ts": "export const d = 1;\n" });
+  it("вложенный путь модуля: каталог — в модуле с самым длинным путём, и границы линта те же", async () => {
+    const nested: Model = { roots: ["src"], modules: { app: { path: "src", purpose: "приложение", dependsOn: ["lib"] }, lib: { path: "src/lib", purpose: "библиотека" }, ui: { path: "src/ui", purpose: "страницы", dependsOn: ["lib"] } } };
+    writeTree(dir, { "src/proxy.ts": "export const p = 1;\n", "src/lib/money.ts": "export const m = 1;\n", "src/lib/fmt/date.ts": "export const d = 1;\n", "src/ui/page.ts": "export const u = 1;\n" });
     const r = await outcomes((it) => architecture(it, { root: dir, model: nested }));
     expect(r["каталог src — в модуле app"]).toBe("✓");
     expect(r["каталог src/lib — в модуле lib"]).toBe("✓");
     expect(r["каталог src/lib/fmt — в модуле lib"]).toBe("✓");
-    const [config] = boundariesConfig(nested, {}) as { settings: Record<string, unknown> }[];
-    expect(config!.settings["boundaries/elements"]).toEqual([
-      { type: "lib", pattern: "src/lib" },
-      { type: "app", pattern: "src" },
-    ]);
+    boundaries(nested);
+    const linter = bunLinter({ cwd: dir });
+    const denied = async (file: string, from: string) => (await linter.lint(`import { x } from "${from}";\nexport const y = x;\n`, file)).map((m) => m.message.replace(/^.*zone\. /, ""));
+    expect(await denied("src/new.ts", "./lib/money.ts")).toEqual([]);
+    expect(await denied("src/new.ts", "./ui/page.ts")).toEqual(["module app doesn't depend on ui — module dependencies are in tests/architecture/model.ts"]);
+    expect(await denied("src/lib/new.ts", "./fmt/date.ts")).toEqual([]);
+    expect(await denied("src/lib/new.ts", "../proxy.ts")).toEqual(["module lib doesn't depend on app — module dependencies are in tests/architecture/model.ts"]);
+    expect(await denied("src/ui/new.ts", "../lib/money.ts")).toEqual([]);
+    expect(await denied("src/ui/new.ts", "../proxy.ts")).toEqual(["module ui doesn't depend on app — module dependencies are in tests/architecture/model.ts"]);
   });
 
   it("внешний пакет в модуле, которому он не разрешён, — упавший тест; разрешённый — зелёный", async () => {

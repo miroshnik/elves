@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
-import { eslintFragments } from "../../../skills/spec/scripts/eslint-config.ts";
-import { eslintLinter, examples } from "../../../skills/spec/scripts/harness.ts";
+import { lintFragments } from "../../../skills/spec/scripts/lint-config.ts";
+import { bunLinter, examples, lintRules } from "../../../skills/spec/scripts/harness.ts";
 import type { It, LintMessage, Linter } from "../../../skills/spec/scripts/harness.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { SCRIPTS, tmpDir, writeTree } from "../../lib/spec.ts";
+import { runScript, SCRIPTS, tmpDir, writeTree } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -109,120 +109,135 @@ let cleanup: () => void;
 beforeEach(() => ({ dir, cleanup } = tmpDir()));
 afterEach(() => cleanup());
 
-// ESLint — из devDependencies Elves: во временном каталоге фикстуры своего node_modules нет
-const ESLINT = createRequire(import.meta.url).resolve("eslint");
-// типы проверяет `bun check`; типы Node приходят с `@types/bun` оттуда же
-const TYPES = path.join(path.dirname(createRequire(import.meta.url).resolve("@types/node/package.json")), "..");
+const REPO = path.resolve(import.meta.dirname, "../../..");
 const FRAGMENT = "tests/standards/domain-no-console/eslint.ts";
+const NO_CONSOLE = `export default [{ files: ["src/domain/**/*.js"], rules: { "no-console": "error" } }];\n`;
+const restricted = (id: string, selector: string): string =>
+  `import { restrict } from "@miroshnik/elves/spec/lint-config";\nexport default restrict({ id: ${JSON.stringify(id)}, selectors: [${JSON.stringify(selector)}], message: "нельзя", files: ["src/**/*.js"] });\n`;
 
-// ESLint кэширует модуль конфига в процессе: проект без фрагмента — в своём каталоге, а не тот же без файла
-function project(root = dir, withFragment = true): string {
-  writeTree(root, {
-    "package.json": JSON.stringify({ name: "app", type: "module" }),
-    "eslint.config.mjs": `import { collectEslint } from ${JSON.stringify(path.join(SCRIPTS, "eslint-config.ts"))};\nexport default [...(await collectEslint(import.meta.dirname))];\n`,
-    ...(withFragment ? { [FRAGMENT]: `export default [{ files: ["src/domain/**/*.js"], rules: { "no-console": "error" } }];\n` } : {}),
+/** Проект с пакетом Elves в node_modules — плагин и фрагменты берут его по имени, как у потребителя. */
+function project(files: Record<string, string> = { [FRAGMENT]: NO_CONSOLE }): void {
+  writeTree(dir, {
+    "package.json": JSON.stringify({ name: "app", type: "module", scripts: { lint: "echo lint проекта" } }),
     "src/domain/invoice.js": "console.log(1);\n",
-    "src/ui/page.js": "console.log(1);\n",
+    "src/ui/page.js": "console.log(1);\ndebugger;\n",
+    ...files,
   });
-  return root;
+  mkdirSync(path.join(dir, "node_modules/@miroshnik"), { recursive: true });
+  symlinkSync(REPO, path.join(dir, "node_modules/@miroshnik/elves"));
+}
+
+const specLint = (...args: string[]) => runScript("spec-lint", args, dir);
+const bunfig = (): string => readFileSync(path.join(dir, "bunfig.toml"), "utf8");
+
+/** `bun lint` проекта: файл от корня проекта → сработавшие правила. */
+function lint(cwd = dir): Record<string, (string | null)[]> {
+  const r = spawnSync(process.execPath, ["lint", "--no-script", "--format", "json", "src"], { cwd, encoding: "utf8" });
+  expect({ code: exitOf(r), stderr: exitOf(r) === 1 ? "" : r.stderr }).toEqual({ code: 1, stderr: "" });
+  const results = JSON.parse(r.stdout) as { filePath: string; messages: LintMessage[] }[];
+  return Object.fromEntries(results.map((x) => [x.filePath.slice(x.filePath.indexOf("/src/") + 1), x.messages.map((m) => m.ruleId)]));
 }
 
 /**
- * Правило ESLint — фрагмент `eslint.ts` в папке своего стандарта: решение, его примеры и механизм в одном месте,
- * а `eslint.config.*` проекта только собирает фрагменты — `lint` и редактор видят правило как обычно.
+ * Правило линта — фрагмент `eslint.ts` в папке своего стандарта: решение, его примеры и механизм в одном месте.
+ * `spec-lint --write` собирает фрагменты в раздел `[lint]` файла `bunfig.toml`: рядом с `eslint.config.*` `bun lint`
+ * применял бы только этот конфиг, без своих правил по умолчанию.
  */
-describe("Правило ESLint живёт в папке своего стандарта, конфиг проекта собирает его из дерева", () => {
-  it("eslint.ts стандарта попадает в конфиг: lint проекта ловит нарушение в охвате правила и молчит вне его", async () => {
+describe("Правило линта живёт в папке своего стандарта, раздел [lint] в bunfig.toml собирается из дерева", () => {
+  it("Правила фрагментов стандартов действуют в `bun lint` поверх правил Bun по умолчанию — без `eslint.config.*`", () => {
     project();
-    const { ESLint } = await import(ESLINT);
-    const results = await new ESLint({ cwd: dir }).lintFiles(["src"]);
-    const byFile = Object.fromEntries(results.map((r: { filePath: string; messages: { ruleId: string }[] }) => [path.relative(dir, r.filePath), r.messages.map((m) => m.ruleId)]));
-    expect(byFile).toEqual({ "src/domain/invoice.js": ["no-console"], "src/ui/page.js": [] });
+    expect(specLint("--write").code).toBe(0);
+    expect(lint()).toEqual({ "src/domain/invoice.js": ["no-console"], "src/ui/page.js": ["no-debugger"] });
   });
 
-  it("примеры идут через тот же конфиг: с фрагментом — зелёные, без фрагмента «нельзя» падает", async () => {
+  it("`examples` проверяет правило тем же линтером, что `lint`, — `bun lint`: адаптер `Linter` на `bun lint` вместо `eslintLinter()`", async () => {
     project();
-    const spec = () => ({
+    const spec = {
       rule: "no-console",
       bad: [{ name: "console.log в домене", path: "src/domain/x.js", code: "console.log(1);\n" }],
       good: [{ name: "без console в домене", path: "src/domain/y.js", code: "export const y = 1;\n" }],
       outside: [{ name: "console.log в UI", path: "src/ui/z.js", code: "console.log(1);\n" }],
-    });
-    const on = await outcomes((it) => examples(it, { linter: eslintLinter({ cwd: dir, module: ESLINT }), ...spec() }));
-    expect(Object.values(on)).toEqual(["✓", "✓", "✓"]);
-    const bare = project(path.join(dir, "without-fragment"), false);
-    const off = await outcomes((it) => examples(it, { linter: eslintLinter({ cwd: bare, module: ESLINT }), ...spec() }));
+    };
+    const off = await outcomes((it) => examples(it, { linter: bunLinter({ cwd: dir }), ...spec }));
     expect(off["нельзя: console.log в домене"]).toStartWith("✗ rule no-console didn't fire");
+    specLint("--write");
+    const on = await outcomes((it) => examples(it, { linter: bunLinter({ cwd: dir }), ...spec }));
+    expect(Object.values(on)).toEqual(["✓", "✓", "✓"]);
+    const broken = await outcomes((it) => examples(it, { linter: bunLinter({ cwd: dir }), ...spec, good: [{ name: "опечатка", path: "src/a.js", code: "let {{" }] }));
+    expect(broken["можно: опечатка"]).toStartWith("✗ the example doesn't parse: src/a.js — ");
   });
 
-  // flat config опции одного правила не сливает: два фрагмента с no-restricted-syntax на одни файлы — действует последний
-  it("запреты двух стандартов на одни файлы действуют оба — у каждого своё правило", async () => {
-    const restrict = (id: string, selector: string) =>
-      `import { restrict } from ${JSON.stringify(path.join(SCRIPTS, "eslint-config.ts"))};\nexport default restrict({ id: ${JSON.stringify(id)}, selectors: [${JSON.stringify(selector)}], message: "нельзя", files: ["src/**/*.js"] });\n`;
-    project();
-    writeTree(dir, {
-      "tests/standards/no-alert/eslint.ts": restrict("no-alert", "CallExpression[callee.name='alert']"),
-      "tests/standards/no-debugger/eslint.ts": restrict("no-debugger", "DebuggerStatement"),
-      "src/ui/both.js": "alert(1);\ndebugger;\n",
+  it("сломанный раздел [lint] — упавший пример, а не молчание правила", async () => {
+    project({ "bunfig.toml": '[lint.rules]\n"no-such-rule" = "error"\n' });
+    const r = await outcomes((it) => examples(it, { linter: bunLinter({ cwd: dir }), rule: "no-console", bad: [], good: [{ name: "чисто", path: "src/a.js", code: "" }] }));
+    expect(r["можно: чисто"]).toMatch(/^✗ bun lint failed on src\/a\.js: [^]*no-such-rule/);
+  });
+
+  // опции одного правила overrides не сливают: два фрагмента с no-restricted-syntax на одни файлы — действует последний
+  it("запреты двух стандартов на одни файлы действуют оба — у каждого своё правило; `bun lint` из подкаталога видит их же", () => {
+    project({
+      "tests/standards/no-alert/eslint.ts": restricted("no-alert", "CallExpression[callee.name='alert']"),
+      "tests/standards/code/no-with.eslint.ts": restricted("no-label", "LabeledStatement"),
+      "src/ui/both.js": "alert(1);\na: for (;;) break a;\n",
+      "src/ui/src/inner.js": "alert(1);\n",
     });
-    const { ESLint } = await import(ESLINT);
-    const [res] = await new ESLint({ cwd: dir }).lintFiles(["src/ui/both.js"]);
-    expect(res.messages.map((m: { ruleId: string }) => m.ruleId).sort()).toEqual(["spec/no-alert", "spec/no-debugger"]);
+    specLint("--write");
+    expect(lint()["src/ui/both.js"]).toEqual(expect.arrayContaining(["spec/no-alert", "spec/no-label"]));
+    expect(lint(path.join(dir, "src/ui"))).toEqual({ "src/ui/src/inner.js": ["spec/no-alert"] });
   });
 
-  it("конфиг линтера загружается до первого примера, а не под его таймаутом", async () => {
-    project();
-    // конфиг проекта отмечает свою загрузку: ESLint грузит его в том же процессе
-    writeTree(dir, {
-      "eslint.config.mjs": `globalThis.__specConfigLoads = (globalThis.__specConfigLoads ?? 0) + 1;\nexport default [{ files: ["src/**/*.js"], rules: { "no-console": "error" } }];\n`,
+  it("`spec-lint --write` не трогает остальное в bunfig.toml, дописывает ключи в свой [lint] проекта и повторно ничего не меняет", () => {
+    const own = '[test]\npreload = ["./a.ts"]\n\n[lint] # свой раздел\nignorePatterns = ["dist/"]\n\n[lint.rules]\neqeqeq = "error"\n';
+    project({ [FRAGMENT]: `export default { files: ["src/**/*.js"], ignores: ["src/ui/**"], settings: { a: { b: "\\"x\\"" } }, rules: { "no-console": [2, { allow: ["warn"] }] } };\n`, "bunfig.toml": own });
+    expect(specLint("--write").code).toBe(0);
+    const once = bunfig();
+    expect(Bun.TOML.parse(once)).toEqual({
+      test: { preload: ["./a.ts"] },
+      lint: {
+        plugins: ["@miroshnik/elves/spec/lint-plugin"],
+        reportUnusedDisableDirectives: "error",
+        ignorePatterns: ["dist/"],
+        rules: { eqeqeq: "error" },
+        overrides: [{ files: ["src/**/*.js"], excludeFiles: ["src/ui/**"], settings: { a: { b: '"x"' } }, rules: { "no-console": ["error", { allow: ["warn"] }] } }],
+      },
     });
-    const g = globalThis as { __specConfigLoads?: number };
-    const before = g.__specConfigLoads ?? 0;
-    const linter = eslintLinter({ cwd: dir, module: ESLINT });
-    await linter.ready();
-    expect(g.__specConfigLoads).toBe(before + 1);
+    expect(once).toContain("[lint] # свой раздел\n");
+    specLint("--write");
+    expect(bunfig()).toBe(once);
   });
 
-  // checks.md велит `await linter.ready()` на верхнем уровне файла: необязательный ready под strict — TS2722
-  it("await linter.ready() из checks.md проходит typecheck под strict: у eslintLinter() ready обязателен", () => {
-    writeTree(dir, {
-      "example.test.mts": `import { eslintLinter } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};\n\nconst linter = eslintLinter();\nawait linter.ready();\n`,
-      "tsconfig.json": JSON.stringify({
-        compilerOptions: { strict: true, target: "es2022", module: "nodenext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: true, typeRoots: [TYPES], types: ["bun"] },
-        files: ["example.test.mts"],
-      }),
-    });
-    const r = spawnSync(process.execPath, ["check", "--no-pretty", "-p", dir], { encoding: "utf8" });
-    expect(r.stdout + r.stderr).toContain("No type errors");
-    expect(exitOf(r)).toBe(0);
-  });
-
-  it("collectEslint пропускает tests/lib — хелпер там не фрагмент", async () => {
+  it("тест стандартов сверяет раздел с фрагментами: изменённый фрагмент, чужой конфиг рядом и свой список плагинов без плагина спеки — упавший тест", async () => {
+    const NAME = "раздел [lint] в bunfig.toml собран из фрагментов стандартов";
+    const state = async () => (await outcomes((it) => lintRules(it, { root: dir })))[NAME];
     project();
-    writeTree(dir, { "tests/lib/eslint.ts": "export const helper = 1;\n" });
-    const { ESLint } = await import(ESLINT);
-    const results = await new ESLint({ cwd: dir }).lintFiles(["src/domain/invoice.js"]);
-    expect(results[0].messages.map((m: { ruleId: string }) => m.ruleId)).toEqual(["no-console"]);
+    expect(await state()).toBe("✗ bunfig.toml: [lint] differs from the fragments in tests/ — run elves spec-lint --write");
+    specLint("--write");
+    expect(await state()).toBe("✓");
+    writeTree(dir, { "tests/standards/no-alert/eslint.ts": restricted("no-alert", "CallExpression[callee.name='alert']") });
+    expect(await state()).toStartWith("✗ bunfig.toml: [lint] differs");
+    specLint("--write");
+    writeTree(dir, { "eslint.config.mjs": "export default [];\n" });
+    expect(await state()).toStartWith("✗ eslint.config.mjs: next to it bun lint applies that config without Bun's default rules");
+    expect(specLint().code).toBe(1);
+    writeTree(dir, { "bunfig.toml": bunfig().replace("@miroshnik/elves/spec/lint-plugin", "perfectionist").replace('Directives = "error"', 'Directives = "warn"') });
+    expect(await state()).toContain('plugins of [lint] lack "@miroshnik/elves/spec/lint-plugin"');
+    expect(await state()).toContain("reportUnusedDisableDirectives of [lint] isn't \"error\"");
   });
 
-  it("фрагмент eslint.mts собирается так же, как eslint.ts", async () => {
-    project(dir, false);
-    writeTree(dir, { "tests/standards/domain-no-console/eslint.mts": `export default [{ files: ["src/domain/**/*.js"], rules: { "no-console": "error" } }];\n` });
-    const { ESLint } = await import(ESLINT);
-    const results = await new ESLint({ cwd: dir }).lintFiles(["src/domain/invoice.js"]);
-    expect(results[0].messages.map((m: { ruleId: string }) => m.ruleId)).toEqual(["no-console"]);
+  it("фрагмент, который bunfig.toml не выразит, — ошибка с файлом: без files, со своим плагином, без export default", () => {
+    project({});
+    for (const [text, error] of [
+      ['export default { rules: { eqeqeq: "error" } };', "files — a list of patterns"],
+      ['export default { files: ["src/**"], plugins: {}, rules: {} };', "plugins — a fragment has only files, ignores, rules and settings"],
+      ["export const rules = {};", "no export default"],
+    ] as const) {
+      writeTree(dir, { [FRAGMENT]: text });
+      const r = specLint("--write");
+      expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 2, stderr: expect.stringContaining(`${FRAGMENT}: ${error}`) });
+    }
   });
 
-  // у темы со многими стандартами на ESLint eslint.ts один — у раздела свой фрагмент под его префиксом (migration.md, шаг 2)
-  it("фрагмент раздела <раздел>.eslint.ts в папке темы входит в конфиг линта", async () => {
-    project(dir, false);
-    writeTree(dir, { "tests/standards/code/domain-no-console.eslint.ts": `export default [{ files: ["src/domain/**/*.js"], rules: { "no-console": "error" } }];\n` });
-    const { ESLint } = await import(ESLINT);
-    const results = await new ESLint({ cwd: dir }).lintFiles(["src/domain/invoice.js"]);
-    expect(results[0].messages.map((m: { ruleId: string }) => m.ruleId)).toEqual(["no-console"]);
-  });
-
-  it("фрагменты темы и её разделов идут в конфиг по порядку путей", () => {
+  it("фрагменты темы `eslint.ts` и её разделов `<раздел>.eslint.ts` идут в раздел по порядку путей; tests/lib — хелперы, не фрагменты", () => {
     const fragment = "export default [];\n";
     writeTree(dir, {
       "tests/standards/code/eslint.ts": fragment,
@@ -231,12 +246,26 @@ describe("Правило ESLint живёт в папке своего станд
       "tests/standards/code/a-section.test.ts": fragment,
       "tests/standards/code/a-section.md": "",
       "tests/capabilities/billing/invoice.eslint.js": fragment,
+      "tests/lib/eslint.ts": "export const helper = 1;\n",
     });
-    expect(eslintFragments(dir).map((f) => path.relative(dir, f))).toEqual([
+    expect(lintFragments(dir).map((f) => path.relative(dir, f))).toEqual([
       "tests/capabilities/billing/invoice.eslint.js",
       "tests/standards/code/a-section.eslint.ts",
       "tests/standards/code/b-section.eslint.mts",
       "tests/standards/code/eslint.ts",
     ]);
+  });
+
+  it("Экспорт `./spec/eslint-config` заменён на `./spec/lint-config` и `./spec/lint-plugin`; `eslint` и `eslint-plugin-boundaries` ушли из devDependencies Эльфов", () => {
+    const pkg = JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8")) as { exports: Record<string, string>; devDependencies: Record<string, string> };
+    expect(Object.keys(pkg.exports)).toEqual(expect.arrayContaining(["./spec/lint-config", "./spec/lint-plugin"]));
+    expect(Object.keys(pkg.exports)).not.toContain("./spec/eslint-config");
+    expect(Object.keys(pkg.devDependencies).filter((d) => d.includes("eslint"))).toEqual([]);
+  });
+
+  it("`checks.md` и `SKILL.md` описывают новый путь: адаптер, сборку раздела и его сверку; прежних имён в документах скилла нет", () => {
+    const read = (f: string) => readFileSync(path.join(REPO, "skills/spec", f), "utf8");
+    for (const name of ["bunLinter", "spec-lint", "lintRules", "bunfig.toml"]) for (const f of ["checks.md", "SKILL.md"]) expect({ f, name, found: read(f).includes(name) }).toEqual({ f, name, found: true });
+    for (const f of ["checks.md", "SKILL.md", "canon.md", "reference.md", "migration.md"]) expect({ f, old: read(f).match(/eslintLinter|collectEslint|eslint-config\b|eslint-plugin-boundaries/g) }).toEqual({ f, old: null });
   });
 });

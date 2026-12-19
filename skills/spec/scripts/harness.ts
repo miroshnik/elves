@@ -4,7 +4,7 @@
  *
  * "Registry + invariant" — a behavior convention ("every mutation writes an audit record") is checked on every element
  * of a registry taken from the code, not on one example. "Examples" — a lint rule is checked on code where it must
- * fire, stay silent and not apply; the linter goes through an adapter (ESLint — `eslintLinter`).
+ * fire, stay silent and not apply; the linter goes through an adapter (`bun lint` — `bunLinter`).
  *
  * The runner doesn't matter: `it` passes the test (bun test, Playwright's `test` — both have `it(name, fn)`).
  * Import from the project's package (`@miroshnik/elves/spec/harness`): the project's test loads the TypeScript source
@@ -15,14 +15,13 @@
 
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import locale from "../../github/scripts/locale.ts";
 import type { Names } from "../../github/scripts/locale.ts";
 import type { Model } from "./architecture.ts";
 import knipHints from "./knip-hints.cjs";
+import { lintProblems } from "./lint-config.ts";
 import { PACKAGE_TOOLS } from "./package-run.ts";
 import { commentsOf, decisionFolder, EXCEPTIONS_DIR, exceptionFile, stringsOf } from "./speclib.ts";
 
@@ -611,18 +610,13 @@ const byName = (a: { name: string }, b: { name: string }): number => (a.name < b
 export interface LintMessage {
   ruleId: string | null;
   message: string;
-  // ESLint's message has `fatal` only on a parse error: its value is passed on as is, `undefined` too
+  // the linter's message has `fatal` only on a parse error: its value is passed on as is, `undefined` too
   fatal?: boolean | undefined;
 }
 
 /** The project's linter: code and file path (from the project root — by it the config decides if the rule applies). */
 export interface Linter {
   lint(code: string, filePath: string): Promise<LintMessage[]>;
-  /**
-   * Load the config ahead of time: `await linter.ready()` at the top level of the file — not under the first example's
-   * timeout. Optional for an adapter without a slow load; `eslintLinter()` always has it.
-   */
-  ready?(): Promise<void>;
 }
 
 /** An example for a rule: name (a statement), path from the project root, and code. */
@@ -636,7 +630,7 @@ export interface Example {
 
 export interface Examples {
   linter: Linter;
-  /** Rule identifier as the linter reports it: `no-console`, `boundaries/element-types`. */
+  /** Rule identifier as the linter reports it: `no-console`, `import/no-restricted-paths`. */
   rule: string;
   /** On this code the rule must fire — otherwise it checks nothing. */
   bad: Example[];
@@ -658,8 +652,6 @@ export function examples(it: It, spec: Examples): void {
     if (fatal) throw new Error(`the example doesn't parse: ${e.path} — ${fatal.message}`);
     return messages.filter((m) => m.ruleId === spec.rule);
   };
-  // the linter config loads at registration, not under the first example's timeout; a load error shows up in an example
-  spec.linter.ready?.().catch(() => {});
   const N = localeNames();
   if (!spec.bad.length) {
     it(locale.fill(N.spec.harness.badExample, { rule: spec.rule }), () => {
@@ -686,36 +678,32 @@ export function examples(it: It, spec: Examples): void {
 }
 
 /**
- * Linter — the project's ESLint with its config (`eslint.config.*` in `cwd`): an example is checked the same way `lint`
- * will check a file at that path. ESLint is taken from the project's dependencies (`module` — another path to the
- * package); it loads on the first example, so test registration is synchronous.
+ * Linter — `bun lint` with the project's config (`[lint]` of `bunfig.toml` in `cwd`): an example is checked the same way
+ * `lint` will check a file at that path, Bun's default rules included. The code goes through stdin: the file needn't
+ * exist. `--no-script` — the linter itself, not the project's `lint` script, which `bun lint` would run.
  */
-export function eslintLinter(opts: { cwd?: string; module?: string } = {}): Required<Linter> {
+export function bunLinter(opts: { cwd?: string } = {}): Linter {
   const cwd = path.resolve(opts.cwd ?? process.cwd());
-  type Engine = {
-    lintText(code: string, o: { filePath: string }): Promise<{ messages: LintMessage[] }[]>;
-    calculateConfigForFile(filePath: string): Promise<unknown>;
-  };
-  let engine: Promise<Engine> | null = null;
-  const load = async (): Promise<Engine> => {
-    const entry = opts.module ?? createRequire(path.join(cwd, "package.json")).resolve("eslint");
-    const { ESLint } = (await import(pathToFileURL(entry).href)) as { ESLint: new (o: { cwd: string }) => Engine };
-    return new ESLint({ cwd });
-  };
-  let warmed: Promise<void> | null = null;
   return {
     async lint(code, filePath) {
-      engine ??= load();
-      const [result] = await (await engine).lintText(code, { filePath: path.join(cwd, filePath) });
-      return (result?.messages ?? []).map((m) => ({ ruleId: m.ruleId, message: m.message, fatal: m.fatal }));
-    },
-    // ESLint loads the config lazily, on the first file: computing the config for a project file loads it now
-    ready() {
-      engine ??= load();
-      warmed ??= engine.then((e) => e.calculateConfigForFile(path.join(cwd, "index.js"))).then(() => undefined);
-      return warmed;
+      const r = spawnSync(process.execPath, ["--no-env-file", "lint", "--no-script", "--format", "json", "--stdin", "--stdin-filename", filePath], { cwd, input: code, encoding: "utf8" });
+      // 0 — clean, 1 — there are errors; anything else is a config or linter failure, not "the rule is silent"
+      if (r.error || (r.status !== 0 && r.status !== 1)) throw new Error(`bun lint failed on ${filePath}: ${r.error?.message ?? (r.stderr || r.stdout).trim()}`);
+      const results = JSON.parse(r.stdout) as { messages: LintMessage[] }[];
+      return results.flatMap((x) => x.messages.map((m) => ({ ruleId: m.ruleId, message: m.message, fatal: m.fatal })));
     },
   };
+}
+
+/**
+ * The standards' lint rules act in `lint`: `[lint]` of `bunfig.toml` is assembled from the fragments in `tests/`
+ * (`spec-lint --write`), and no ESLint or oxlint config next to it turns Bun's default rules off. One test per project.
+ */
+export function lintRules(it: It, opts: { root?: string } = {}): void {
+  it(localeNames().spec.harness.lintRules, async () => {
+    const problems = await lintProblems(path.resolve(opts.root ?? process.cwd()));
+    if (problems.length) throw new Error(problems.join("\n"));
+  });
 }
 
 /** A lint rule disable in code: file, line, rules (empty — all) and the description after " -- ". */
@@ -800,7 +788,7 @@ export function codeOnly(text: string, file?: string): string {
 }
 
 /**
- * Lint rule disables in a file: `// eslint-disable-next-line a, b -- #12 reason` and the same block comments. ESLint
+ * Lint rule disables in a file: `// eslint-disable-next-line a, b -- #12 reason` and the same block comments. `bun lint`
  * reads directives only in comments: `// eslint-disable` in a string is a fixture or a message, not a disable.
  */
 export function disablesIn(file: string, text: string): Disable[] {
@@ -822,8 +810,8 @@ export function disablesIn(file: string, text: string): Disable[] {
 /**
  * Lint rule exceptions — disables in code: a test per file with disables ("exceptions in <file>: <rules>"), each
  * disable names its rule and has "-- #N reason". A blanket `eslint-disable` without rules is forbidden: it silences
- * both the rules and this check inside the linter — hence it's a test, not an ESLint rule. No code files — a failing
- * test: the path is wrong. The ratchet (a disable no longer silences anything) is in the `collectEslint` config.
+ * both the rules and this check inside the linter — hence it's a test, not a lint rule. No code files — a failing
+ * test: the path is wrong. The ratchet (a disable no longer silences anything) is in `[lint]` of `bunfig.toml` (`lintRules`).
  */
 export function lintExceptions(it: It, opts: { root: string; dirs?: string[] }): void {
   const dirs = opts.dirs ?? ["src"];

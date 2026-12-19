@@ -1,13 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
-import { eslintLinter, exceptionsIn, invariant, lintExceptions, marksIn } from "../../../skills/spec/scripts/harness.ts";
+import { bunLinter, exceptionsIn, invariant, lintExceptions, marksIn } from "../../../skills/spec/scripts/harness.ts";
 import type { Exception, It } from "../../../skills/spec/scripts/harness.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
+import { runScript, SCRIPTS, setLanguage, tmpDir, writeTree } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
@@ -613,7 +612,7 @@ describe("Отключение линт-правила в коде — искл�
     expect(Object.keys(r).some((n) => n.includes("clean.ts"))).toBe(false);
   });
 
-  // ESLint читает директивы только в комментариях: текст в строке — фикстура теста или сообщение, а не отключение
+  // линтер читает директивы только в комментариях: текст в строке — фикстура теста или сообщение, а не отключение
   it("отключение линта в строковом литерале — не исключение", async () => {
     writeTree(dir, {
       "src/fixture.ts": [
@@ -641,15 +640,16 @@ describe("Отключение линт-правила в коде — искл�
     expect(r["в srcc есть файлы кода"]).toStartWith("✗");
   });
 
-  it("отключение, которое больше ничего не глушит, — ошибка lint: храповик встроен в конфиг collectEslint", async () => {
+  it("Исключение правила — по-прежнему `// eslint-disable-next-line <правило> -- #N причина`; отключение, которое больше ничего не глушит, — ошибка `bun lint`", async () => {
     writeTree(dir, {
       "package.json": JSON.stringify({ name: "app", type: "module" }),
-      "eslint.config.mjs": `import { collectEslint } from ${JSON.stringify(path.join(SCRIPTS, "eslint-config.ts"))};\nexport default [{ rules: { "no-console": "error" } }, ...(await collectEslint(import.meta.dirname))];\n`,
+      "bunfig.toml": `[lint]\nplugins = [${JSON.stringify(path.join(SCRIPTS, "lint-plugin.ts"))}]\n`,
+      "tests/standards/no-console/eslint.ts": 'export default { files: ["src/**/*.js"], rules: { "no-console": "error" } };\n',
     });
-    const linter = eslintLinter({ cwd: dir, module: createRequire(import.meta.url).resolve("eslint") });
+    expect(runScript("spec-lint", ["--write"], dir).code).toBe(0);
+    const linter = bunLinter({ cwd: dir });
     const stale = await linter.lint("// eslint-disable-next-line no-console -- #12 x\nexport const a = 1;\n", "src/a.js");
     expect(stale.map((m) => m.message).join("\n")).toContain("Unused eslint-disable directive");
-    const used = await linter.lint("// eslint-disable-next-line no-console -- #12 x\nconsole.log(1);\n", "src/b.js");
-    expect(used).toEqual([]);
+    expect(await linter.lint("// eslint-disable-next-line no-console -- #12 x\nconsole.log(1);\n", "src/b.js")).toEqual([]);
   });
 });

@@ -1,0 +1,55 @@
+#!/usr/bin/env bun
+/**
+ * spec-lint — the standards' lint rules in `bunfig.toml`: `[lint]` is assembled from the fragments `eslint.ts` and
+ * `<section>.eslint.ts` in `tests/` (`lint-config.ts`), so that `bun lint` applies them on top of Bun's
+ * default rules. Without flags it only compares; the same comparison in the project's tests is the harness's `lintRules`.
+ *
+ *   bun spec-lint.ts [--write] [--root <directory>]
+ */
+
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+
+import { lintProblems, lintSection } from "./lint-config.ts";
+
+const USAGE = "spec-lint [--write] [--root <directory>]";
+/** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
+export const HELP = `${USAGE}
+
+[lint] of bunfig.toml against the lint rule fragments of tests/ (eslint.ts, <section>.eslint.ts); --write — assemble it
+from them, the rest of the file stays. Code 0 — they match, 1 — they differ or a config next to bunfig.toml overrides
+it, 2 — a call error.
+
+Examples:
+  spec-lint --write
+  spec-lint`;
+
+export async function main(argv: string[]): Promise<number> {
+  let v;
+  try {
+    v = parseArgs({ args: argv, options: { write: { type: "boolean" }, root: { type: "string" }, help: { type: "boolean", short: "h" } } }).values;
+  } catch (e) {
+    console.error(`spec-lint: ${(e as Error).message}\n${USAGE}`);
+    return 2;
+  }
+  if (v.help) {
+    console.log(HELP);
+    return 0;
+  }
+  const root = path.resolve(v.root ?? ".");
+  try {
+    if (v.write) writeFileSync(path.join(root, "bunfig.toml"), await lintSection(root));
+    const problems = await lintProblems(root);
+    for (const p of problems) console.error(`spec-lint: ✗ ${p}`);
+    if (!problems.length) console.error("spec-lint: [lint] of bunfig.toml matches the fragments");
+    return problems.length ? 1 : 0;
+  } catch (e) {
+    console.error(`spec-lint: ${(e as Error).message}`);
+    return 2;
+  }
+}
+
+if (import.meta.main) {
+  process.exitCode = await main(process.argv.slice(2));
+}

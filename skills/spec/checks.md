@@ -7,8 +7,8 @@ Which check for what:
 | What to check | With what | Where in `tests/` |
 |---|---|---|
 | A convention on every item of a registry from the code ("every mutation writes an audit record") | `invariant` | `standards/<name>/` |
-| A lint rule: «not allowed», «allowed», «outside scope» | `examples`, `eslintLinter` | `standards/<topic>/` + an ESLint fragment (`eslint.ts`, `<section>.eslint.ts`) |
-| An ESLint rule in a standard's folder | `collectEslint` in `eslint.config.*` | the tree's `eslint.ts` and `<section>.eslint.ts` fragments |
+| A lint rule: «not allowed», «allowed», «outside scope» | `examples`, `bunLinter` | `standards/<topic>/` + a rules fragment (`eslint.ts`, `<section>.eslint.ts`) |
+| A lint rule in a standard's folder | `elves spec-lint --write` → `[lint]` of `bunfig.toml`, `lintRules` | the tree's `eslint.ts` and `<section>.eslint.ts` fragments, `standards/<topic>/` |
 | Out of scope and an item's exception with its own file | `fileOf` in `invariant`; a mark `spec-outside(<decision>)` / `spec-exception(<decision>) #N` in the file (`marksIn`), in JSON — the value of the `"//"` key | the item's file (a route, a script, a migration, a workspace package's `package.json`) |
 | Exceptions with a ratchet | `exceptionsIn()` → `exceptions` in `invariant`; a disable `-- #N reason` + `lintExceptions` | the decision folder's `exceptions/<item>.json` |
 | Architecture model: module boundaries, directories, packages | `boundariesConfig`, `architecture` | `architecture/model.ts`, `architecture/<name>/` |
@@ -25,9 +25,9 @@ A deterministic check is runner tests: they are in the report, and so in
 `docs/spec` and in `spec-diff`. The harness doesn't depend on the runner — you
 pass it the runner's `it` (bun test, Playwright `test`). Import it from
 the project's package: `@miroshnik/elves/spec/harness` (the model —
-`@miroshnik/elves/spec/architecture`, the ESLint fragment —
-`@miroshnik/elves/spec/eslint-config`); the package gives the TypeScript
-source, and only Bun loads it — `bun test`, Playwright and ESLint under
+`@miroshnik/elves/spec/architecture`, a lint rules fragment —
+`@miroshnik/elves/spec/lint-config`); the package gives the TypeScript
+source, and only Bun loads it — `bun test`, `bun lint`, Playwright under
 `bun --bun`.
 
 - The type checker reads that source, and the harness imports `speclib.ts`
@@ -112,17 +112,17 @@ On real code:
 **`examples` — examples for a lint rule.** A rule is checked on code where it
 must fire («not allowed»), stay silent («allowed») and not apply
 («outside scope» — a file the rule doesn't cover). The linter goes
-through an adapter: `eslintLinter()` takes the project's ESLint and
-`eslint.config.*`, and an example is checked the same way `lint` would check a
+through an adapter: `bunLinter()` runs `bun lint` with the project's
+`bunfig.toml`, and an example is checked the same way `lint` would check a
 file at that path.
 
 ```ts
 import { describe, it } from "bun:test";
-import { eslintLinter, examples } from "@miroshnik/elves/spec/harness";
+import { bunLinter, examples } from "@miroshnik/elves/spec/harness";
 
 describe("the domain doesn't write to the console", () => {
   examples(it, {
-    linter: eslintLinter(),
+    linter: bunLinter(),
     rule: "no-console",
     bad: [{ name: "console.log in the domain", path: "src/domain/invoice.ts", code: "console.log(1);" }],
     good: [{ name: "logger in the domain", path: "src/domain/invoice.ts", code: "log.info(1);" }],
@@ -132,39 +132,69 @@ describe("the domain doesn't write to the console", () => {
 ```
 
 Tests — «not allowed: …», «allowed: …», «outside scope: …»; for «not allowed», `count` is how
-many times the rule must fire (by default — at least once). A config with heavy
-plugins takes seconds to load — `const linter = eslintLinter();
-await linter.ready();` at the top level of the file: loading happens while
-collecting tests, not under the first example's timeout. Another rule firing
-counts neither for nor against; an example that doesn't parse is a failed test;
-no «not allowed» — a failed test «rule … has a «not allowed» example».
-There is only one adapter so far — ESLint: ast-grep and
-Biome will be added when a project needs them (the core doesn't depend on the
-linter, `Linter` is an interface with one required method, `lint`).
+many times the rule must fire (by default — at least once). Another rule firing
+counts neither for nor against; an example that doesn't parse, or a config
+`bun lint` rejects, is a failed test; no «not allowed» — a failed test
+«rule … has a «not allowed» example». The core doesn't depend on the linter:
+`Linter` is an interface with one method, `lint`.
 
-**A rule lives in its standard's folder.** A flat config fragment is
-the topic's `eslint.ts` or a section's `<section>.eslint.ts` — each standard
-of a topic keeps its own — next to the test (`export default [{ files: ["src/domain/**"],
-rules: {…} }]`, paths from the project root); the project's `eslint.config.*`
-only collects the tree's fragments — `lint` and the editor see the rule as
-usual:
+**A rule lives in its standard's folder.** A fragment is the topic's
+`eslint.ts` or a section's `<section>.eslint.ts` — each standard of a topic
+keeps its own — next to the test: an object or an array in ESLint's flat config
+form, with `files`, `ignores`, `rules` and `settings`, paths from the project
+root:
 
-```js
-import { collectEslint } from "@miroshnik/elves/spec/eslint-config";
-export default [...base, ...(await collectEslint(import.meta.dirname))];
+```ts
+export default { files: ["src/domain/**"], rules: { "no-console": "error" } };
 ```
 
-ESLint caches the config in-process: the editor sees a new or deleted fragment
-after the ESLint server restarts; `lint` in the CLI — right away.
+`bun lint` takes the rules from `[lint]` of `bunfig.toml`, on top of its own
+default ones. The section is assembled from the fragments — after every change
+of a fragment, the result into the commit:
 
-Flat config doesn't merge rule options: two fragments with the same core rule
+```bash
+bun --no-env-file node_modules/.bin/elves spec-lint --write
+```
+
+It writes an override per fragment object between two marker comments, and into
+`[lint]` — the plugin `@miroshnik/elves/spec/lint-plugin` (the `restrict` rules
+below) and `reportUnusedDisableDirectives = "error"`; the rest of the file
+stays. A test in the project's standards holds the section to the fragments —
+«the [lint] section of bunfig.toml is assembled from the standards' fragments»:
+
+```ts
+import { it } from "bun:test";
+import { lintRules } from "@miroshnik/elves/spec/harness";
+
+lintRules(it);
+```
+
+It is red, too, when an `eslint.config.*`, `.eslintrc*` or `.oxlintrc.json` lies
+next to `bunfig.toml`: Bun then applies that config without its default rules.
+A rule for all files goes to `[lint.rules]` by hand, an ESLint plugin from npm —
+to `plugins`.
+
+Moving from `eslint.config.*`:
+
+1. `bun lint --doctor` names the rules Bun runs itself; the project's base rules
+   go to `[lint.rules]`, the plugins still needed — to `plugins` of `[lint]`.
+2. In the fragments, `restrict` is imported from
+   `@miroshnik/elves/spec/lint-config`; `plugins` and `languageOptions` leave
+   them; `boundariesConfig(model)` takes neither a plugin nor `settings`.
+3. `eslint.config.*` is deleted, `spec-lint --write` run, `lintRules` added.
+4. In the tests, the adapter is `bunLinter()`, without `ready()`; the boundaries
+   rule is `import/no-restricted-paths` — in `eslint-disable` comments too.
+5. The `lint` script is `bun lint`; `eslint` and the plugins Bun has built in
+   leave `devDependencies`.
+
+Overrides don't merge rule options: two fragments with the same core rule
 (`no-restricted-syntax`, `no-restricted-imports`) on the same files — the last
 one wins, and the first one's restrictions silently disappear. A standard's
 restriction is `restrict`: its own rule `spec/<id>` in the shared `spec`
 plugin, so the restrictions of different standards on the same files all apply:
 
 ```ts
-import { restrict } from "@miroshnik/elves/spec/eslint-config";
+import { restrict } from "@miroshnik/elves/spec/lint-config";
 export default restrict({ id: "no-alert", selectors: ["CallExpression[callee.name='alert']"], message: "alert — use notifications instead", files: ["src/**"] });
 ```
 
@@ -241,9 +271,9 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   «one record per element». Existing registries aren't
   converted all at once — only new ones and the one you are editing.
 - *Lint rule:* an exception is a disable in the code, right where the violation
-  is: `// eslint-disable-next-line no-console -- #12 reason`. `collectEslint`
-  turns on `reportUnusedDisableDirectives: "error"` — a disable that no longer
-  silences anything is a `lint` error. The format is checked by the project's
+  is: `// eslint-disable-next-line no-console -- #12 reason`.
+  `reportUnusedDisableDirectives = "error"` in `[lint]` (`spec-lint --write`) —
+  a disable that no longer silences anything is a `lint` error. The format is checked by the project's
   standard:
 
   ```ts
@@ -257,8 +287,8 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
   the disables' tasks are in the name, the spec shows
   them): each disable names its rule and has `-- #N reason`; a blanket
   `eslint-disable` without rules is forbidden — it silences both the rules and
-  the check inside the linter, so the format is checked by a test, not by an
-  ESLint rule. The file tests are the list of exceptions in the spec.
+  the check inside the linter, so the format is checked by a test, not by a
+  lint rule. The file tests are the list of exceptions in the spec.
 
 **Architecture model — `architecture.ts`.** One per project,
 `tests/architecture/model.ts`: modules (path, purpose), which modules and
@@ -279,17 +309,17 @@ export default {
 ```
 
 - *Module boundaries* — `tests/architecture/boundaries/eslint.ts`:
-  `export default boundariesConfig(model, boundaries)` (the project's
-  `eslint-plugin-boundaries` plugin; for TypeScript aliases — a resolver via
-  `settings`). Importing a module not in `dependsOn` is a
-  `boundaries/dependencies` error in `lint` and the editor; in
+  `export default boundariesConfig(model)` (TypeScript aliases — by `paths` of
+  the tsconfig; `{ ignores }` — files the boundaries don't bind). Importing a
+  module not in `dependsOn` is an error of Bun's built-in
+  `import/no-restricted-paths` in `lint`; in
   `boundaries.test.ts` — `examples` for that rule.
 - *Model against code* — `architecture(it, { root, model })` in
   `tests/architecture/modules/modules.test.ts`:
   «directory <dir> is in module <module>» for every
   code directory (outside modules — red; module paths nest — `src` and
-  `src/lib`: a directory belongs to the module with the longest path, which comes
-  first in the ESLint rules), «<module> imports <package>» (a
+  `src/lib`: a directory belongs to the module with the longest path, in the lint
+  rules too), «<module> imports <package>» (a
   package not allowed for the module — red),
   «<module> uses allowed package <package>» (not imported — red: the model
   diverged from the code). In a monorepo —
@@ -311,8 +341,7 @@ export default {
   (`<decision>` is the test's folder: `modules` for
   `tests/architecture/modules/`). Imports are parsed statically: relative ones,
   aliases, Node built-in modules and `import type` aren't packages. Packages are
-  checked by parsing, not by the plugin: `eslint-plugin-boundaries` 7.2 doesn't
-  catch external packages even with an explicit ban.
+  checked by parsing: `import/no-restricted-paths` is about the project's files.
 - *Documentation* — from the same model: `spec-doc` writes `architecture.md`
   with a module table (purpose, directory, API, dependencies, packages) and the
   architecture rules: there is no handwritten page to fall behind.

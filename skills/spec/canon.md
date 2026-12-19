@@ -43,9 +43,9 @@ no decision claims is dead and is deleted.
     after it (the units open the part), then `<section>.<part>.*`;
   - a topic of one section has the same anatomy — `<topic>.md` and a section
     with a name of its own;
-  - the mechanism — in the same folder: an ESLint fragment (the topic's
-    `eslint.ts`, a section's `<section>.eslint.ts`), an ast-grep `rule.yml`. The project's tool configs (`eslint.config.*`, `sgconfig.yml`)
-    only collect them from the tree (the harness's `collectEslint`) — a rule
+  - the mechanism — in the same folder: a lint rules fragment (the topic's
+    `eslint.ts`, a section's `<section>.eslint.ts`), an ast-grep `rule.yml`. The project's tool configs (`[lint]` of `bunfig.toml`, `sgconfig.yml`)
+    only collect them from the tree (`spec-lint --write`) — a rule
     has one home;
   - `exceptions/<section>/` — exceptions for elements without a file of their
     own, one file per element (below).
@@ -155,7 +155,7 @@ no decision claims is dead and is deleted.
   - boundaries, dependencies and the stack (a database, a framework) — the
     architecture model: "data in Postgres" is a storage container with its
     `pg` client, a framework is a package allowed for its modules;
-    `boundariesConfig` (ESLint, the error shows in the editor) and
+    `boundariesConfig` (an error of `bun lint`) and
     `architecture` (a directory is
     in a module, a package is allowed for a module and used, an external
     system only through an adapter, a module in one container, a library in
