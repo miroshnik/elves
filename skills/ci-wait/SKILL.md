@@ -89,7 +89,7 @@ What to do next:
   build" — re-run your own run (`gh run rerun <id> --failed`) and `ci-wait`
   again. Don't merge. Jobs didn't start, with the annotation "recent account
   payments have failed…" — the owner's billing, not the code: neither a
-  rerun nor a fix helps, tell the owner (`reference.md`).
+  rerun nor a fix helps, tell the owner; the merge waits.
 - **TIMEOUT** — count it neither as a success nor as a failure; the result
   names what was still awaited: `no checks yet` — none registered; `waiting:
   …` — a stuck runner or a long job; `waiting: workflow queued: <path>` — the
@@ -103,6 +103,33 @@ What to do next:
   `origin/<base>`, `git push --force-with-lease`, `ci-wait` again. Any other
   ERROR is an access or invocation problem: the repository, `gh` permissions,
   the PR number, the SHA.
+
+## Rules around the wait
+
+- **Merge only with all checks green,** the preview deploy among them;
+  "a known red first build" is no exception — re-run and waited out.
+- **A merge that deploys isn't the end of the task:** "done" comes after
+  `merged <N>`. A failed deploy — its logs and a fix at once: it blocks the
+  report and the task's close.
+- **A deploy is judged by the commit's status, not by polling the site:**
+  frequent requests turn on the host's bot protection, and the site answers
+  with a challenge instead of the page — even to everyone from the same
+  address. Need to see the page — one request after a green status.
+- **A wait in a subagent:** its cache lives 5 minutes unless the owner chose
+  the hour (`docs/prompt-cache.md`), and the turn after a longer wait writes
+  its whole context again. So calls of at most 4 minutes (`--timeout 240`,
+  TIMEOUT — call it again); with `subagentPromptCacheTtl: "1h"` — one call of
+  up to 9 (`--timeout 540`). `github task finish` — the same.
+- **Auto-fix of the app's CI monitor stays off** (`claude/CLAUDE.md`,
+  "Auto-fix is off"); green checks and the deploy come only from `ci-wait`.
+  `github task finish` stops for it; a PR opened by hand — `get_status`, then
+  `set_monitor` with `auto_fix: false`. Its event came anyway: a conflict — a
+  rebase, as on ERROR above, red checks — as on FAIL; the base is never merged
+  in. An event about an executor's PR isn't the dispatcher's step: the
+  executor drives its PR, its branch and worktree aren't touched.
+- **`gh pr checks` by hand:** `no checks reported` with exit 1 right after a
+  push means "not registered yet"; exit codes 1 (failed) and 8 (pending) are
+  set only without `--json`.
 
 ## Details the script exists for
 

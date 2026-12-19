@@ -1405,9 +1405,9 @@ describe("Факт — часы, токены и накладные, без ст
     expect(r.calls).toEqual([]);
   });
 
-  it("`SKILL.md` и `reference.md` скиллов est и github не упоминают стоимость и цены", () => {
+  it("документы скиллов est и github не упоминают стоимость и цены", () => {
     const skills = path.dirname(path.dirname(path.dirname(EST)));
-    const doc = (skill: string) => ["SKILL.md", "reference.md"].map((f) => readFileSync(path.join(skills, skill, f), "utf8")).join("\n");
+    const doc = (skill: string) => readdirSync(path.join(skills, skill)).filter((f) => f.endsWith(".md")).map((f) => readFileSync(path.join(skills, skill, f), "utf8")).join("\n");
     for (const skill of ["est", "github"]) expect(doc(skill)).not.toMatch(/\bcost|\bpric(e|ing)|API rates?|\bUSD\b|\$ ?\d/i);
     expect(doc("est")).not.toMatch(/codex|gpt-/i); // и прежнего примера модели вне прайса (#836)
   });

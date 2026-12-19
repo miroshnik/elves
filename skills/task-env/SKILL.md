@@ -25,7 +25,7 @@ bun --no-env-file <skill dir>/scripts/task-env.ts proxy down     # stop and remo
 bun --no-env-file <skill dir>/scripts/task-env.ts check [<dir>]  # the compose file against the isolation rules: 0 — hold, 1 — ❌ lines, 2 — not checked
 ```
 
-Each command's details and examples — `--help` after it; the details behind this file — `reference.md` next to it.
+Each command's details, exit codes and examples — `--help` after it.
 Run the script outside the sandbox — section "Docker and the sandbox". A project's own scripts and tests (the stack
 before the dev server, the e2e wrapper, a compose isolation test) run it from the project's package, at its Elves
 version — `bun --no-env-file node_modules/.bin/elves task-env up` — not by a path into a skill directory.
@@ -57,7 +57,9 @@ The settings — `env.http` in the project's `.agents/elves.json`, a service →
 
 A service of `env.http` that isn't in the compose file — a `!` line, not an error. No `env.http` — no labels, no
 proxy, only published ports. `env.memoryMb` — what the stack needs, measured: a stack the Docker VM can't fit doesn't
-come up (`reference.md`, "The Docker VM's memory").
+come up, and the refusal names the stacks on the VM. A container killed with `OOMKilled: true`, code 137, isn't
+necessarily its own limit: `oom` 0 with `oom_kill` 1 in its `/sys/fs/cgroup/memory.events` (`global_oom` in the VM's
+kernel log) — the VM ran out, maybe by another stack: take stacks down, don't touch the code or the limit.
 
 **The app's own address** — from the compose file: `up` and `e2e` give Compose's process the address of each
 `env.http` service in `TASK_ENV_<SERVICE>_URL` (the names the e2e command gets), and the compose file passes them to the app — a base URL,
@@ -82,8 +84,8 @@ goes into `build.args` the same way: Compose interpolates them too.
 **The override** — the proxy's labels for the `env.http` services (a database isn't published), on Compose's stdin,
 not a file; the script joins those services to the proxy's network itself, without their short name; still, the short
 name of an `env.http` service isn't guaranteed inside the stack — address it by the container name
-`${COMPOSE_PROJECT_NAME}-<service>-1` (`check` warns with `!`); `up` starts the proxy first if it isn't running —
-reference.md, "Override and compose files"; the labels — reference.md, "Labels of a task stack's service".
+`${COMPOSE_PROJECT_NAME}-<service>-1` (`check` warns with `!`); `up` starts the proxy first if it isn't running. The
+project's own compose file has neither the labels nor the proxy's network.
 
 **e2e** — `<project>-<N>-e2e`, apart from the dev stack of the task: `down --volumes` and `up` again on every run, so
 the run starts on clean volumes; then the command runs on the host (the current directory, the script's environment)
@@ -101,10 +103,9 @@ with the addresses of the e2e stack:
 
 **down** — both stacks of the task with their volumes and the images they built (pulled ones stay); without a number —
 the branch's task; other tasks' stacks and the main checkout's aren't touched; `task close` of the `elves:github` skill calls
-it — reference.md, "Taking a task's stacks down". **prune** — the stacks of the project's closed tasks left on the
-machine go with their volumes and built images, without a question: a closed task's stack is nobody's; what is left —
-reference.md, "Stacks of closed tasks". **A stack that didn't come up** — code 1, each failed service with its state
-and log — reference.md, "A stack that didn't come up". Exit codes — reference.md, "Exit codes".
+it. **prune** — the stacks of the project's closed tasks left on the
+machine go with their volumes and built images, without a question: a closed task's stack is nobody's; what is left,
+a line names with the reason. **A stack that didn't come up** — code 1, each failed service with its state and log.
 
 **Machine queue** — a bring-up is heavy work: `up` and `e2e` hold a place in the `slot` queue until the containers
 are healthy, the e2e command runs outside it; a package.json script with its own `docker compose up` — `check` names it.
@@ -128,7 +129,7 @@ owner's step: Docker Desktop → Settings → Docker Engine,
 `proxy/compose.yaml` next to this file — the Compose project `elves-proxy`: Traefik publishes only containers with
 `traefik.enable=true` on `127.0.0.1:80` — not on the local network — and comes back with Docker (`proxy down`
 removes it for good). Routes follow Docker events — no reload; an unknown host — `404`. `proxy up` again after a
-skill update brings the container to the new compose file. Its network and health — reference.md, "The proxy".
+skill update brings the container to the new compose file.
 
 ## Compose file isolation rules
 
@@ -149,8 +150,8 @@ A bind mount of a machine resource — the Docker socket, `/etc/localtime`, a
 device (a source in `/var/run`, `/run`, `/etc`, `/dev`, `/proc`, `/sys`) — is
 not code and is fine; `~/…` is an absolute path.
 
-`task-env check` reads `docker compose config`, not the YAML, so every form of writing is covered, and needs no Docker
-daemon — reference.md, "What the compose file check reads".
+`task-env check` reads `docker compose config`, not the YAML, so every form of writing is covered, services in
+`profiles` too, and needs no Docker daemon.
 
 ### What the agent does
 
@@ -173,7 +174,7 @@ daemon — reference.md, "What the compose file check reads".
 
 ## Checked on the machine (2026-10-13)
 
-In short; versions, measurements and how — reference.md, "Checked on the machine".
+Versions and measurements — `tests/capabilities/task-env/stacks.md` in Elves.
 
 - Port 80 on macOS without sudo — Docker Desktop publishes `127.0.0.1:80`.
 - `Secure` and `__Host-` cookies over `http://*.localhost` work in Chromium, through the proxy too.

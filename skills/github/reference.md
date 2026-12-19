@@ -795,7 +795,7 @@ same command again. Every stop is code 1 (#842: before it — 1, 3, 4 and 5 by
 kind): the step is the automaton's `Next:` line, the one `task next` prints.
 A session runs it in the background — once before the merge and once
 after; a subagent — `--timeout 240` (540 with the hour cache,
-`skills/ci-wait/reference.md`), again while its `Next:` says so. The separate commands stay for manual
+`skills/ci-wait/SKILL.md`), again while its `Next:` says so. The separate commands stay for manual
 work.
 
 ### task status
@@ -1680,7 +1680,7 @@ are the same.
 Principles — `AGENTS.md`, section "Git, PRs and merging"; here — the full
 rules (the short form — `SKILL.md`, "Git, PRs and merging — mechanics").
 Waiting for checks, the full SHA and a merge that deploys —
-`skills/ci-wait/reference.md`.
+`skills/ci-wait/SKILL.md`.
 
 - **Merge — rebase only:** `gh pr merge <N> --rebase`; other methods in the
   repository are turned off by `project fix` (item 11 of section "What is

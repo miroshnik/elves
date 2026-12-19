@@ -138,6 +138,26 @@ export function broken(ref: Ref, file: (rel: string) => string | null): string |
   return `${ref.file}:${ref.line}: в ${ref.target} нет раздела «${ref.name}» — раздел переименован? поправь ссылку (tests/standards/documents/section-refs)`;
 }
 
+/** md-файл скилла, который называет текст: где стоит и какой. */
+interface FileRef {
+  file: string;
+  target: string;
+}
+
+/**
+ * md-файлы скиллов, названные в тексте: путь `skills/<скилл>/<файл>.md` — везде, а в файле скилла и `reference.md` без
+ * пути — свой или названного рядом скилла (`reference.md of the github skill`). Скиллы примеров (`skills/x/…`) — не в счёт.
+ */
+export function skillFilesIn(src: Source): FileRef[] {
+  const targets = [...src.text.matchAll(new RegExp(`(?<![\\w./-])skills/(?:${NAMES})/[\\w-]+\\.md\\b`, "g"))].map((m) => m[0]);
+  const own = /^skills\/([^/]+)\//.exec(src.file)?.[1];
+  if (own) {
+    const bare = new RegExp(`(?<![\\w./-])reference\\.md\\b(?:\`?\\s+(?:of\\s+the\\s+)?\`?(?:elves:)?(${NAMES})\`?\\s+skill)?`, "g");
+    targets.push(...[...flatten(src.text).matchAll(bare)].map((m) => `skills/${m[1] ?? own}/reference.md`));
+  }
+  return [...new Set(targets)].map((target) => ({ file: src.file, target }));
+}
+
 const repoFile = (rel: string) => (existsSync(path.join(ROOT, rel)) ? read(rel) : null);
 const keyOf = (r: Ref) => `${r.file} → ${r.target}, «${r.name}»`;
 const unique = (refs: Ref[]) => [...new Map(refs.map((r) => [keyOf(r), r])).values()];
@@ -159,9 +179,21 @@ describe("Ссылка на раздел документа флоу по наз
       "skills/github/scripts/github.ts → skills/github/SKILL.md, «Git, PRs and merging — mechanics»",
       "skills/github/reference.md → AGENTS.md, «Task tracking»",
       "docs/ci-concurrency.md → AGENTS.md, «Git, PRs and merging»",
-      "skills/ci-wait/reference.md → claude/CLAUDE.md, «Auto-fix is off»",
+      "skills/ci-wait/SKILL.md → claude/CLAUDE.md, «Auto-fix is off»",
       "skills/spec/SKILL.md → skills/spec/SKILL.md, «Checks»",
     ],
+  });
+
+  invariant(it, {
+    registry: "md-файлы скиллов, которые называют документы флоу, решения спеки, установщик и скрипты скиллов",
+    items: sourcesOfRefs().flatMap(skillFilesIn),
+    key: (r) => `${r.file} → ${r.target}`,
+    name: (r) => `${r.file}: ${r.target} есть в репозитории`,
+    check: (r) => {
+      if (repoFile(r.target) === null) throw new Error(`${r.file}: нет файла ${r.target} — справка удалена? убери ссылку (tests/standards/documents/section-refs)`);
+    },
+    violator: { name: "ссылка на удалённую справку скилла", item: { file: "docs/prompt-cache.md", target: "skills/ci-wait/reference.md" } },
+    includes: ["docs/prompt-cache.md → skills/ci-wait/SKILL.md", "skills/github/SKILL.md → skills/github/reference.md", "skills/spec/SKILL.md → skills/spec/reference.md"],
   });
 
   describe("примеры", () => {
@@ -190,6 +222,11 @@ describe("Ссылка на раздел документа флоу по наз
       ]);
       expect(refsIn({ file: "bin/elves.ts", text: "// see SKILL.md task-env, «Docker and the sandbox»" })[0]?.target).toBe("skills/task-env/SKILL.md");
       expect(check({ file: "skills/github/scripts/github.ts", text: '// (SKILL.md, "Docker and the sandbox")' })[0]).toContain("в skills/github/SKILL.md нет раздела «Docker and the sandbox»");
+    });
+
+    it("md-файл скилла без раздела — тоже ссылка: полный путь — везде, `reference.md` — в файлах скилла, свой или названного скилла", () => {
+      expect(skillFilesIn({ file: "docs/x.md", text: "Waits — `skills/ci-wait/reference.md`; `reference.md`; `skills/x/SKILL.md`." }).map((r) => r.target)).toEqual(["skills/ci-wait/reference.md"]);
+      expect(skillFilesIn({ file: "skills/est/SKILL.md", text: "Tokens (reference.md); the board — `reference.md` of the\n`elves:github` skill; `spec/reference.md`." }).map((r) => r.target)).toEqual(["skills/est/reference.md", "skills/github/reference.md"]);
     });
 
     it("формы ссылки: файл и раздел через запятую, «section» в скобках, раздел перед файлом; перенос строки комментария — не помеха", () => {
