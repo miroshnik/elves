@@ -375,6 +375,50 @@ describe("Правило линта живёт в папке своего ста
     expect(bunfig()).toBe(once);
   });
 
+  it("`bunfig.toml`, собранный `spec-lint --write` и отформатированный `bun fmt`, проходит и `spec-lint`, и `bun fmt --check`; другие опции, лишнее или пропавшее правило — по-прежнему ошибка", () => {
+    const fragment = (message: string) =>
+      `export default { files: ["src/**/*.js"], rules: { "no-console": "error", "no-restricted-imports": ["error", { patterns: [{ group: ["a/*"], message: "${message}" }, { group: ["b/*"], message: "ещё одна длинная причина запрета импорта" }] }] } };\n`;
+    const fmt = (...args: string[]) =>
+      exitOf(
+        spawnSync(
+          process.execPath,
+          ["fmt", "--no-script", ...args, "bunfig.toml"],
+          { cwd: dir, encoding: "utf8" },
+        ),
+      );
+    project({ [FRAGMENT]: fragment("длинная причина запрета импорта") });
+    specLint("--write");
+    const written = bunfig();
+    expect(fmt()).toBe(0);
+    const formatted = bunfig();
+    expect(formatted).not.toBe(written);
+    expect(specLint().code).toBe(0);
+    // повторная сборка формат не сбивает
+    expect(specLint("--write").code).toBe(0);
+    expect(bunfig()).toBe(formatted);
+    expect(fmt("--check")).toBe(0);
+
+    const rule = '"no-console" = "error"\n';
+    expect(formatted).toContain(rule);
+    for (const text of [
+      formatted.replace("длинная причина", "другая причина"),
+      formatted.replace(rule, `${rule}"no-alert" = "error"\n`),
+      formatted.replace(rule, ""),
+    ]) {
+      writeTree(dir, { "bunfig.toml": text });
+      const r = specLint();
+      expect({ code: r.code, stderr: r.stderr }).toEqual({
+        code: 1,
+        stderr: expect.stringContaining("[lint] differs from the fragments"),
+      });
+    }
+    writeTree(dir, {
+      "bunfig.toml": formatted,
+      [FRAGMENT]: fragment("новая причина"),
+    });
+    expect(specLint().code).toBe(1);
+  });
+
   it("тест стандартов сверяет раздел с фрагментами: изменённый фрагмент, чужой конфиг рядом и свой список плагинов без плагина спеки — упавший тест", async () => {
     const NAME = "раздел [lint] в bunfig.toml собран из фрагментов стандартов";
     const state = async () =>
