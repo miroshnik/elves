@@ -2,7 +2,8 @@
 /**
  * spec-lint — the standards' lint rules in `bunfig.toml`: `[lint]` is assembled from the fragments `eslint.ts` and
  * `<section>.eslint.ts` in `tests/` (`lint-config.ts`), so that `bun lint` applies them on top of Bun's
- * default rules. Without flags it only compares; the same comparison in the project's tests is the harness's `lintRules`.
+ * default rules. Without flags it only compares, by values — `bun fmt` may lay the section out its way; the same
+ * comparison in the project's tests is the harness's `lintRules`.
  *
  *   bun spec-lint.ts [--write] [--root <directory>]
  */
@@ -18,8 +19,8 @@ const USAGE = "spec-lint [--write] [--root <directory>]";
 export const HELP = `${USAGE}
 
 [lint] of bunfig.toml against the lint rule fragments of tests/ (eslint.ts, <section>.eslint.ts); --write — assemble it
-from them, the rest of the file stays. Code 0 — they match, 1 — they differ or a config next to bunfig.toml overrides
-it, 2 — a call error.
+from them, the rest of the file stays; values are compared, so bun fmt may format the file. Code 0 — they match, 1 —
+they differ or a config next to bunfig.toml overrides it, 2 — a call error.
 
 Examples:
   spec-lint --write

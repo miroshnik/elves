@@ -161,21 +161,28 @@ const bunfigOf = (root: string): string => {
 /**
  * `bunfig.toml` with the `[lint]` section the fragments need: the plugin, the exceptions ratchet (a disable in code that
  * no longer silences anything is an error — the debt only shrinks) and the generated overrides. The rest of the file
- * stays as it is.
+ * stays as it is, and so does the whole file when its values are already these: `bun fmt` breaks a long rule into lines.
  */
 export async function lintSection(root: string): Promise<string> {
-  let text = bunfigOf(root);
-  const want = block(await collectLint(root));
-  const from = text.indexOf(BEGIN);
-  const to = text.indexOf(END, from);
+  const current = bunfigOf(root);
+  const text = assembled(current, block(await collectLint(root)));
+  return Bun.deepEquals(Bun.TOML.parse(text), Bun.TOML.parse(current), true)
+    ? current
+    : text;
+}
+
+/** `bunfig.toml` with the generated part `want` and the keys of `[lint]` it lacks. */
+function assembled(current: string, want: string): string {
+  const from = current.indexOf(BEGIN);
+  const to = current.indexOf(END, from);
   if (from >= 0 && to < 0)
     throw new Error(
       `bunfig.toml: «${BEGIN}» without «${END}» — remove the generated part and run spec-lint --write`,
     );
-  text =
+  const text =
     from >= 0
-      ? text.slice(0, from) + want + text.slice(to + END.length)
-      : `${text.trimEnd()}${text.trim() ? "\n\n" : ""}${want}\n`;
+      ? current.slice(0, from) + want + current.slice(to + END.length)
+      : `${current.trimEnd()}${current.trim() ? "\n\n" : ""}${want}\n`;
   const lint = lintOf(text);
   const missing = [
     ...(lint?.plugins ? [] : [`plugins = ["${PLUGIN}"]`]),
