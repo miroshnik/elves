@@ -75,8 +75,8 @@ export const HELP = `${USAGE}
 
 The checks before a commit in one call: the project's package.json scripts lint, typecheck, test:spec and test of what
 the change affects (test --changed=<base>, by default origin/main; in a batch — origin/<batch branch>), and the format
-of the files changed since the base (bun fmt --check; a ❌ names the files, bun fmt <file> fixes) — all at once, a
-script through its machine queue. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
+of the files changed since the base (bun fmt --check; a ❌ names the files, bun fmt <file> fixes, or the [fmt] it took
+from a bunfig.toml above the checkout) — all at once, a script through its machine queue. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
 the import graph doesn't see a test reading it at run time — runs by path the test files that name its file name: one
 more test check, after the first test run. Prints a line per check as it finishes, then the details of the failed
 ones only: their output without the passed tests and the file with the whole output. A test check's result is the
@@ -189,6 +189,27 @@ const formatCheck = (base: string): Check => ({
   label: FMT,
   command: ["bun", "fmt", "--no-script", "--check", `--changed=${base}`],
 });
+/**
+ * The `bunfig.toml` above the checkout whose `[fmt]` `bun fmt` takes when the checkout's own has none (#1001): in a
+ * worktree inside the main checkout (`.claude/worktrees/`) its `ignorePatterns` may leave no files, and the check is
+ * silently green.
+ */
+function outerFmt(root: string): string | undefined {
+  const hasFmt = (dir: string): boolean => {
+    try {
+      const text = readFileSync(path.join(dir, "bunfig.toml"), "utf8");
+      return "fmt" in Bun.TOML.parse(text);
+    } catch {
+      return false; // no file, or one Bun can't parse: `bun fmt` itself says so
+    }
+  };
+  if (hasFmt(root)) return undefined;
+  for (let dir = root; dir !== path.dirname(dir);) {
+    dir = path.dirname(dir);
+    if (hasFmt(dir)) return path.join(dir, "bunfig.toml");
+  }
+  return undefined;
+}
 /** The files `bun fmt --check` names: its lines before «N files need formatting»; none — it failed on something else. */
 export function unformatted(output: string): string[] {
   const all = plain(output).split("\n");
@@ -353,12 +374,18 @@ function runCheck(
     let output = "";
     const done = (code: number | string) => {
       const none = check.script === CLAIMS && code === NOT_COMPARED;
+      const outer = check.label === FMT ? outerFmt(root) : undefined;
       const v = none
         ? { ok: true, text: "" }
-        : verdict(check.tests, code, output, check.unmatchedOk);
+        : outer
+          ? {
+              ok: false,
+              text: `takes [fmt] of ${outer}, outside this checkout: add [fmt] to bunfig.toml here, an empty section is enough`,
+            }
+          : verdict(check.tests, code, output, check.unmatchedOk);
       const text =
         (check.script === CLAIMS && claimsText(output)) ||
-        (check.label === FMT && !v.ok && formatText(output)) ||
+        (check.label === FMT && !outer && !v.ok && formatText(output)) ||
         v.text;
       const line = `${none ? "○" : v.ok ? "✅" : "❌"} ${nameOf(check)} — ${text} [${seconds(Date.now() - start)}]`;
       process.stdout.write(line + "\n");
