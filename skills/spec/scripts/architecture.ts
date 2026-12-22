@@ -23,6 +23,7 @@ import {
   codeOnly,
   envNamesInCode,
   invariant,
+  SKIP_DIRS,
   workspaceDirs,
 } from "./harness.ts";
 import type { EnvReader, Exception, Invariant, It } from "./harness.ts";
@@ -197,7 +198,7 @@ function walkDirs(
   }
   visit(rel, entries);
   for (const e of entries) {
-    if (e.isDirectory() && !SKIP.has(e.name) && !e.name.startsWith("."))
+    if (e.isDirectory() && !SKIP_DIRS.has(e.name) && !e.name.startsWith("."))
       walkDirs(root, visit, rel ? `${rel}/${e.name}` : e.name);
   }
 }
@@ -212,20 +213,12 @@ function hasCode(dir: string): boolean {
   }
   return entries.some((e) =>
     e.isDirectory()
-      ? !SKIP.has(e.name) && hasCode(path.join(dir, e.name))
+      ? !SKIP_DIRS.has(e.name) && hasCode(path.join(dir, e.name))
       : CODE.test(e.name) && !/\.d\.[cm]?ts$/.test(e.name),
   );
 }
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const SKIP = new Set([
-  "node_modules",
-  ".git",
-  "dist",
-  "build",
-  "coverage",
-  ".next",
-]);
 const BUILTIN = new Set(builtinModules);
 
 const paths = (m: Module): string[] =>
@@ -413,7 +406,7 @@ function sources(
     for (const e of entries) {
       const child = `${rel}/${e.name}`;
       if (e.isDirectory()) {
-        if (!SKIP.has(e.name)) walk(child);
+        if (!SKIP_DIRS.has(e.name)) walk(child);
       } else if (CODE.test(e.name) && !/\.d\.[cm]?ts$/.test(e.name)) {
         const text = readFileSync(path.join(root, child), "utf8");
         const code = codeOnly(text, child);
