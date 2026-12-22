@@ -983,12 +983,14 @@ export interface Disable {
 }
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const SKIP_DIRS = new Set([
+/** Directories that aren't sources — dependencies and builds; the architecture model walks past the same ones. */
+export const SKIP_DIRS: ReadonlySet<string> = new Set([
   "node_modules",
   ".git",
   "dist",
   "build",
   "coverage",
+  ".next",
 ]);
 const DIRECTIVE =
   /^(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=\s|\*\/|$)([^\n]*?)(?:\*\/|$)/m;
