@@ -326,6 +326,33 @@ describe("Проверки перед коммитом — одним вызов
     expect(r.code).toBe(0);
   });
 
+  it("worktree внутри главного чекаута без своего `[fmt]`: `bun fmt` взял бы `[fmt]` главного и мог бы не увидеть ни файла — красная строка с его путём; свой `[fmt]`, хотя бы пустой, — обычная проверка", () => {
+    const repo = gitRepo(dir, { init: false });
+    repo.commit({
+      "package.json": JSON.stringify({ name: "app", scripts: {} }),
+      "bunfig.toml": "[test]\ntimeout = 5000\n",
+    });
+    const tree = path.join(dir, ".claude/worktrees/w");
+    repo.git("worktree", "add", "-q", "-b", "feat", tree);
+    writeTree(dir, { "bunfig.toml": '[fmt]\nignorePatterns = [".claude/"]\n' });
+    writeTree(tree, { "src/a.ts": "export const a  = 1\n" });
+    const run = () => runScript("precommit", ["--base", "main"], tree);
+    let r = run();
+    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(
+      /^❌ bun fmt --check — takes \[fmt\] of \S*\/bunfig\.toml, outside this checkout: add \[fmt\] to bunfig\.toml here/m,
+    );
+    expect(r.stdout).not.toContain(`${tree}/bunfig.toml`);
+
+    writeTree(tree, { "bunfig.toml": "[fmt]\n" });
+    r = run();
+    expect(r.stdout).toContain("❌ bun fmt --check — not formatted: src/a.ts");
+    writeTree(tree, { "src/a.ts": "export const a = 1;\n" });
+    r = run();
+    expect(r.stdout).toContain("✅ bun fmt --check — ok");
+    expect(r.code).toBe(0);
+  });
+
   it("базы нет — формат не проверен: строка ○, а не провал", () => {
     project({ lint: "true" });
     const r = runScript("precommit", [], dir);
