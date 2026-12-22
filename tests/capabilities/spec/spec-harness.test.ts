@@ -10,6 +10,7 @@ import {
   setDefaultTimeout,
 } from "bun:test";
 
+import { architecture } from "../../../skills/spec/scripts/architecture.ts";
 import {
   codeFiles,
   deadCode,
@@ -389,6 +390,65 @@ describe("Реестр + инвариант на реальном коде: не
     expect(sources(dir, ["vite.config.ts"]).map((x) => x.file)).toEqual([
       "vite.config.ts",
     ]);
+  });
+
+  // папка сборки остаётся на диске после next build: набор тестов от неё не зависит (#1002)
+  it("файлы в `.next/` не попадают в codeFiles, sources и lintExceptions: набор тестов один и тот же до и после `next build`", () => {
+    writeTree(dir, {
+      "app/page.tsx":
+        "// eslint-disable-next-line no-console -- #12 логгер\nconsole.log(1);\n",
+    });
+    const registered = () => {
+      const names: string[] = [];
+      lintExceptions((name) => names.push(name), { root: dir, dirs: ["app"] });
+      return {
+        names,
+        files: codeFiles(dir, ["app"]),
+        sources: sources(dir, ["app"]).map((x) => x.file),
+      };
+    };
+    const before = registered();
+    expect(before.files).toEqual(["app/page.tsx"]);
+    expect(before.names).toContain(
+      "исключения в app/page.tsx: no-console (#12)",
+    );
+    writeTree(dir, {
+      "app/.next/server/chunk.js": "/* eslint-disable */\nconsole.log(1);\n",
+    });
+    expect(registered()).toEqual(before);
+  });
+
+  it("папки сборки и зависимостей реестр исходников и модель архитектуры пропускают одни и те же", async () => {
+    const skipped = [
+      "node_modules",
+      ".git",
+      "dist",
+      "build",
+      "coverage",
+      ".next",
+    ];
+    const chunk = 'import "left-pad";\n';
+    const registered = async () => ({
+      files: codeFiles(dir, ["src"]),
+      model: await outcomes((it) =>
+        architecture(it, {
+          root: dir,
+          model: { modules: { app: { path: "src", purpose: "приложение" } } },
+        }),
+      ),
+    });
+    writeTree(dir, { "src/a.ts": "export {};\n" });
+    const before = await registered();
+    writeTree(
+      dir,
+      Object.fromEntries(skipped.map((d) => [`src/${d}/chunk.js`, chunk])),
+    );
+    expect(await registered()).toEqual(before);
+    // тот же файл в обычной папке видят оба
+    writeTree(dir, { "src/lib/chunk.js": chunk });
+    const seen = await registered();
+    expect(seen.files).toEqual(["src/a.ts", "src/lib/chunk.js"]);
+    expect(seen.model).not.toEqual(before.model);
   });
 });
 

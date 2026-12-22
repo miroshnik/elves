@@ -559,7 +559,9 @@ envVars(it, {
 ```
 
 `dirs` — code directories and individual files (a config at the package root);
-`codeFiles` and `sources` take them the same way.
+`codeFiles` and `sources` take them the same way. Dependencies and builds inside
+them — `node_modules`, `dist`, `build`, `coverage`, `.next` — are skipped, as in
+the architecture model.
 
 Custom ways of reading — `readers`: a regexp (the name is the `name` group or
 the first one, no `g` flag needed) or a function `(code, file) => names` over
