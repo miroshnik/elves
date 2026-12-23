@@ -110,10 +110,12 @@ import {
 } from "../skills/github/scripts/command.ts";
 import { packageManager, specRoots } from "../skills/github/scripts/github.ts";
 import locale from "../skills/github/scripts/locale.ts";
+import { exitHandlers } from "../skills/spec/scripts/exit-handlers.ts";
 import {
   PACKAGE_BUNX,
   PACKAGE_RUN,
 } from "../skills/spec/scripts/package-run.ts";
+import { named, processes } from "../skills/slot/scripts/leftovers.ts";
 import { machineCapacity } from "../skills/slot/scripts/slot.ts";
 import {
   COMPOSE_FILES,
@@ -265,12 +267,12 @@ Compares the project or, with -g, the machine with the latest release — a --li
 nothing. Exit code: 0 — up to date, 1 — behind or a ❌ line, 2 — can't check.
 
 In a project ❌ is also: not on Bun or packageManager below engines of Elves, a package Bun's built-in replaces, Playwright under Node (docs/bun.md); flow files
-missing, ignored or not in git; standards or architecture without a test:spec script; a compose file against the rules of
+missing, ignored or not in git; standards or architecture without a test:spec script; process.on("exit") in tests; a compose file against the rules of
 task-env check; with "batch": true — a workflow that runs on PRs into batch branches. Printed without changing the code: the
 mode and the language; ○ — not checked, or a test that repeats test:spec; ! — turbo.json that hides the queue's variables.
 On the machine 1 is also: Bun below the same engines, the plugin isn't loaded, or files of a previous version are left. Without changing the code:
-the machine: line (slots, executors), the *.localhost proxy with its start command, the agent's Bash environment if it
-isn't set up, and the owner's commands for the prompt cache TTL (docs/prompt-cache.md) and cleanupPeriodDays.
+the machine: line (slots, executors), the *.localhost proxy with its start command, processes left from removed spec-red
+copies with the command that stops them, the agent's Bash environment if it isn't set up, and the owner's commands for the prompt cache TTL (docs/prompt-cache.md) and cleanupPeriodDays.
 --hook — both at once for the plugin's SessionStart hook: always code 0, errors go to the output; also sets up the agent's
 Bash — zsh options and timeout.
 
@@ -2183,6 +2185,8 @@ interface Result {
   stack?: boolean;
   compose?: boolean;
   spec?: boolean;
+  /** Tests register exit handlers `bun test` doesn't call (`exitLines`). */
+  exit?: boolean;
   /** The project manifest is missing in the checkout (#681). */
   manifest?: boolean;
   /** The project manifest isn't in git (#681). */
@@ -2452,6 +2456,17 @@ function bunStack(root: string): {
 }
 
 /**
+ * `process.on("exit")` in the code `bun test` runs (exit-handlers.ts of the spec skill): the runner doesn't call it, and
+ * the server or the directory it was to clean up stays after every run (tests/capabilities/slot/leftovers). `❌` lines
+ * with the replacement; `update` doesn't fix the project's tests.
+ */
+const exitLines = (root: string): string[] =>
+  exitHandlers(root).map(
+    ({ file, line, event }) =>
+      `  ❌ ${file}:${line}: process.on("${event}") — bun test doesn't call it, and what it cleans up stays after the run; put it into afterAll, for the whole run — afterAll of a preload in bunfig.toml`,
+  );
+
+/**
  * The project's test runner — `bun test` (epic #906: no Vitest or Jest): a package.json command that calls it, the
  * `test:spec` command over the spec roots and the filter that excludes a root from `test` (`--path-ignore-patterns`
  * repeats, it adds to the ones `test` already has).
@@ -2705,11 +2720,13 @@ function check(global: boolean): Result {
   // the CI of its batches (#672)
   if (!installed && !global && isElvesClone(root)) {
     const batch = batchCi(root);
+    const exit = exitLines(root);
     return {
-      code: batch.missing ? 1 : 0,
+      code: batch.missing || exit.length ? 1 : 0,
       text: [
         `Elves ${where}: not installed — an Elves clone, the canon is at its root`,
         ...batch.lines,
+        ...exit,
         ...modeLines(root),
       ].join("\n"),
     };
@@ -2756,11 +2773,14 @@ function check(global: boolean): Result {
   // a project not on Bun, with another test runner, a package Bun's built-in replaces or Playwright under Node — a
   // mismatch update doesn't fix either
   const stack = global ? { lines: [], notBun: [] } : bunStack(root);
+  // exit handlers bun test doesn't call — the project's tests, a mismatch update doesn't fix either
+  const exit = global ? [] : exitLines(root);
   const project = [
     ...stack.lines,
     ...warnings,
     ...compose.lines,
     ...spec.lines,
+    ...exit,
     ...batch.lines,
     ...untracked.lines,
     ...mode,
@@ -2772,6 +2792,7 @@ function check(global: boolean): Result {
       stack.lines.length ||
       compose.violations ||
       spec.missing ||
+      exit.length ||
       batch.missing ||
       untracked.missing
         ? 1
@@ -2781,6 +2802,7 @@ function check(global: boolean): Result {
       stack: stack.lines.length > 0,
       compose: compose.violations,
       spec: spec.missing,
+      exit: exit.length > 0,
       untracked: untracked.missing,
       run: untracked.missing,
       text: [`Elves ${where}: up to date (${fresh})`, ...project].join("\n"),
@@ -2807,6 +2829,7 @@ function check(global: boolean): Result {
     stack: stack.lines.length > 0,
     compose: compose.violations,
     spec: spec.missing,
+    exit: exit.length > 0,
     untracked: untracked.missing,
     run: stale.length > 0 || fixable || untracked.missing,
     text: [
@@ -3193,9 +3216,35 @@ function capacityLines(): string[] {
   ];
 }
 
+/** A temporary copy of `spec-red` a path leads into: `elves-red-<pid>-…` (PREFIX of spec-red.ts). */
+const RED_COPY = /^.*?\/elves-red-\d+-[^/]+/;
+
+/**
+ * Servers of `spec-red` runs whose temporary copy is gone (tests/capabilities/slot/leftovers): a run stops what it started
+ * since #1006, but one killed without a chance to, or one of an earlier version, left its servers with their memory and
+ * ports. Told by the working directory: the copy is removed — nobody works in it. A line with the command, not a stop: `check` changes nothing. The
+ * process table can't be read — no line: it isn't what the check is for.
+ */
+function redCopyLines(): string[] {
+  let left;
+  try {
+    left = processes().filter((p) => {
+      const copy = RED_COPY.exec(p.cwd)?.[0];
+      return copy !== undefined && !existsSync(copy);
+    });
+  } catch {
+    return [];
+  }
+  return left.length
+    ? [
+        `  left by spec-red, its copy is already removed: ${named(left)} — stop: kill ${left.map((p) => p.pid).join(" ")}`,
+      ]
+    : [];
+}
+
 /**
  * The check's result plus the machine's lines, installed or not, behind or not: the capacity (`capacityLines`), the
- * proxy (`proxyLines`), the agent's Bash environment — the hook passes what writing it gave, `check -g` asks
+ * proxy (`proxyLines`), servers of removed spec-red copies (`redCopyLines`), the agent's Bash environment — the hook passes what writing it gave, `check -g` asks
  * `agentShellLines` — and Claude Code's prompt cache TTL (`cacheTtlLines`) and transcript cleanup (`cleanupLines`).
  * The machine's Bun below the one Elves needs (`machineBunLines`) — the only one that changes the code: 1.
  */
@@ -3212,6 +3261,7 @@ function withMachine(
     ...bun,
     ...capacityLines(),
     ...proxyLines(os.homedir()),
+    ...redCopyLines(),
     ...shell,
     ...ttl,
     ...cleanup,
@@ -3362,6 +3412,10 @@ function hook(failed?: unknown) {
   if (shown.some((r) => r.spec))
     tail.push(
       "No test:spec script — pr premerge doesn't run standards and architecture on the merge; the ❌ line names the package.json scripts; adding them is a task of its own in the project.",
+    );
+  if (shown.some((r) => r.exit))
+    tail.push(
+      "Tests rely on an exit handler bun test doesn't call — each ❌ line names the place and the replacement; moving it is a task of its own in the project.",
     );
   // the machine's settings are the owner's: the agent names the command, as with the merge rule (MERGE_HINT)
   if (machine?.ttl)

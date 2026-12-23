@@ -66,6 +66,8 @@ config of a task's stack — `docs/parallel-checkouts.md`.
 - **A child `playwright test` of a `bun test`** refuses to run under
   `JEST_WORKER_ID` of its worker: a `preload` in `bunfig.toml` deletes the
   variable. Runner workers in the machine queue — the `elves:slot` skill.
+- **What a test started, `afterAll` stops,** for the whole run — that of a
+  `preload`; not `process.on("exit")`: `bun test` never calls it.
 - **A slow level** — tests that need Docker or a live server — is a script of
   its own (`test:slow`), chosen by file name.
 

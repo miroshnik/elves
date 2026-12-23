@@ -1,13 +1,14 @@
 /**
  * Пакет Elves в npm, как его публикует CI по тегу релиза: копия файлов пакета (`elvesPackage`), в ней `elves pack <тег>`,
  * затем `npm pack` — tarball; проект ставит его `bun install` из devDependencies, как из реестра. Пакуется один раз
- * на прогон, каталог убирается при выходе процесса. Не спека.
+ * на прогон, каталог убирается в его конце (`afterRun`). Не спека.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { afterRun } from "./after-run.ts";
 import { elvesPackage, REPO } from "./elves.ts";
 import { writeTree } from "./spec.ts";
 
@@ -22,7 +23,10 @@ let tarball: string | undefined;
 function root(): string {
   if (base) return base;
   const dir = (base = mkdtempSync(path.join(os.tmpdir(), "elves-npm-")));
-  process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  afterRun(() => {
+    base = tarball = undefined;
+    rmSync(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 
