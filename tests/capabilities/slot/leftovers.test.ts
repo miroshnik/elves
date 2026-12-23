@@ -25,6 +25,7 @@ import {
   leftLines,
   processes,
 } from "../../../skills/slot/scripts/leftovers.ts";
+import { exitHandlers } from "../../../skills/spec/scripts/exit-handlers.ts";
 import { BIN, elves, sandbox } from "../../lib/elves.ts";
 import { NO_LOAD_WAIT, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import {
@@ -420,6 +421,93 @@ describe("Таблица процессов", () => {
       leftLines("slot", { stopped: [], away: [], unread: "ps: not permitted" }),
     ).toEqual([
       "slot: what the run left running isn't checked — ps: not permitted",
+    ]);
+  });
+});
+
+/** Серверы прежних версий и прогонов, убитых без шанса убрать за собой: их каталога уже нет, а память и порт заняты. */
+describe("Остатки прежних прогонов spec-red", () => {
+  it("`check -g` называет процессы из удалённой копии и команду, которая их остановит; из живой копии — нет", async () => {
+    const sb = sandbox();
+    try {
+      elves(sb, ["install", "-g"]);
+      const copies = ["elves-red-1-gone", "elves-red-1-live"].map((name) =>
+        path.join(sb.tmp, name),
+      );
+      const servers = copies.map((cwd, i) => {
+        mkdirSync(cwd);
+        const p = spawn(
+          process.execPath,
+          [path.join(dir, "serve.ts"), path.join(dir, `copy${i}`)],
+          { cwd, stdio: "ignore" },
+        );
+        running.push(p);
+        return p.pid!;
+      });
+      await until(
+        () => [0, 1].every((i) => existsSync(path.join(dir, `copy${i}`))),
+        "серверы копий",
+      );
+      rmSync(copies[0]!, { recursive: true });
+      // каталог процесса без JIT на macOS не узнать (`ps`)
+      const r = elves(sb, ["check", "-g"], { env: { BUN_JSC_useJIT: "1" } });
+      const line = r.stdout
+        .split("\n")
+        .find((l) => l.includes("left by spec-red"))!;
+      expect(line).toContain(`${servers[0]} `);
+      expect(line).toMatch(new RegExp(`stop: kill (?:\\d+ )*${servers[0]}\\b`));
+      expect(line).not.toContain(String(servers[1]));
+    } finally {
+      sb.cleanup();
+    }
+  });
+});
+
+/**
+ * Проверено на Bun 1.5.0: `exit` и `beforeExit` под `bun test` не зовутся ни в зелёном прогоне, ни в красном, ни в
+ * прерванном, а `afterAll` — в том числе из preload — зовётся в первых двух.
+ */
+describe("Обработчик выхода процесса в тестах", () => {
+  const STAND = `export function stand() {
+  const s = Bun.spawn(["bun", "serve.ts"]);
+  process.on("exit", () => s.kill());
+}
+`;
+  it("Обработчик выхода процесса в тестах — ❌ с заменой", () => {
+    const sb = sandbox();
+    try {
+      elves(sb, ["install"]);
+      const before = elves(sb, ["check"]);
+      expect(before.stdout).not.toContain("process.on(");
+      writeTree(sb.proj, {
+        "tests/lib/stand.ts": STAND,
+        "tests/capabilities/a/a.test.ts": `import { it } from "bun:test";\nimport { stand } from "../../lib/stand.ts";\nit("a", stand);\n`,
+      });
+      const r = elves(sb, ["check"]);
+      expect(r.code).toBe(1);
+      expect(r.stdout).toContain(
+        `  ❌ tests/lib/stand.ts:3: process.on("exit") — bun test doesn't call it, and what it cleans up stays after the run; put it into afterAll, for the whole run — afterAll of a preload in bunfig.toml\n`,
+      );
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  it("считается только в коде, который идёт в процессе bun test: файлы с bun:test, preload и то, что они импортируют", () => {
+    const handler = 'process.once("beforeExit", () => {});\n';
+    writeTree(dir, {
+      "bunfig.toml": '[test]\npreload = "./tests/lib/setup.ts"\n',
+      "tests/lib/setup.ts": handler,
+      "tests/lib/deep.ts": handler,
+      "tests/lib/alias.ts": `import "./deep";\nexport const a = 1;\n`,
+      "tests/capabilities/a/a.test.ts": `import { it } from "bun:test";\nimport { a } from "@/tests/lib/alias";\n// process.on("exit", old);\nconst text = 'process.on("exit", x)';\nit(text, () => a);\n`,
+      // скрипт сервера тест запускает процессом, e2e идёт под Playwright: там событие приходит
+      "tests/lib/server.ts": handler,
+      "tests/e2e/b.e2e.ts": `import { test } from "@playwright/test";\n${handler}`,
+    });
+    expect(exitHandlers(dir)).toEqual([
+      { file: "tests/lib/deep.ts", line: 1, event: "beforeExit" },
+      { file: "tests/lib/setup.ts", line: 1, event: "beforeExit" },
     ]);
   });
 });
