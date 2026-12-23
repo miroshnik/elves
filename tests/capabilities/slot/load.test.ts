@@ -164,7 +164,7 @@ describe("Прогон во главе очереди ждёт нагрузку 
     const r = start(["--for", String(shell.pid)]);
     expect(await r.done).toBe(0);
     expect(r.out()).toMatch(
-      /^export ELVES_SLOT=\d+-\d+ ELVES_SLOT_CPUS=\d+\n$/,
+      /^export ELVES_SLOT=(\d+-\d+) ELVES_SLOT_CPUS=\d+\ntrap '.* --stop-left \1' EXIT\n$/,
     );
     expect(r.err()).toContain("slot: the machine is overloaded — ");
     // slot вышел, shell скрипта ещё идёт: конца прогона нет

@@ -482,7 +482,7 @@ describe("Скрипт package.json берёт слот своим shell, ком
       new RegExp(`^export ELVES_SLOT=\\d+-${a} ELVES_SLOT_CPUS=\\d+\n`),
     );
     const shape = (out: string, pid: number) =>
-      out.replaceAll(`-${pid}`, "-<shell>").replace(/=\d{15}-/g, "=<time>-");
+      out.replaceAll(`-${pid}`, "-<shell>").replace(/\b\d{15}-/g, "<time>-");
     expect(shape(viaElves.stdout, a!)).toBe(shape(viaSlot.stdout, b!));
   });
 

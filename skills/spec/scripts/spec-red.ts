@@ -28,6 +28,10 @@
  * import or the `.e2e.` name; the app runs from the task's stack, not from the base code — not checked). No Vitest or
  * Jest (epic #906): a file of another runner, a project not on Bun — ○ lines, not checked.
  *
+ * What the run on the base left running — a server a test started — is stopped before the worktree is removed, with a line
+ * about it (leftovers.ts of the slot skill, tests/capabilities/slot/leftovers): a server from a removed directory is
+ * nobody's.
+ *
  * Interruption: a signal to the run's process group (Ctrl-C, a closed session) stops the runner, the worktree is
  * removed; a run killed without that chance (kill -9) left its worktree — the next run removes it (its pid is in the
  * directory name). Codes: 0 — every checked test passes, 1 — a ❌, 2 — a call error (arguments, git, dependencies, the
@@ -35,7 +39,14 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -47,6 +58,7 @@ import {
   projectCommands,
 } from "../../github/scripts/github.ts";
 import type { Io } from "../../github/scripts/github.ts";
+import { leftLines, runMark, stopLeft } from "../../slot/scripts/leftovers.ts";
 import { addedTests } from "./spec-diff.ts";
 import * as L from "./speclib.ts";
 import type { Existing, Test } from "./speclib.ts";
@@ -174,26 +186,44 @@ export function commandOf(
   ];
 }
 
-/** A process in the base's worktree; a signal of the group (the runner killed by it) — interrupted, a timeout — not finished. */
+/**
+ * A process in the base's worktree; a signal of the group (the runner killed by it) — interrupted, a timeout — not
+ * finished. Whatever the outcome, what it left running is stopped. Its output goes to a file, not a pipe: a server a
+ * test left behind would hold the pipe open, and the run would wait for it until the timeout.
+ */
 function run(
   cmd: string[],
   cwd: string,
 ): { status: number | null; out: string } {
-  const r = spawnSync(cmd[0]!, cmd.slice(1), {
-    cwd,
-    encoding: "utf8",
-    timeout: RUN_TIMEOUT_MS,
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  if (r.signal && INTERRUPTS.has(r.signal)) throw new Interrupted(r.signal);
-  if (r.status !== null && INTERRUPTED_CODES.has(r.status))
-    throw new Interrupted(`code ${r.status}`);
+  const { mark, env } = runMark();
+  const dir = mkdtempSync(path.join(os.tmpdir(), "elves-red-output-"));
+  const file = path.join(dir, "output.log");
+  const fd = openSync(file, "w");
+  let r: ReturnType<typeof spawnSync>;
+  let out: string;
+  try {
+    r = spawnSync(cmd[0]!, cmd.slice(1), {
+      cwd,
+      env: { ...process.env, ...env },
+      stdio: ["ignore", fd, fd],
+      timeout: RUN_TIMEOUT_MS,
+    });
+    for (const l of leftLines("spec-red", stopLeft([mark]))) console.log(l);
+    out = readFileSync(file, "utf8");
+  } finally {
+    closeSync(fd);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // before the signal: a timeout stops the run with SIGTERM too
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
     throw new Failure(
       `${cmd.join(" ")} didn't finish in ${RUN_TIMEOUT_MS / 60_000} min`,
     );
+  if (r.signal && INTERRUPTS.has(r.signal)) throw new Interrupted(r.signal);
+  if (r.status !== null && INTERRUPTED_CODES.has(r.status))
+    throw new Interrupted(`code ${r.status}`);
   if (r.error) throw new Failure(`${cmd[0]} didn't start: ${r.error.message}`);
-  return { status: r.status, out: `${r.stdout ?? ""}\n${r.stderr ?? ""}` };
+  return { status: r.status, out };
 }
 
 const tail = (out: string, n = 15) =>
