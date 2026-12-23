@@ -22,7 +22,7 @@ const DEPENDS: Record<string, readonly string[]> = {
   est: ["github"],
   github: [],
   slot: [],
-  spec: ["github"],
+  spec: ["github", "slot"],
   "task-env": [],
 };
 

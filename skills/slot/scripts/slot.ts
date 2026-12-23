@@ -30,8 +30,13 @@
  * duration, the load and the neighbors (tests/capabilities/slot/runs); `--log` sums it up, `--measure` runs one command
  * by 1…N copies at once — how many slots the machine holds.
  *
- * Runs under Bun (`bun slot.ts`), only node: APIs. A project runs it from its package as `elves slot` (bin/elves.ts
- * imports `main` and `HELP`): the queue starts only when this file is the entry point.
+ * What the run left running when it ended — a server a test started and didn't stop — is stopped with a line about it
+ * (leftovers.ts, tests/capabilities/slot/leftovers): the run's processes carry its ticket in ELVES_SLOT. A script's shell
+ * does it by the EXIT trap `--for` prints, so the script ends with nothing left and the line in its output; the detached
+ * process that writes the run log repeats it for a shell that was killed and ran no trap.
+ *
+ * Runs under Bun (`bun slot.ts`). A project runs it from its package as `elves slot` (bin/elves.ts imports `main` and
+ * `HELP`): the queue starts only when this file is the entry point.
  */
 import { spawn } from "node:child_process";
 import {
@@ -47,6 +52,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { groupOf, leftLines, stopLeft, unmarked } from "./leftovers.ts";
+
 /**
  * `--help`, `-h` as the first argument — the rest go to the command (tests/standards/scripts/cli-help): synopsis, what, examples;
  * `elves slot` prints it under its name.
@@ -60,7 +67,9 @@ slot --measure '<command>' [copies]
 Runs the command through sh, the arguments appended to its end, as with bun run; waits while the machine's slots are
 taken by heavy runs, then runs with ELVES_SLOT_CPUS — its share of half of the cores. --for — takes a slot for the shell
 <PID> of a package.json script, held until the shell exits, and prints the export of ELVES_SLOT, ELVES_SLOT_CPUS for
-it — the project's shim runs it: ". .agents/slot.sh && <command>". --capacity — the machine's capacity as one JSON line:
+it — the project's shim runs it: ". .agents/slot.sh && <command>". A process the run started and left in its process group
+is stopped when the run ends, with a line that names it; --for prints an EXIT trap that does it (slot --stop-left <ticket>).
+One that moved to a process group of its own is named, not stopped. --capacity — the machine's capacity as one JSON line:
 slots, cores per slot, the dispatcher's executors and where each comes from. Slots and executors — machine.json of the
 personal configuration ({"slots": N, "executors": M}), otherwise by the cores and memory. No queue in CI and inside a
 slot. A run at the head of the queue also waits while the machine's load average (1 min) is at the limit per core or
@@ -352,6 +361,10 @@ function scriptCommand() {
     : process.env.npm_lifecycle_event;
 }
 
+/** Stops what a run left: its processes carry its ticket in their environment; the lines about it. */
+const leftOf = (ticket: string, group?: number) =>
+  leftLines("slot", stopLeft([`ELVES_SLOT=${ticket}`], group));
+
 /** The command through sh with the environment on top of our own; signals go to it. Exit code — its code, killed by a signal — 128 + number. */
 function run(command: string, env: Record<string, string>) {
   return new Promise<number>((resolve) => {
@@ -428,15 +441,25 @@ export async function finish(
   shell: number,
   file: string,
   start: Omit<RunRecord, "ms" | "load"> & { load: number },
-  overloaded = false,
+  overloaded: boolean,
+  ticket: string,
 ) {
+  // the shell's process group, while there is a shell to ask
+  let group: number | undefined;
+  try {
+    group = groupOf(shell);
+  } catch {
+    /* the sweep says why */
+  }
   while (alive(shell)) await new Promise((r) => setTimeout(r, POLL));
   record(file, {
     ...start,
     ms: Date.now() - start.at,
     load: [start.load, load1()],
   });
-  if (overloaded) process.stderr.write(endLine());
+  // a killed shell ran no trap: what it left is stopped here
+  const left = leftOf(ticket, group ?? shell);
+  if (overloaded) process.stderr.write([...left, endLine()].join("\n"));
 }
 
 /** Runs of all places' logs, oldest first; a broken line is skipped. */
@@ -655,6 +678,18 @@ export async function main(argv: string[]): Promise<number> {
       2
     );
   }
+  // the script's EXIT trap: this process is in the shell's process group
+  if (first === "--stop-left") {
+    if (rest.length !== 1)
+      return (
+        process.stderr.write(
+          `slot: --stop-left takes the run's ticket, got ${rest.join(" ") || "nothing"}\n${HELP}`,
+        ),
+        2
+      );
+    for (const l of leftOf(rest[0]!)) process.stderr.write(`${l}\n`);
+    return 0;
+  }
   const command = [first, ...rest.map(quote)].join(" ");
   // without the queue the command goes at once; a script's shell has nothing to export
   const free = () => (shell ? 0 : run(command, {}));
@@ -794,15 +829,19 @@ export async function main(argv: string[]): Promise<number> {
     held = true;
     // an overloaded run's end line goes to the script's stderr; its stdout the shim reads to its end — never held
     const self = fileURLToPath(import.meta.url);
-    const end = `import(${JSON.stringify(self)}).then((m) => m.finish(${shell}, ${JSON.stringify(log)}, ${JSON.stringify(start)}, ${!!overloaded}))`;
+    const end = `import(${JSON.stringify(self)}).then((m) => m.finish(${shell}, ${JSON.stringify(log)}, ${JSON.stringify(start)}, ${!!overloaded}, ${JSON.stringify(name)}))`;
     spawn(process.execPath, ["--no-env-file", "-e", end], {
       detached: true,
       stdio: ["ignore", "ignore", overloaded ? "inherit" : "ignore"],
+      env: unmarked(process.env),
     }).unref();
+    const trap = [process.execPath, "--no-env-file", self, "--stop-left", name]
+      .map(quote)
+      .join(" ");
     process.stdout.write(
       `export ${Object.entries(env)
         .map(([k, v]) => `${k}=${v}`)
-        .join(" ")}\n`,
+        .join(" ")}\ntrap ${quote(trap)} EXIT\n`,
     );
     return 0;
   }
@@ -814,6 +853,7 @@ export async function main(argv: string[]): Promise<number> {
     load: [start.load, load1()],
     code,
   });
+  for (const l of leftOf(name)) process.stderr.write(`${l}\n`);
   if (overloaded) process.stderr.write(endLine());
   return code;
 }

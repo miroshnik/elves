@@ -13,6 +13,9 @@
  * group hides the rest. Before the breaks — a baseline run of each command: red even without a break, ✅ would prove
  * nothing — code 2 (`--no-baseline` skips it).
  *
+ * What a run left running — a server its test started — is stopped when it ends, with a line about it (leftovers.ts of
+ * the slot skill, tests/capabilities/slot/leftovers).
+ *
  * Rollback: after the run; on SIGINT, SIGTERM, SIGHUP the test command is killed together with its processes and the
  * file is restored. For an abort with no chance of rollback (kill -9, a closed session) a journal is written before the
  * break (`.git/spec-break.json`, outside git — `.spec-break.json`), and the next run or `--restore` restores the file
@@ -24,6 +27,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+
+import { leftLines, runMark, stopLeft } from "../../slot/scripts/leftovers.ts";
 
 const USAGE = [
   "spec-break --file <file> --find <fragment> --replace <replacement> [--name <name>] [--no-baseline] -- <test command…>",
@@ -125,11 +130,18 @@ function undo(): void {
 function run(cmd: Command): Promise<{ code: number; tail: string }> {
   return new Promise((resolve, reject) => {
     const out: string[] = [];
+    const { mark, env } = runMark();
     const p = spawn(cmd[0]!, cmd.slice(1), {
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...env },
     });
     child = p;
+    // on exit, not on close: what the run left may hold its output open
+    p.on("exit", () => {
+      for (const l of leftLines("spec-break", stopLeft([mark], p.pid)))
+        console.log(l);
+    });
     const keep = (d: Buffer) => {
       out.push(d.toString("utf8"));
       if (out.length > 200) out.splice(0, out.length - 200);

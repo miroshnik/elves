@@ -42,6 +42,10 @@
  * tests/standards/scripts/package-manager), from the git root. The details of a failed check — its output without the lines of
  * passed tests, the last DETAIL lines, and the file with the whole output.
  *
+ * What a check left running — a server its test started and didn't stop — is stopped when the check ends or the run is
+ * interrupted (leftovers.ts of the slot skill, tests/capabilities/slot/leftovers), with a line under the check's, green too; a
+ * script in the queue does it itself, and its line comes from the check's output.
+ *
  * The machine slept while the failed checks ran (macOS, `pmset -g log`; the github skill's sleep.ts, #930) — the summary
  * line names the sleep and its length: the tests failed by timeout are the sleep, the next step is the same run.
  *
@@ -66,6 +70,13 @@ import { parseArgs } from "node:util";
 import { projectCommands } from "../../github/scripts/github.ts";
 import locale from "../../github/scripts/locale.ts";
 import { sleepLine } from "../../github/scripts/sleep.ts";
+import {
+  leftLines,
+  leftLinesIn,
+  runMark,
+  stopLeft,
+} from "../../slot/scripts/leftovers.ts";
+import type { Left } from "../../slot/scripts/leftovers.ts";
 import { git, marksOf } from "./green.ts";
 import type { Call, Marks } from "./green.ts";
 
@@ -353,7 +364,8 @@ function runChecks(
 /** The checks without a result yet, and their processes: what an interrupted run names and stops. */
 interface Running {
   pending: Set<Check>;
-  children: Set<ChildProcess>;
+  /** Each check's process and the mark of everything it starts. */
+  children: Map<ChildProcess, string>;
   /** A check finished — before its promise: an interruption right after it keeps the mark. */
   finished: (o: Outcome) => void;
 }
@@ -370,8 +382,10 @@ function runCheck(
 ): Promise<Outcome> {
   const [cmd, ...args] = command(root, check) as [string, ...string[]];
   const start = Date.now();
+  const { mark, env } = runMark();
   return new Promise((resolve) => {
     let output = "";
+    let left: Left = { stopped: [], away: [] };
     const done = (code: number | string) => {
       const none = check.script === CLAIMS && code === NOT_COMPARED;
       const outer = check.label === FMT ? outerFmt(root) : undefined;
@@ -388,7 +402,15 @@ function runCheck(
         (check.label === FMT && !outer && !v.ok && formatText(output)) ||
         v.text;
       const line = `${none ? "○" : v.ok ? "✅" : "❌"} ${nameOf(check)} — ${text} [${seconds(Date.now() - start)}]`;
-      process.stdout.write(line + "\n");
+      // the queue's own lines are in the check's output; what runs on after them isn't named twice
+      const queue = leftLinesIn(plain(output));
+      const away = left.away.filter(
+        (p) => !queue.some((l) => l.includes(` ${p.pid} `)),
+      );
+      const about = [...queue, ...leftLines("precommit", { ...left, away })];
+      process.stdout.write(
+        [line, ...about.map((l) => `  ${l}`), ""].join("\n"),
+      );
       const outcome = {
         check,
         ok: v.ok,
@@ -406,9 +428,11 @@ function runCheck(
     const p = spawn(cmd, args, {
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, ...check.env },
+      env: { ...process.env, ...check.env, ...env },
     });
-    running.children.add(p);
+    running.children.set(p, mark);
+    // on exit, not on close: what the check left may hold its output open
+    p.on("exit", () => (left = stopLeft([mark])));
     p.stdout.on("data", (d) => (output += d));
     p.stderr.on("data", (d) => (output += d));
     p.on("error", (e) => done(`not started: ${e.message}`));
@@ -612,7 +636,7 @@ export async function main(argv: string[]): Promise<number> {
     claims !== null && !(claimsGreen && !claimsGreen.changed.length);
   const running: Running = {
     pending: new Set(claimsDue ? [...run, claims] : run),
-    children: new Set(),
+    children: new Map(),
     finished: (o) => {
       if (!o.ok || o.none) return;
       green.add(o.check);
@@ -627,11 +651,12 @@ export async function main(argv: string[]): Promise<number> {
     },
   };
   const interrupted = (signal: (typeof SIGNALS)[number]) => {
-    for (const p of running.children) p.kill(signal);
+    for (const p of running.children.keys()) p.kill(signal);
     rmSync(logs, { recursive: true, force: true });
     console.log(
       `precommit: interrupted by ${signal} — no result: ${[...running.pending].map(nameOf).join(", ")}`,
     );
+    stopLeft([...running.children.values()]);
     process.exit(128 + os.constants.signals[signal]);
   };
   for (const s of SIGNALS) process.on(s, interrupted);
