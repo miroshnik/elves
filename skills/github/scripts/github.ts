@@ -6631,7 +6631,8 @@ export function cmdBatchRelease(io: Io, slug: string, named?: string): number {
 /**
  * The release PR opened (`none` → `open`, #649): the tasks merged into the batch (`batchTasks`), the batch branch
  * rebased onto a fresh origin/<base> in a temporary worktree and pushed with `--force-with-lease` (on it already — no
- * rebase; a conflict — a `!` line and null, the branch unchanged), the PR into the default branch: the title — a
+ * rebase; a conflict — a `!` line and null, the branch unchanged; outside auto — not pushed: the `git push` as a separate
+ * command, null, a repeat goes on from the pushed branch, #1008), the PR into the default branch: the title — a
  * conventional commit by the heaviest task type, the body — the lead, the batch's spec-diff (`specDiffOf`) and «Closes
  * #N» of each task: the merge closes them, and `task close` finds the release PR linked. The live executors' open PRs
  * into the batch aren't in it (question 2 of epic #645 — they aren't stopped): `○` lines; their `pr premerge` holds the
@@ -6713,15 +6714,23 @@ function openRelease(
     });
     if (rebasedHead === null) return null;
     head = rebasedHead;
-    const pushed = git(
-      io,
-      io.cwd,
+    const push = [
       "push",
-      "-q",
       `--force-with-lease=refs/heads/${batch}:${old}`,
       "origin",
       `${head}:refs/heads/${batch}`,
-    );
+    ];
+    // the rebased commits are new on origin: outside auto their push is the owner's to allow, as a task branch's
+    if (!locale.autoProject(io.cwd ?? process.cwd())) {
+      io.out(
+        `○ ${batch} rebased onto origin/${base} (${onto.slice(0, 7)}), not pushed: ${old.slice(0, 7)} → ${head.slice(0, 7)}`,
+      );
+      io.out(
+        nextLine(STEP.push("", push, readyIn(slug)("batch", "release", batch))),
+      );
+      return null;
+    }
+    const pushed = git(io, io.cwd, ...push, "-q");
     if (pushed.status !== 0)
       throw new GhError(
         `git push --force-with-lease origin ${batch}: ${why(pushed)}`,
@@ -8978,13 +8987,19 @@ function finishWait(
   };
 }
 
+/** What the task branch needs on origin (`pushPlan`): the push's git arguments — none when it is there; or a stop. */
+type PushPlan =
+  | { refused: string }
+  | { head: string; remote: string; push: string[] | null; lease: boolean };
+
 /**
  * The task branch on origin: already there — nothing; origin behind — a push; origin has the same commits rebased (a
  * conflict resolved by a rebase, every origin commit is in HEAD by its patch — `git cherry`) — `--force-with-lease` on
- * that very origin head; origin has commits that aren't here — someone else's work: a stop. No `-u`: the upstream is a
- * write to the `.git/config` shared with parallel worktrees (#438), and nothing here needs it. A reason — the stop.
+ * that very origin head; origin has commits that aren't here — someone else's work: a stop, its reason. No `-u`: the
+ * upstream is a write to the `.git/config` shared with parallel worktrees (#438), and nothing here needs it. Only the
+ * plan: `task finish` runs it in an auto project, outside auto it is the agent's own command (`STEP.push`, #1008).
  */
-function pushTaskBranch(io: Io, branch: string): string | null {
+function pushPlan(io: Io, branch: string): PushPlan {
   const rev = (ref: string) =>
     git(
       io,
@@ -9004,11 +9019,7 @@ function pushTaskBranch(io: Io, branch: string): string | null {
   );
   const head = rev("HEAD");
   const remote = rev(`refs/remotes/origin/${branch}`);
-  if (remote === head)
-    return (
-      io.out(`= branch ${branch} is on origin (${head.slice(0, 7)})`),
-      null
-    );
+  if (remote === head) return { head, remote, push: null, lease: false };
   let lease: string[] = [];
   if (
     remote &&
@@ -9019,24 +9030,18 @@ function pushTaskBranch(io: Io, branch: string): string | null {
       cherry.status !== 0 ||
       cherry.stdout.split("\n").some((l) => l.startsWith("+"))
     ) {
-      return `origin/${branch} has commits that aren't in this checkout — someone else's work or an older line: git log HEAD..origin/${branch}; take them (git rebase origin/${branch}) or, if they are yours and dropped on purpose, git push --force-with-lease yourself`;
+      return {
+        refused: `origin/${branch} has commits that aren't in this checkout — someone else's work or an older line: git log HEAD..origin/${branch}; take them (git rebase origin/${branch}) or, if they are yours and dropped on purpose, git push --force-with-lease yourself`,
+      };
     }
     lease = [`--force-with-lease=refs/heads/${branch}:${remote}`];
   }
-  const pushed = git(
-    io,
-    io.cwd,
-    "push",
-    "-q",
-    ...lease,
-    "origin",
-    `HEAD:refs/heads/${branch}`,
-  );
-  if (pushed.status !== 0) return `git push origin ${branch}: ${why(pushed)}`;
-  io.out(
-    `+ branch ${branch} pushed${lease.length ? " (rebased: --force-with-lease)" : ""}: ${remote ? `${remote.slice(0, 7)} → ` : ""}${head.slice(0, 7)}`,
-  );
-  return null;
+  return {
+    head,
+    remote,
+    push: ["push", ...lease, "origin", `HEAD:refs/heads/${branch}`],
+    lease: lease.length > 0,
+  };
 }
 
 /** The lines around `task finish`'s own section of the PR body (#1008) — comments, GitHub doesn't show them. */
@@ -9067,11 +9072,12 @@ function withOwnSection(was: string, own: string): string {
  * The tail of a task from its committed branch to its close in one resumable command (#668): the tail took a median
  * of 18 turns at the peak context, ≈19 of them the flow's own mechanics. Each call does what is ready within
  * `--timeout`, prints the state and the next step, and a repeat goes on from where it stopped — the state is GitHub's and
- * git's, plus two marks (`FinishMarks`). Before the merge: the branch pushed, the PR (the title — a conventional commit:
- * `--title`, otherwise the branch type's first commit; the body — spec-diff and `Closes #N` in a section of its own; an
- * existing PR — that section updated, `withOwnSection`), decision labels (`pr labels`), a PR opened in Claude Code — a stop with the `set_monitor` step (Auto-fix off,
- * #866), the CI wait (ci-wait), `pr premerge` — then the merge command: the
- * merge stays a separate `gh pr merge <N> --rebase` call — the owner's permission rule in auto mode matches it
+ * git's, plus two marks (`FinishMarks`). Before the merge: the branch pushed — outside auto a stop with the `git push`
+ * as a separate command (#1008: Claude Code asks the owner by its text and doesn't see a push inside the script); the PR
+ * (the title — a conventional commit: `--title`, otherwise the branch type's first commit; the body — spec-diff and
+ * `Closes #N` in a section of its own; an existing PR — that section updated, `withOwnSection`), decision labels
+ * (`pr labels`), a PR opened in Claude Code — a stop with the `set_monitor` step (Auto-fix off, #866), the CI wait
+ * (ci-wait), `pr premerge` — then the merge command: the merge stays a separate `gh pr merge <N> --rebase` call — the owner's permission rule in auto mode matches it
  * (claude/CLAUDE.md). After the merge (the task is open or already closed by «Closes #N» — the tail is over only by
  * `task close`'s Status Done and actual, #761): the deploy wait on the merge SHA, the epic refresh's mechanics and its subagent's
  * prompt, `task close` once its report is on the epic. A PR into a batch branch (#676): no CI to wait for, and
@@ -9148,6 +9154,11 @@ export function cmdTaskFinish(
     throw new GhError(
       `task finish runs from a checkout of ${slug}: the current directory is not one`,
     );
+  const auto = locale.autoProject(io.cwd ?? process.cwd());
+  /** What the next call does with a rebased branch — the hint of the steps that rebase. */
+  const rebased = auto
+    ? "(it pushes the rebased branch with --force-with-lease)"
+    : "(it prints the git push --force-with-lease of the rebased branch)";
   const found = unlinkedPrs(io, slug, number);
   const prs = [...issue.prs, ...found.prs, ...found.batched].filter(
     (p, k, all) => all.findIndex((x) => x.number === p.number) === k,
@@ -9228,16 +9239,30 @@ export function cmdTaskFinish(
     return stop(
       `! ${applied} ${applied > 1 ? "commits" : "commit"} of ${branch} ${applied > 1 ? "are" : "is"} in origin/${base} already by the changes (a released batch's, a merged PR's) — the PR would take its title and decision labels from them`,
       fix(
-        `git rebase origin/${base} (it drops them), then ${again} (it pushes the rebased branch with --force-with-lease)`,
+        `git rebase origin/${base} (it drops them), then ${again} ${rebased}`,
       ),
     );
   }
-  const refused = pushTaskBranch(io, branch);
-  if (refused)
+  const plan = pushPlan(io, branch);
+  const refused = (reason: string) =>
+    stop(`! ${reason}`, fix(`the fix the line above names, then ${again}`));
+  if ("refused" in plan) return refused(plan.refused);
+  const moved = `${plan.remote ? `${plan.remote.slice(0, 7)} → ` : ""}${plan.head.slice(0, 7)}`;
+  if (!plan.push)
+    io.out(`= branch ${branch} is on origin (${plan.head.slice(0, 7)})`);
+  else if (!auto)
     return stop(
-      `! ${refused}`,
-      fix(`the fix the line above names, then ${again}`),
+      `○ branch ${branch} ${plan.lease ? "is rebased, origin has it as it was" : plan.remote ? "is behind on origin" : "isn't on origin"}: ${moved}`,
+      STEP.push("", plan.push, again),
     );
+  else {
+    const pushed = git(io, io.cwd, ...plan.push, "-q");
+    if (pushed.status !== 0)
+      return refused(`git push origin ${branch}: ${why(pushed)}`);
+    io.out(
+      `+ branch ${branch} pushed${plan.lease ? " (rebased: --force-with-lease)" : ""}: ${moved}`,
+    );
+  }
 
   const spec = specDiffOf(io, base, "HEAD", "the PR");
   const own = [...(spec ? [spec] : []), `Closes #${number}`].join("\n\n");
@@ -9313,7 +9338,7 @@ export function cmdTaskFinish(
       return stop(
         `❌ the CI of PR #${pr} didn't finish — ${ci.result}`,
         fix(
-          `a conflict with ${base} — git fetch origin ${base}, git rebase origin/${base}, resolve, ${PRECOMMIT}, then ${again} (it pushes the rebased branch with --force-with-lease); otherwise — the reason above, then ${again}`,
+          `a conflict with ${base} — git fetch origin ${base}, git rebase origin/${base}, resolve, ${PRECOMMIT}, then ${again} ${rebased}; otherwise — the reason above, then ${again}`,
         ),
       );
     }
@@ -9342,7 +9367,7 @@ export function cmdTaskFinish(
     STEP.merge(
       "",
       pr,
-      locale.autoProject(io.cwd ?? process.cwd()),
+      auto,
       `${again}${isBatchBranch(base) ? "" : " — in the background: it waits for the deploy"}`,
     ),
   );
@@ -9771,9 +9796,20 @@ const STEP = {
     next: `${PRECOMMIT}, git commit, then ${finish}`,
     who: "agent",
   }),
-  finish: (state: string, finish: string): NextStep => ({
+  /** `pushed` — the branch is on origin already: outside auto the push is a step of its own (`push`). */
+  finish: (state: string, finish: string, pushed: boolean): NextStep => ({
     state,
-    next: `${finish} in the background — it pushes the branch, opens the PR, waits for its CI and runs pr premerge`,
+    next: `${finish} in the background — it ${pushed ? "" : "pushes the branch, "}opens the PR, waits for its CI and runs pr premerge`,
+    who: "agent",
+  }),
+  /**
+   * A push of commits outside auto (#1008): `permissions.ask` of the project's .claude/settings.json asks the owner by the
+   * command's text — a push the script does itself goes past it, as a merge would. The agent's step, as `git commit` is:
+   * the app asks, a question in the chat would be a second one. `push` — git's arguments.
+   */
+  push: (state: string, push: string[], then: string): NextStep => ({
+    state,
+    next: `${["git", ...push].map(shellArg).join(" ")} — a separate call: the project is without auto, Claude Code asks the owner by its text; then ${then}`,
     who: "agent",
   }),
   ciWait: (state: string, finish: string): NextStep => ({
@@ -10211,15 +10247,20 @@ function nextOf(io: Io, slug: string, number: number, i: Any): NextStep {
     `+refs/heads/${base}:refs/remotes/origin/${base}`,
   );
   const cherry = git(io, io.cwd, "cherry", `origin/${base}`, "HEAD");
-  const commits =
+  const marked = (sign: string) =>
     cherry.status === 0
-      ? cherry.stdout.split("\n").filter((l) => l.startsWith("+")).length
+      ? cherry.stdout.split("\n").filter((l) => l.startsWith(sign)).length
       : 0;
-  if (commits)
-    return STEP.finish(
-      `branch ${current}: ${plural(commits, "commit", "commits")} past origin/${base}, no PR`,
-      finish,
-    );
+  const commits = marked("+");
+  if (commits) {
+    const state = `branch ${current}: ${plural(commits, "commit", "commits")} past origin/${base}, no PR`;
+    // commits already in the base — task finish names their rebase before any push
+    if (auto || marked("-")) return STEP.finish(state, finish, false);
+    const plan = pushPlan(io, current);
+    return "push" in plan && plan.push
+      ? STEP.push(state, plan.push, finish)
+      : STEP.finish(state, finish, true);
+  }
   return STEP.work(
     `branch ${current}: no commits past origin/${base} yet`,
     finish,
@@ -12955,8 +12996,9 @@ Examples:
 
 Takes the committed branch to the closed task; resumable — each call does what is ready within --timeout (${FINISH_TIMEOUT} s by
 default), a repeat goes on from there. Before the merge: push, the PR with the spec-diff body and its labels, the CI wait,
-pr premerge; it doesn't merge — the step it prints is a separate gh pr merge <PR> --rebase. In the PR body it
-rewrites only its own section, between the elves:task-finish comments. After the merge: the deploy wait, the epic refresh, task close. A
+pr premerge; it doesn't merge — the step it prints is a separate gh pr merge <PR> --rebase, and in a project without auto it
+doesn't push either: a separate git push. In the PR body it rewrites only its own section, between the elves:task-finish
+comments. After the merge: the deploy wait, the epic refresh, task close. A
 PR into the dispatcher's batch waits for no CI and ends with its merge. --title — the PR's, otherwise the first commit of
 the branch's type.
 Codes: 0 — finished, 1 — stopped, the Next line says on what (out of time — the same call again), 2 — an error. A
