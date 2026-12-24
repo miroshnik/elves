@@ -9779,6 +9779,9 @@ describe("task finish доводит задачу от ветки до закр�
     "RESULT: TIMEOUT 3/5 done",
     "RESULT: ERROR conflict with main",
   ];
+  /** Участок `task finish` в теле PR (#1008) — между его строками, на GitHub они не видны. */
+  const own = (text: string) =>
+    `<!-- elves:task-finish -->\n${text}\n<!-- /elves:task-finish -->`;
   /** Чекаут на ветке задачи с одним коммитом, как после проверок перед коммитом. */
   function onBranch(
     branch = "feat/49-invoice-export",
@@ -9802,6 +9805,7 @@ describe("task finish доводит задачу от ветки до закр�
       deploy?: number[];
       config?: string;
       env?: Record<string, string>;
+      spec?: string;
     },
   ) {
     const waits: string[][] = [];
@@ -9819,7 +9823,7 @@ describe("task finish доводит задачу от ветки до закр�
       }
       if (cmd === "bun")
         return a.some((x) => x.endsWith("spec-diff.ts"))
-          ? { status: 0, stdout: `${SPEC}\n`, stderr: "" }
+          ? { status: 0, stdout: `${o.spec ?? SPEC}\n`, stderr: "" }
           : (isTaskEnv(a) ? stacks.push(taskEnvArgs(a)) : est.push(a),
             { status: 0, stdout: "", stderr: "" });
       return realRun(cmd, a, cwd);
@@ -9861,7 +9865,7 @@ describe("task finish доводит задачу от ветки до закр�
         title: "feat(github): экспорт счёта в PDF",
         head: "feat/49-invoice-export",
         base: "main",
-        body: `${SPEC}\n\nCloses #49\n`,
+        body: `${own(`${SPEC}\n\nCloses #49`)}\n`,
       },
     ]);
     expect(
@@ -9876,6 +9880,70 @@ describe("task finish доводит задачу от ветки до закр�
     expect(r.last).toStartWith(
       "Next: waits for the owner — the «yes» to the merge of PR #1 (the project is without auto), then gh pr merge 1 --rebase — a separate call",
     );
+  });
+
+  /**
+   * #1008: команду за хвост зовут несколько раз, и каждый вызов заменял тело PR своим — абзац «что меняется и зачем»,
+   * дописанный между вызовами, исполнитель возвращал дважды. Своё `task finish` держит отдельным участком тела.
+   */
+  it("Повторный `task finish` сохраняет текст, который дописан в описание PR, и обновляет в нём только раздел спеки и `Closes #N`", () => {
+    const f = new FakeGitHub(REC);
+    const { work } = onBranch();
+    finish(f, ["49"], { cwd: work, ci: [2] });
+    const patched = () => f.rest.filter((x) => x.method === "PATCH").length;
+    // текст — до участка и после него; веб-форма GitHub отдаёт тело с CRLF
+    const why = "Счёт выгружают в PDF: его ждёт бухгалтерия.";
+    const signed = "Проверено на счёте за ноябрь.";
+    f.prs[1]!.body = `${why}\n\n${f.prs[1]!.body}\n${signed}\n`.replaceAll(
+      "\n",
+      "\r\n",
+    );
+    const same = finish(f, ["49"], { cwd: work, ci: [2] });
+    expect(same.out).toContain("= PR #1 into main: the body is current");
+    expect(patched()).toBe(0);
+    // спека PR сменилась — меняется только участок
+    const spec = `${SPEC}\n+ экспорт счёта в CSV`;
+    const r = finish(f, ["49"], { cwd: work, spec });
+    expect(r.out).toContain(
+      "+ PR #1 into main: the body updated — spec-diff and Closes #49, the rest of its text as it was",
+    );
+    expect(f.prs[1]!.body).toBe(
+      `${why}\n\n${own(`${spec}\n\nCloses #49`)}\n\n${signed}\n`,
+    );
+    expect(patched()).toBe(1);
+    // тело заменили целиком, без участка: он встаёт после текста, Closes #N — снова в теле
+    f.prs[1]!.body = why;
+    finish(f, ["49"], { cwd: work, spec });
+    expect(f.prs[1]!.body).toBe(`${why}\n\n${own(`${spec}\n\nCloses #49`)}\n`);
+    // PR, открытый до участков: то же самое своё в теле становится участком на месте, а не вторым разделом спеки
+    f.prs[1]!.body = `${spec}\n\nCloses #49\n\n${signed}\n`;
+    finish(f, ["49"], { cwd: work, spec });
+    expect(f.prs[1]!.body).toBe(
+      `${own(`${spec}\n\nCloses #49`)}\n\n${signed}\n`,
+    );
+  });
+
+  it("участок `task finish` без одной из своих строк — текст вокруг него не пропадает", () => {
+    const f = new FakeGitHub(REC);
+    const { work } = onBranch();
+    finish(f, ["49"], { cwd: work, ci: [2] });
+    const [start, end] = own("\n").split(/\n+/) as [string, string];
+    const section = own(`${SPEC}\n\nCloses #49`);
+    for (const torn of [
+      `${start}\nтекст под началом`,
+      `текст над концом\n${end}`,
+      `${end}\nтекст между\n${start}`,
+    ]) {
+      f.prs[1]!.body = torn;
+      finish(f, ["49"], { cwd: work, ci: [2] });
+      expect(f.prs[1]!.body).toBe(`${torn}\n\n${section}\n`);
+      // и дальше обновляется он, а не всё от уцелевшей строки
+      const spec = `${SPEC}\n+ ещё`;
+      finish(f, ["49"], { cwd: work, ci: [2], spec });
+      expect(f.prs[1]!.body).toBe(
+        `${torn}\n\n${own(`${spec}\n\nCloses #49`)}\n`,
+      );
+    }
   });
 
   /**
@@ -10252,7 +10320,7 @@ describe("task finish доводит задачу от ветки до закр�
         title: "fix(github): задача после выпуска",
         head: "fix/49-after-release",
         base: "main",
-        body: "Closes #49\n",
+        body: `${own("Closes #49")}\n`,
       },
     ]);
     // ветка пачки удалена с origin, PR выпуска среди последних нет — тоже выпущена
@@ -10276,7 +10344,7 @@ describe("task finish доводит задачу от ветки до закр�
         title: "fix(github): задача после выпуска",
         head: "fix/49-after-release",
         base: BATCH,
-        body: "Closes #49\n",
+        body: `${own("Closes #49")}\n`,
       },
     ]);
   });
@@ -10328,7 +10396,7 @@ describe("task finish доводит задачу от ветки до закр�
         title: "fix(github): задача после выпуска",
         head: "fix/49-after-release",
         base: "main",
-        body: "Closes #49\n",
+        body: `${own("Closes #49")}\n`,
       },
     ]);
   });
@@ -10402,7 +10470,7 @@ describe("task finish доводит задачу от ветки до закр�
         title: "fix(github): переделка экспорта",
         head: REDO,
         base: "main",
-        body: `${SPEC}\n\nCloses #49\n`,
+        body: `${own(`${SPEC}\n\nCloses #49`)}\n`,
       },
     ]);
     expect(git(work, "ls-remote", "--heads", "origin", REDO)).toStartWith(
