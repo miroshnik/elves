@@ -9039,13 +9039,37 @@ function pushTaskBranch(io: Io, branch: string): string | null {
   return null;
 }
 
+/** The lines around `task finish`'s own section of the PR body (#1008) — comments, GitHub doesn't show them. */
+const OWN_START = "<!-- elves:task-finish -->";
+const OWN_END = "<!-- /elves:task-finish -->";
+
+/**
+ * The PR body with `own` — the spec-diff and «Closes #N» — in `task finish`'s section (#1008): the command is called
+ * several times for one tail, and each call replaced the whole body, the paragraph written between them with it. Only the
+ * section changes, the text around it stays. No section — a PR opened by hand or before it, a body replaced whole: the
+ * same `own` standing in the text becomes the section in place, otherwise the section goes after the text. The section is
+ * the last end line with the nearest start line before it: a line lost in an edit costs a second section, not the text.
+ */
+function withOwnSection(was: string, own: string): string {
+  const body = was.replace(/\r\n/g, "\n");
+  const section = `${OWN_START}\n${own}\n${OWN_END}`;
+  const put = (from: number, to: number) =>
+    body.slice(0, from) + section + body.slice(to);
+  const end = body.lastIndexOf(OWN_END);
+  const start = end < 0 ? -1 : body.lastIndexOf(OWN_START, end);
+  if (start >= 0) return put(start, end + OWN_END.length);
+  const at = `\n${body}\n`.indexOf(`\n${own}\n`);
+  if (at >= 0) return put(at, at + own.length);
+  return `${body.trim() ? `${body.trimEnd()}\n\n` : ""}${section}\n`;
+}
+
 /**
  * The tail of a task from its committed branch to its close in one resumable command (#668): the tail took a median
  * of 18 turns at the peak context, ≈19 of them the flow's own mechanics. Each call does what is ready within
  * `--timeout`, prints the state and the next step, and a repeat goes on from where it stopped — the state is GitHub's and
  * git's, plus two marks (`FinishMarks`). Before the merge: the branch pushed, the PR (the title — a conventional commit:
- * `--title`, otherwise the branch type's first commit; the body — spec-diff and `Closes #N`; an existing PR — its body
- * updated), decision labels (`pr labels`), a PR opened in Claude Code — a stop with the `set_monitor` step (Auto-fix off,
+ * `--title`, otherwise the branch type's first commit; the body — spec-diff and `Closes #N` in a section of its own; an
+ * existing PR — that section updated, `withOwnSection`), decision labels (`pr labels`), a PR opened in Claude Code — a stop with the `set_monitor` step (Auto-fix off,
  * #866), the CI wait (ci-wait), `pr premerge` — then the merge command: the
  * merge stays a separate `gh pr merge <N> --rebase` call — the owner's permission rule in auto mode matches it
  * (claude/CLAUDE.md). After the merge (the task is open or already closed by «Closes #N» — the tail is over only by
@@ -9216,12 +9240,14 @@ export function cmdTaskFinish(
     );
 
   const spec = specDiffOf(io, base, "HEAD", "the PR");
-  const body = `${[...(spec ? [spec] : []), `Closes #${number}`].join("\n\n")}\n`;
+  const own = [...(spec ? [spec] : []), `Closes #${number}`].join("\n\n");
   let pr: number;
   if (open) {
     pr = open.number;
     const now = restCall(io, ["api", `repos/${slug}/pulls/${pr}`]);
-    if ((now.body ?? "").trim() === body.trim())
+    const was: string = now.body ?? "";
+    const body = withOwnSection(was, own);
+    if (body.trim() === was.replace(/\r\n/g, "\n").trim())
       io.out(`= PR #${pr} into ${base}: the body is current`);
     else {
       rest(io, `repos/${slug}/pulls/${pr}`, {
@@ -9229,7 +9255,7 @@ export function cmdTaskFinish(
         payload: { body },
       });
       io.out(
-        `+ PR #${pr} into ${base}: the body updated — spec-diff and Closes #${number}`,
+        `+ PR #${pr} into ${base}: the body updated — spec-diff and Closes #${number}, the rest of its text as it was`,
       );
     }
   } else {
@@ -9249,7 +9275,7 @@ export function cmdTaskFinish(
       );
     const created = rest(io, `repos/${slug}/pulls`, {
       method: "POST",
-      payload: { title, head: branch, base, body },
+      payload: { title, head: branch, base, body: withOwnSection("", own) },
     });
     pr = created.number;
     io.out(
@@ -12929,7 +12955,8 @@ Examples:
 
 Takes the committed branch to the closed task; resumable — each call does what is ready within --timeout (${FINISH_TIMEOUT} s by
 default), a repeat goes on from there. Before the merge: push, the PR with the spec-diff body and its labels, the CI wait,
-pr premerge; it doesn't merge — the step it prints is a separate gh pr merge <PR> --rebase. After it: the deploy wait, the epic refresh, task close. A
+pr premerge; it doesn't merge — the step it prints is a separate gh pr merge <PR> --rebase. In the PR body it
+rewrites only its own section, between the elves:task-finish comments. After the merge: the deploy wait, the epic refresh, task close. A
 PR into the dispatcher's batch waits for no CI and ends with its merge. --title — the PR's, otherwise the first commit of
 the branch's type.
 Codes: 0 — finished, 1 — stopped, the Next line says on what (out of time — the same call again), 2 — an error. A
