@@ -1389,8 +1389,9 @@ describe("task status берёт в работу одну задачу на се
   });
 });
 
-// чекаут сессии — worktree от origin/main с upstream, как его заводит инструмент: .git/config — общий с основным чекаутом
-function worktree(name = REPO) {
+// чекаут сессии — worktree от origin/main с upstream, как его заводит инструмент: .git/config — общий с основным чекаутом;
+// `auto` — режим проекта в его манифесте
+function worktree(name = REPO, auto = false) {
   const { dir, cleanup } = tmpDir();
   temp.push(cleanup);
   const origin = path.join(dir, `${name}.git`);
@@ -1400,7 +1401,10 @@ function worktree(name = REPO) {
   mkdirSync(main);
   const repo = gitRepo(main);
   repo.commit(
-    { "README.md": "x\n", ".agents/elves.json": '{ "language": "ru" }\n' },
+    {
+      "README.md": "x\n",
+      ".agents/elves.json": `${JSON.stringify({ language: "ru", ...(auto ? { auto } : {}) })}\n`,
+    },
     "init",
   );
   repo.git("remote", "add", "origin", origin);
@@ -5651,14 +5655,17 @@ const headLines = (out: string) =>
 const marker = (config: string, id = SESSION) =>
   path.join(config, "dispatchers", id);
 /** Папка проекта диспетчера — чекаут на main с origin репозитория; `batch` — настройка проекта в .agents/elves.json. */
-function batchProjectDir(batch: boolean) {
+function batchProjectDir(batch: boolean, auto = false) {
   const c = checkout("fix/49-x", { merged: false });
   temp.push(c.cleanup);
   git(c.work, "switch", "-q", "main");
   writeTree(c.work, {
     ".agents/elves.json":
-      JSON.stringify({ language: "ru", ...(batch ? { batch: true } : {}) }) +
-      "\n",
+      JSON.stringify({
+        language: "ru",
+        ...(batch ? { batch: true } : {}),
+        ...(auto ? { auto } : {}),
+      }) + "\n",
   });
   return c.work;
 }
@@ -6365,8 +6372,8 @@ const posted = (f: FakeGitHub) =>
     .map((r) => r.payload);
 const pull = (n: number) => `#${n} https://github.com/${REPO}/pull/${n}`;
 /** Проект с пачками и первый запуск очереди: ветка пачки на origin — `batch/<день>-1`; `files` — коммит в main до неё. */
-function started(files: Record<string, string> = {}) {
-  const work = batchProjectDir(true);
+function started(files: Record<string, string> = {}, auto = false) {
+  const work = batchProjectDir(true, auto);
   if (Object.keys(files).length) {
     writeTree(work, files);
     git(work, "add", ...Object.keys(files));
@@ -6508,7 +6515,7 @@ describe("Выпуск пачки — один PR в main", () => {
   });
 
   it("ветка пачки перед PR ребейзится на origin/main", () => {
-    const { work, f, config, name } = started();
+    const { work, f, config, name } = started({}, true);
     mergeIntoBatch(
       work,
       name,
@@ -6548,6 +6555,48 @@ describe("Выпуск пачки — один PR в main", () => {
       `= the release PR ${pull(301)} of ${name} is open`,
     );
     expect(posted(f)).toHaveLength(1);
+  });
+
+  /**
+   * #1008: ребейз пачки — коммиты с новыми SHA, а их push изнутри скрипта правило `Bash(git push *)` проекта без auto не
+   * видит. Поэтому push — отдельной командой; ветку пачки от main (`task queue`) и уборку влитых веток скрипт пушит сам.
+   */
+  it("В проекте без `auto` `batch release` не пушит ребейзнутую пачку сам: печатает `git push`, а после него открывает PR выпуска", () => {
+    const { work, f, config, name } = started();
+    mergeIntoBatch(
+      work,
+      name,
+      "feat/47-export",
+      "export.txt",
+      "feat(github): экспорт",
+    );
+    f.prs[300] = batchPr(47, "feat/47-export", name);
+    const main = commitFile(work, "hotfix.txt", "fix: хотфикс");
+    git(work, "push", "-q", "origin", "main");
+    const before = git(work, "rev-parse", `origin/${name}`);
+    const onOrigin = () =>
+      git(work, "ls-remote", "origin", `refs/heads/${name}`).split("\t")[0]!;
+    const r = release(f, work, config);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(1);
+    expect(onOrigin()).toBe(before);
+    expect(posted(f)).toEqual([]);
+    expect(r.out).toContain(
+      `○ ${name} rebased onto origin/main (${main.slice(0, 7)}), not pushed: ${before.slice(0, 7)} → `,
+    );
+    const step = new RegExp(
+      `^Next: (git push --force-with-lease=refs/heads/${name}:${before} origin ([0-9a-f]{40}):refs/heads/${name}) — a separate call: the project is without auto, Claude Code asks the owner by its text; then bun --no-env-file \\S+github\\.ts batch release ${name} --repo miroshnik/elves$`,
+    ).exec(r.out.split("\n").at(-1)!);
+    expect(step).not.toBeNull();
+    git(work, ...step![1]!.split(" ").slice(1));
+    expect(onOrigin()).toBe(step![2]!);
+    expect(git(work, "rev-parse", `${step![2]!}~1`)).toBe(main);
+    // повтор: пачка уже на main — PR выпуска
+    const again = release(f, work, config);
+    expect(again.code).toBe(0);
+    expect(again.out).toContain(`= ${name} is on origin/main`);
+    expect(posted(f)).toHaveLength(1);
+    expect(onOrigin()).toBe(step![2]!);
   });
 
   it("конфликт ребейза ветки пачки на origin/main — ветка не меняется, PR выпуска нет", () => {
@@ -9782,12 +9831,13 @@ describe("task finish доводит задачу от ветки до закр�
   /** Участок `task finish` в теле PR (#1008) — между его строками, на GitHub они не видны. */
   const own = (text: string) =>
     `<!-- elves:task-finish -->\n${text}\n<!-- /elves:task-finish -->`;
-  /** Чекаут на ветке задачи с одним коммитом, как после проверок перед коммитом. */
+  /** Чекаут на ветке задачи с одним коммитом, как после проверок перед коммитом; push в нём делает `task finish` (`auto`). */
   function onBranch(
     branch = "feat/49-invoice-export",
     subject = "feat(github): экспорт счёта в PDF",
+    auto = true,
   ) {
-    const { work, main } = worktree();
+    const { work, main } = worktree(REPO, auto);
     git(work, "switch", "-q", "-c", branch, "--no-track", "origin/main");
     gitRepo(work, { init: false }).commit({ "export.txt": "pdf\n" }, subject);
     return { work, main };
@@ -9878,7 +9928,7 @@ describe("task finish доводит задачу от ветки до закр�
       "✅ merge: main hasn't moved since the CI of PR #1",
     );
     expect(r.last).toStartWith(
-      "Next: waits for the owner — the «yes» to the merge of PR #1 (the project is without auto), then gh pr merge 1 --rebase — a separate call",
+      "Next: gh pr merge 1 --rebase — a separate call, no cd or pipeline",
     );
   });
 
@@ -9947,6 +9997,86 @@ describe("task finish доводит задачу от ветки до закр�
   });
 
   /**
+   * #1008: в проекте без auto Claude Code спрашивает владельца правилом `Bash(git push *)` — по тексту команды, а push
+   * изнутри скрипта ей не виден: ветка уходила на origin без вопроса. Поэтому push — отдельная команда агента, как мерж.
+   */
+  const onOrigin = (work: string, branch = "feat/49-invoice-export") =>
+    git(work, "ls-remote", "--heads", "origin", branch).split("\t")[0]!;
+  it("В проекте без `auto` `task finish` с незапушенными коммитами останавливается с командой `git push` и сам ветку не пушит", () => {
+    const f = new FakeGitHub(REC);
+    const { work } = onBranch(undefined, undefined, false);
+    const r = finish(f, ["49"], { cwd: work });
+    expect(r.err).toBe("");
+    expect(r.code).toBe(1);
+    const head = git(work, "rev-parse", "HEAD");
+    expect(r.out).toContain(
+      `○ branch feat/49-invoice-export isn't on origin: ${head.slice(0, 7)}`,
+    );
+    const push = "git push origin HEAD:refs/heads/feat/49-invoice-export";
+    expect(r.last).toBe(
+      `Next: ${push} — a separate call: the project is without auto, Claude Code asks the owner by its text; then ${RUN}task finish 49`,
+    );
+    expect(onOrigin(work)).toBe("");
+    expect(created(f)).toEqual([]);
+    expect(r.waits).toEqual([]);
+    // владелец разрешил, команда прошла — следующий вызов продолжает с PR до мержа по его «да»
+    git(work, ...push.split(" ").slice(1));
+    const after = finish(f, ["49"], { cwd: work });
+    expect(after.out).toContain("= branch feat/49-invoice-export is on origin");
+    expect(created(f)).toHaveLength(1);
+    expect(after.last).toStartWith(
+      "Next: waits for the owner — the «yes» to the merge of PR #1 (the project is without auto), then gh pr merge 1 --rebase — a separate call",
+    );
+    // правка по красному CI — снова отдельный push
+    commitFile(work, "fix.txt", "fix(github): поправка");
+    const fixed = finish(f, ["49"], { cwd: work });
+    expect(fixed.out).toContain(
+      `○ branch feat/49-invoice-export is behind on origin: ${head.slice(0, 7)} → ${git(work, "rev-parse", "HEAD").slice(0, 7)}`,
+    );
+    expect(fixed.last).toStartWith(`Next: ${push} — a separate call`);
+    expect(onOrigin(work)).toBe(head);
+  });
+
+  it("в проекте без `auto` после ребейза команда `git push` — с `--force-with-lease` на голову ветки на origin", () => {
+    const f = new FakeGitHub(REC);
+    const { work } = onBranch(undefined, undefined, false);
+    git(work, "push", "-q", "origin", "HEAD");
+    const before = git(work, "rev-parse", "HEAD");
+    // тот же коммит с другим SHA, как после ребейза
+    git(
+      work,
+      "-c",
+      "user.email=rebase@example.test",
+      "-c",
+      "user.name=rebase",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "--amend",
+      "--reset-author",
+      "--no-edit",
+    );
+    const r = finish(f, ["49"], { cwd: work });
+    expect(r.code).toBe(1);
+    const push = `git push --force-with-lease=refs/heads/feat/49-invoice-export:${before} origin HEAD:refs/heads/feat/49-invoice-export`;
+    expect(r.last).toStartWith(`Next: ${push} — a separate call`);
+    expect(onOrigin(work)).toBe(before);
+    git(work, ...push.split(" ").slice(1));
+    expect(onOrigin(work)).toBe(git(work, "rev-parse", "HEAD"));
+  });
+
+  // spec-existing #1008: с auto push внутри task finish остаётся — его держал тест о хвосте целиком, теперь и своё имя
+  it("В проекте с `auto` `task finish` пушит ветку сам", () => {
+    const f = new FakeGitHub(REC);
+    const { work } = onBranch();
+    const r = finish(f, ["49"], { cwd: work });
+    expect(r.out).toContain("+ branch feat/49-invoice-export pushed: ");
+    expect(r.out).not.toContain("git push");
+    expect(onOrigin(work)).toBe(git(work, "rev-parse", "HEAD"));
+  });
+
+  /**
    * #866: приложение Claude Code привязывает новый PR к монитору CI с Auto-fix, а его событие о конфликте велит влить базу
    * в ветку — мерж только rebase ломается. Правило держала только строка канона; теперь `task finish` останавливается на
    * шаге `set_monitor` до ожидания CI: событие о красном CI или конфликте пришло бы раньше, чем ожидание кончится.
@@ -9973,7 +10103,7 @@ describe("task finish доводит задачу от ветки до закр�
     expect(again.waits).toHaveLength(1);
     expect(again.last).toContain("gh pr merge 1 --rebase");
     // PR в ветку пачки CI не ждёт: следующий шаг после set_monitor — premerge
-    const live = worktree().work;
+    const live = worktree(REPO, true).work;
     const config = releasedBatch(live, { released: false });
     taskOn(live, `origin/${BATCH}`);
     const batched = finishIn(new FakeGitHub(REC), live, config, claude);
@@ -10065,7 +10195,7 @@ describe("task finish доводит задачу от ветки до закр�
 
   it("task finish после мержа ждёт деплой на SHA мержа и печатает промпт обновления эпика", () => {
     const f = mergedInEpic();
-    const { work } = worktree();
+    const { work } = worktree(REPO, true);
     const config = scratch();
     const r = finish(f, ["47"], { cwd: work, config });
     expect(r.code).toBe(1);
@@ -10092,7 +10222,7 @@ describe("task finish доводит задачу от ветки до закр�
 
   it("task finish закрывает задачу, когда комментарий обновления эпика на месте", () => {
     const f = mergedInEpic();
-    const { work } = worktree();
+    const { work } = worktree(REPO, true);
     const config = scratch();
     expect(finish(f, ["47"], { cwd: work, config }).code).toBe(1);
     reported(f, 47);
@@ -10118,7 +10248,7 @@ describe("task finish доводит задачу от ветки до закр�
   it("task finish задачи, которую закрыл Closes #N при мерже, продолжает хвост: деплой, актуализация эпика, task close", () => {
     const f = mergedInEpic();
     f.closed(47);
-    const { work } = worktree();
+    const { work } = worktree(REPO, true);
     const config = scratch();
     const r = finish(f, ["47"], { cwd: work, config });
     expect(r.code).toBe(1);
@@ -10143,7 +10273,7 @@ describe("task finish доводит задачу от ветки до закр�
     f.closed(47);
     f.status(47, "Готово");
     f.numbers[47] = { "Оценка, ч": 0.5, "Факт, ч": 0.4 };
-    const r = finish(f, ["47"], { cwd: worktree().work });
+    const r = finish(f, ["47"], { cwd: worktree(REPO, true).work });
     expect(r.code).toBe(0);
     expect(r.out).toBe(
       "= #47 is closed — nothing to finish\nNext: none — the task has no steps left",
@@ -10156,7 +10286,7 @@ describe("task finish доводит задачу от ветки до закр�
     for (const reason of ["COMPLETED", "NOT_PLANNED"]) {
       const f = new FakeGitHub(REC);
       f.closed(49, reason);
-      const r = finish(f, ["49"], { cwd: worktree().work });
+      const r = finish(f, ["49"], { cwd: worktree(REPO, true).work });
       expect(r.code).toBe(0);
       expect(r.out).toBe(
         "= #49 is closed — nothing to finish\nNext: none — the task has no steps left",
@@ -10167,7 +10297,7 @@ describe("task finish доводит задачу от ветки до закр�
     // отменённая задача со смерженным PR — тоже не хвост мержа
     const dropped = mergedInEpic();
     dropped.closed(47, "NOT_PLANNED");
-    const r = finish(dropped, ["47"], { cwd: worktree().work });
+    const r = finish(dropped, ["47"], { cwd: worktree(REPO, true).work });
     expect(r.out).toBe(
       "= #47 is closed — nothing to finish\nNext: none — the task has no steps left",
     );
@@ -10207,7 +10337,7 @@ describe("task finish доводит задачу от ветки до закр�
       model: null,
       merged: true,
     };
-    const r = finish(f, ["49"], { cwd: worktree().work });
+    const r = finish(f, ["49"], { cwd: worktree(REPO, true).work });
     expect(r.code).toBe(0);
     expect(r.waits).toEqual([]);
     // задача ждёт выпуска, а её стек — нет (#765)
@@ -10298,7 +10428,7 @@ describe("task finish доводит задачу от ветки до закр�
     f.rest.filter((x) => x.method === "POST" && x.route.endsWith("/labels"));
 
   it("task finish задачи после выпуска пачки открывает PR в ветку по умолчанию, а не в выпущенную пачку", () => {
-    const { work } = worktree();
+    const { work } = worktree(REPO, true);
     const config = releasedBatch(work, { released: true });
     const f = new FakeGitHub(REC);
     f.prs[90] = {
@@ -10324,7 +10454,7 @@ describe("task finish доводит задачу от ветки до закр�
       },
     ]);
     // ветка пачки удалена с origin, PR выпуска среди последних нет — тоже выпущена
-    const gone = worktree().work;
+    const gone = worktree(REPO, true).work;
     const goneConfig = releasedBatch(gone, { released: true });
     git(gone, "push", "-q", "origin", "--delete", BATCH);
     taskOn(gone, "origin/main");
@@ -10334,7 +10464,7 @@ describe("task finish доводит задачу от ветки до закр�
     );
     expect(created(g).map((p) => p.base)).toEqual(["main"]);
     // пачка не выпущена — PR задачи в неё, как раньше
-    const live = worktree().work;
+    const live = worktree(REPO, true).work;
     const liveConfig = releasedBatch(live, { released: false });
     taskOn(live, `origin/${BATCH}`);
     const l = new FakeGitHub(REC);
@@ -10350,7 +10480,7 @@ describe("task finish доводит задачу от ветки до закр�
   });
 
   it("заголовок и метки решений PR задачи — по её коммитам, а не по диффу пачки", () => {
-    const { work } = worktree();
+    const { work } = worktree(REPO, true);
     const config = releasedBatch(work, { released: true });
     const f = new FakeGitHub(REC);
     f.prs[90] = {
@@ -10403,7 +10533,7 @@ describe("task finish доводит задачу от ветки до закр�
 
   it("task finish не на ветке задачи и с незакоммиченной правкой — отказ до изменений", () => {
     const f = new FakeGitHub(REC);
-    const other = finish(f, ["49"], { cwd: worktree().work });
+    const other = finish(f, ["49"], { cwd: worktree(REPO, true).work });
     expect(other.code).toBe(2);
     expect(other.err).toContain(
       "the checkout is on «claude/x-1», not on a branch of #49",
@@ -10804,7 +10934,7 @@ describe("task next — состояние задачи одной строко�
     expect(next(f, ["49"]).step).toBe(
       `Next: ${RUN}task start 49 --branch '<type>/49-<slug>' --repo miroshnik/elves`,
     );
-    const { work } = worktree();
+    const { work } = worktree(REPO, true);
     git(
       work,
       "switch",
@@ -10852,6 +10982,28 @@ describe("task next — состояние задачи одной строко�
       "Next: continue on fix/49-invoice-export — in its worktree (git worktree list)",
     );
     expect(f.mutations).toEqual([]);
+  });
+
+  it("в проекте без `auto` `task next` для незапушенной ветки называет `git push`, для запушенной — `task finish`", () => {
+    const f = new FakeGitHub(REC);
+    const { work } = worktree();
+    const branch = "fix/49-invoice-export";
+    git(work, "switch", "-q", "-c", branch, "--no-track", "origin/main");
+    commitFile(work, "export.txt", "fix(github): экспорт счёта");
+    const r = next(f, [], { cwd: work });
+    expect(r.code).toBe(1);
+    expect(r.state).toEndWith(
+      `branch ${branch}: 1 commit past origin/main, no PR`,
+    );
+    const push = `git push origin HEAD:refs/heads/${branch}`;
+    expect(r.step).toBe(
+      `Next: ${push} — a separate call: the project is without auto, Claude Code asks the owner by its text; then ${RUN}task finish 49 --repo miroshnik/elves`,
+    );
+    expect(git(work, "ls-remote", "--heads", "origin", branch)).toBe("");
+    git(work, ...push.split(" ").slice(1));
+    expect(next(f, [], { cwd: work }).step).toBe(
+      `Next: ${RUN}task finish 49 --repo miroshnik/elves in the background — it opens the PR, waits for its CI and runs pr premerge`,
+    );
   });
 
   it("`task next` для зелёного PR называет мерж одной командой", () => {
