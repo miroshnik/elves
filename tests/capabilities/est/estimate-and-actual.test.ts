@@ -582,6 +582,7 @@ describe("Факт — всё время задачи, кроме ожидани
     const kinds: [string, number][] = [
       [`${WAIT_CI} pr 77 --timeout 540 2>&1 | tail -3`, 1],
       [`GH_REPO=o/r ${WAIT_CI} status 0123abc --context Vercel`, 1],
+      [`${WAIT_CI} run 1234567`, 1],
       ["gh pr checks 77 --watch --interval 30", 1],
       [`${WAIT_CI} merged 77`, 2],
       [`${WAIT_CI} issue 61 --timeout 7200`, 2],

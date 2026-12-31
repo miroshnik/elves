@@ -135,9 +135,9 @@ The spec from tests: documentation from runner reports, the PR's requirement dif
 
 ### [`ci-wait`](skills/ci-wait/SKILL.md) — wait for checks, don't guess
 
-Waits for all checks of a PR or a commit — CI, deploy, an external check — with progress and PASS / FAIL / TIMEOUT / ERROR outcomes instead of `gh pr checks --watch` and `sleep` in a loop.
+Waits for all checks of a PR or a commit — CI, deploy, an external check — or for one Actions run, with progress and PASS / FAIL / TIMEOUT / ERROR outcomes instead of `gh pr checks --watch` and `sleep` in a loop.
 
-`wait-ci pr | status | merged | issue`
+`wait-ci pr | status | merged | run | issue`
 
 ### [`slot`](skills/slot/SKILL.md) — the machine's heavy runs in a queue
 

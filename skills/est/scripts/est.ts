@@ -1465,9 +1465,9 @@ export type Call = [number, number, number, number, number];
 /** Kinds of waits in the actual's split, in priority order: a moment inside two calls at once goes to the first one. */
 export const WAIT_KINDS = ["ci", "merged", "checks"] as const;
 
-// wait-ci of the ci-wait skill: `pr`, `status` — CI before the merge, `merged`, `issue` — after the merge and the deploy
-// (and a red main's bug); `gh pr checks --watch` — the same CI wait by hand
-const WAIT_CI_RE = /wait-ci(?:\.sh)?['"]?\s+(pr|status|merged|issue)\b/;
+// wait-ci of the ci-wait skill: `pr`, `status`, `run` — CI before the merge, `merged`, `issue` — after the merge and the
+// deploy (and a red main's bug); `gh pr checks --watch` — the same CI wait by hand
+const WAIT_CI_RE = /wait-ci(?:\.sh)?['"]?\s+(pr|status|merged|run|issue)\b/;
 const GH_WATCH_RE = /\bgh\s+pr\s+checks\b[^;&|\n]*--watch\b/;
 // local checks: typecheck, lint, test* and e2e as package scripts (options of bun before the name —
 // `bun --filter web test`; no npm, pnpm or Yarn, epic #906), the tools themselves (`bun test` — the package script
@@ -1495,7 +1495,7 @@ function withoutHeredocs(cmd: string): string {
 export function waitKind(command: string): number {
   const cmd = withoutHeredocs(command);
   const ci = WAIT_CI_RE.exec(cmd);
-  if (ci) return ci[1] === "pr" || ci[1] === "status" ? 1 : 2;
+  if (ci) return ci[1] === "merged" || ci[1] === "issue" ? 2 : 1;
   if (GH_WATCH_RE.test(cmd)) return 1;
   return CHECKS_RE.test(cmd) ? 3 : 0;
 }
@@ -2775,10 +2775,10 @@ export interface Fact {
 }
 
 /**
- * The actual's split, minutes: CI on the PR (`wait-ci pr`), after the merge and the deploy (`wait-ci merged`, `issue`),
- * local checks (typecheck, test*, lint, commands under slot), of them the slot queue, and the rest — the model and the
- * other tools. A moment inside calls of two kinds goes to the first by WAIT_KINDS; ci + merged + checks + rest = the
- * actual.
+ * The actual's split, minutes: CI on the PR (`wait-ci pr`, `run`), after the merge and the deploy (`wait-ci merged`,
+ * `issue`), local checks (typecheck, test*, lint, commands under slot), of them the slot queue, and the rest — the model
+ * and the other tools. A moment inside calls of two kinds goes to the first by WAIT_KINDS; ci + merged + checks + rest =
+ * the actual.
  */
 export interface Waits {
   ci: number;
