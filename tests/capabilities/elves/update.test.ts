@@ -2143,14 +2143,14 @@ describe("update называет изменения каждого пропущ
     const a = r.notes();
     r.release("v2027.12.08");
     r.commit({ "tests/x.test.ts": "// тест\n" }, "test: только тесты");
-    r.commit(rule(r.up, "Правило B."), "fix(est): правка B\n\nRefs #8");
+    r.commit(rule(r.up, "Правило B."), "fix(actuals): правка B\n\nRefs #8");
     const b = r.notes();
     r.release("v2027.12.12");
     r.commit(rule(r.up, "Правило из main."), "feat(agents): правило из main");
     const u = r.run(["update"]);
     expect(u.code).toBe(0);
     expect(a).toEqual(["- feat(agents): правило A (#7)"]);
-    expect(b).toEqual(["- fix(est): правка B (#8)"]);
+    expect(b).toEqual(["- fix(actuals): правка B (#8)"]);
     expect(u.stdout).toContain(
       `Elves v2027.12.05 → v2027.12.12, new releases: 2 — tell the user what changed:\n${block("v2027.12.12", b)}\n${block("v2027.12.08", a)}\nCommit it with the session's task`,
     );
@@ -2476,11 +2476,12 @@ describe("Нижняя граница версии у update: переход ж�
 });
 
 /**
- * Переход `oldNames` (#1017): что запускает или проверяет тесты, у Эльфов называлось `spec`. Псевдонимов у старых
+ * Переход `oldNames` (#1017): что запускает или проверяет тесты, у Эльфов называлось `spec`, а команды скиллов (#1018)
+ * — не как скилл. Псевдонимов у старых
  * команд нет, поэтому имена в файлах, которые ставит и правит флоу, переписывает `update`, а остальные строки проекта
  * называет `check`: их правят в том же коммите, иначе CI позовёт команду, которой в пакете уже нет.
  */
-describe("Имена со spec у того, что запускает тесты, — из прежних релизов: update переписывает, check называет остальное", () => {
+describe("Имена, которые Эльфы сменили, — из прежних релизов: update переписывает, check называет остальное", () => {
   const RUN = "bun --no-env-file node_modules/.bin/elves";
   const SCRIPTS = {
     test: inSlot(
@@ -2615,6 +2616,34 @@ describe("Имена со spec у того, что запускает тесты
         '// стандарты идут в test:spec\nprocess.env.TEST_JOURNAL ??= ".test-journal/unit";\n',
     });
     expect(elves(sb, ["check"], { bin: v2.bin }).code).toBe(0);
+  });
+
+  it("check называет прежние команды скиллов — wait-ci, est, task actualize — и в документах проекта", () => {
+    oldProject({
+      "AGENTS.md":
+        "Ждать CI — `wait-ci.sh pr <N>`, деплой — `wait-ci merged <N>`.\nФакт — `est fact 42`, эпик — `github task actualize 42`.\n",
+      "tests/deploy.test.ts":
+        '// как wait-ci\nconst SCRIPT = "node_modules/@miroshnik/elves/skills/ci-wait/scripts/wait-ci.sh";\n',
+      // своё у проекта: джоб CI, скрипт с тем же именем, слово; прошлое — в списке изменений
+      ".github/workflows/deploy.yml":
+        "jobs:\n  wait-ci:\n    steps:\n      - run: bash scripts/wait-ci.sh pr\n",
+      "docs/latest.md":
+        "Le rapport est factuel. Rest usage, `bun run test:spec`.\n",
+      "CHANGELOG.md": "- `wait-ci pr` ждёт и деплой\n",
+    });
+    expect(elves(sb, ["update"], { bin: v2.bin }).code).toBe(0);
+    const r = elves(sb, ["check"], { bin: v2.bin });
+    expect(r.code).toBe(1);
+    expect(
+      r.stdout
+        .split("\n")
+        .filter((l) => l.includes("renamed in Elves"))
+        .map((l) => l.trim().replace(/ — renamed in Elves.*/, "")),
+    ).toEqual([
+      "❌ AGENTS.md:1: wait-ci → ci-wait",
+      "❌ AGENTS.md:2: est fact → actuals fact, task actualize → epic refresh",
+      "❌ tests/deploy.test.ts:2: wait-ci → ci-wait",
+    ]);
   });
 
   // spec-existing #1017: сторож от перекоррекции — чужих скриптов install и раньше не переименовывал
@@ -3356,7 +3385,7 @@ describe("TTL кэша Claude Code: check -g, install -g и update -g реком
 });
 
 /**
- * Хранение транскриптов Claude Code (#865): факт задачи `est` берёт из транскриптов сессий в `~/.claude/projects/`, а
+ * Хранение транскриптов Claude Code (#865): факт задачи `actuals` берёт из транскриптов сессий в `~/.claude/projects/`, а
  * Claude Code удаляет те, что старше `cleanupPeriodDays`, — по умолчанию 30 дней. Правило канона «Transcripts are the
  * actuals» держит `check -g`: ключ меньше 365 или без него — строка с готовой командой владельца, `~/.claude/settings.json`
  * правит только она.
