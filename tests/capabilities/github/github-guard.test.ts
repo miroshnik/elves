@@ -120,12 +120,22 @@ describe("Обход команды флоу хук PreToolUse запрещае�
     );
   });
 
+  it("отказ хука на gh run watch называет wait-ci run", () => {
+    expect(reasonOf("gh run watch -i 10 1234567 --exit-status")).toEndWith(
+      `Run instead: ${WAIT_CI} run 1234567`,
+    );
+    const bare = reasonOf("gh run watch");
+    expect(bare).toEndWith(`Run instead: ${WAIT_CI} run <N>`);
+    // запуск — не все чеки PR: причина называет и команду для PR
+    expect(bare).toContain("a PR's CI is `pr <N>`");
+  });
+
   it("`gh run watch` хук запрещает и называет `wait-ci`", () => {
     const run = reasonOf("gh run watch 1234567 --exit-status");
     expect(run).toContain(
       "ci-wait as a background command (run_in_background)",
     );
-    expect(run).toEndWith(`Run instead: ${WAIT_CI} pr <N>`);
+    expect(run).toEndWith(`Run instead: ${WAIT_CI} run 1234567`);
     expect(reasonOf("gh pr checks 57 --watch --interval 10")).toEndWith(
       `Run instead: ${WAIT_CI} pr 57`,
     );
@@ -224,7 +234,7 @@ const CASES: Record<
     pass: ["gh issue edit 7 --add-label bug"],
   },
   "Bash(gh run watch *)": {
-    deny: [{ call: "gh run watch", use: `${WAIT_CI} pr <N>` }],
+    deny: [{ call: "gh run watch", use: `${WAIT_CI} run <N>` }],
     pass: ["gh run watch 1 --repo acme/site"],
   },
   "Bash(gh pr checks *)": {
