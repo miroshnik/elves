@@ -112,12 +112,12 @@ const overBudget = (d: Doc, hint: string) => {
 const checkCore = (d: Doc) =>
   overBudget(
     d,
-    "вынести подробность целой темой в её md (docs/<тема>.md, reference.md скилла) со ссылкой отсюда; удалять — неиспользуемое по est usage",
+    "вынести подробность целой темой в её md (docs/<тема>.md, reference.md скилла) со ссылкой отсюда; удалять — неиспользуемое по actuals usage",
   );
 const checkSkill = (d: Doc) =>
   overBudget(
     d,
-    "справку — целой темой в reference.md скилла или в --help, в SKILL.md — когда и что звать; удалять — неиспользуемое по est usage",
+    "справку — целой темой в reference.md скилла или в --help, в SKILL.md — когда и что звать; удалять — неиспользуемое по actuals usage",
   );
 const checkReference = (d: Doc) => {
   if (!d.limit)
@@ -131,13 +131,13 @@ const checkReference = (d: Doc) => {
 };
 
 /**
- * Правило репозитория Elves на случай упора в бюджет: удаляется неиспользуемое — по отчёту `est usage` (#845), а бюджет —
+ * Правило репозитория Elves на случай упора в бюджет: удаляется неиспользуемое — по отчёту `actuals usage` (#845), а бюджет —
  * потолок. Оно в `.claude/CLAUDE.md` клона, а не в каноне: канон грузится в каждый проект, а правят флоу только в Elves.
  */
 const BUDGET_RULE = [
   "`documents#canon-size`",
   "**Unused is deleted.**",
-  "`est usage`",
+  "`actuals usage`",
 ];
 const missingBudgetRule = (md: string): string[] =>
   BUDGET_RULE.filter((part) => !md.includes(part));
@@ -241,7 +241,7 @@ describe("Ядро канона и SKILL.md умещаются в бюджет �
     includes: [
       "skills/github/SKILL.md",
       "skills/spec/SKILL.md",
-      "skills/est/SKILL.md",
+      "skills/actuals/SKILL.md",
       "skills/task-env/SKILL.md",
     ],
   });
@@ -309,7 +309,7 @@ describe("Ядро канона и SKILL.md умещаются в бюджет �
     includes: [
       "skills/github/SKILL.md",
       "skills/task-env/SKILL.md",
-      "skills/est/SKILL.md",
+      "skills/actuals/SKILL.md",
     ],
   });
 
@@ -329,7 +329,7 @@ describe("Ядро канона и SKILL.md умещаются в бюджет �
     ).toBe("When — a run is slow");
   });
 
-  it("бюджет — потолок, неиспользуемое удаляется по `est usage` — правило есть в .claude/CLAUDE.md клона Elves", () => {
+  it("бюджет — потолок, неиспользуемое удаляется по `actuals usage` — правило есть в .claude/CLAUDE.md клона Elves", () => {
     expect(missingBudgetRule(read(".claude/CLAUDE.md"))).toEqual([]);
     expect(missingBudgetRule("Budgets: this file ≤ 3,000 words.")).toEqual(
       BUDGET_RULE,
@@ -355,10 +355,10 @@ describe("Ядро канона и SKILL.md умещаются в бюджет �
 
   it("указатель на скилл — `the `elves:name` skill`, `the `name` skill` или `skill `name``; команда скилла в бэктиках указателем не считается", () => {
     const md =
-      "The `github` skill creates tasks; skill `est` estimates; the `elves:spec` skill; `github project fix` turns it off; `docs/testing.md`.";
+      "The `github` skill creates tasks; skill `actuals` estimates; the `elves:spec` skill; `github project fix` turns it off; `docs/testing.md`.";
     expect(pointers(md)).toEqual([
       { kind: "skill", name: "github" },
-      { kind: "skill", name: "est" },
+      { kind: "skill", name: "actuals" },
       { kind: "skill", name: "spec" },
       { kind: "doc", name: "testing.md" },
     ]);

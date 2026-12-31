@@ -20,7 +20,7 @@
   кавычках: в `«…»` документы цитируют вывод скриптов и разделы сгенерированной спеки, а не свои заголовки.
 
 Файл: `SKILL.md`, `reference.md` и прочие файлы скилла без его имени — файл того же скилла, что и ссылка
-(`SKILL.md, «Docker and the sandbox»` в `task-env.ts` — `skills/task-env/SKILL.md`); с именем — `SKILL.md est`,
+(`SKILL.md, «Docker and the sandbox»` в `task-env.ts` — `skills/task-env/SKILL.md`); с именем — `SKILL.md actuals`,
 `reference.md of the github skill`; `README` — `README.md`, `CLAUDE.md` — `claude/CLAUDE.md`.
 
 md-файл скилла, названный без раздела, тоже обязан существовать (#961): полный путь `skills/<скилл>/<файл>.md` — в любом

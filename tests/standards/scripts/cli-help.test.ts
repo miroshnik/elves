@@ -247,9 +247,9 @@ describe("Скрипты флоу отвечают на --help и -h: синта
     includes: [
       "bin/elves.ts",
       "skills/github/scripts/github.ts",
-      "skills/est/scripts/est.ts",
+      "skills/actuals/scripts/actuals.ts",
       "skills/task-env/scripts/task-env.ts",
-      "skills/ci-wait/scripts/wait-ci.sh",
+      "skills/ci-wait/scripts/ci-wait.sh",
       "skills/slot/scripts/slot.ts",
       "skills/spec/scripts/spec-doc.ts",
     ],
@@ -326,10 +326,10 @@ describe("Скрипты флоу отвечают на --help и -h: синта
       "elves task-env proxy up",
       "github task new",
       "github pr premerge",
-      "est fact",
+      "actuals fact",
       "task-env proxy up",
       "task-env check",
-      "wait-ci merged",
+      "ci-wait merged",
     ],
   });
 

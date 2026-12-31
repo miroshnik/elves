@@ -1,8 +1,8 @@
 /**
- * The repository's board — the one rule of the flow (#880): `github` sets Status and adds new tasks there, `est` writes
+ * The repository's board — the one rule of the flow (#880): `github` sets Status and adds new tasks there, `actuals` writes
  * the actual's fields there and takes its rows from its items. Two rules diverged exactly where the owner gives the board
- * up the most natural way — closing the project: `github` went by the facts, `est` kept writing into the closed project
- * and missed the tasks created after it. Data and pure functions, no imports: `est` imports it (standard
+ * up the most natural way — closing the project: `github` went by the facts, `actuals` kept writing into the closed project
+ * and missed the tasks created after it. Data and pure functions, no imports: `actuals` imports it (standard
  * `scripts#skill-imports`).
  */
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * est — task actuals from Claude Code transcripts.
+ * actuals — task actuals from Claude Code transcripts.
  *
  * Subcommands:
- *   est fact     — actual (the agent's active hours) from Claude Code transcripts for an issue
- *   est period   — summary of all the repo's sessions over a period, not tied to tasks: the flow before and after
- *   est usage    — the flow's use over a period: calls of its commands, --help, reference reads, bypasses, the unused
+ *   actuals fact     — actual (the agent's active hours) from Claude Code transcripts for an issue
+ *   actuals period   — summary of all the repo's sessions over a period, not tied to tasks: the flow before and after
+ *   actuals usage    — the flow's use over a period: calls of its commands, --help, reference reads, bypasses, the unused
  *
- * Runs on Bun (`bun est.ts …`), only `node:` APIs + the `gh` CLI. The source of truth is GitHub (the comment with the
+ * Runs on Bun (`bun actuals.ts …`), only `node:` APIs + the `gh` CLI. The source of truth is GitHub (the comment with the
  * HTML marker <!-- fact {...} --> and, where the repository has a board, the project field "Actual, h"). Without --write
  * nothing is written to GitHub.
  */
@@ -22,6 +22,7 @@ import {
   readFileSync,
   readSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -51,22 +52,34 @@ const HOME = os.homedir();
 // The skill's personal state (repository registry, cache) lives in an agent-neutral directory:
 // $ELVES_CONFIG_DIR, otherwise ~/.config/elves — one expression in all scripts (the Elves config-dir standard):
 // github pins a task to a session in the same directory.
-export const EST_DIR =
+export const STATE_DIR =
   process.env.ELVES_CONFIG_DIR || path.join(HOME, ".config", "elves");
-export const REGISTRY_PATH = path.join(EST_DIR, "repos.json");
-const CACHE_DIR = path.join(EST_DIR, "cache");
+export const REGISTRY_PATH = path.join(STATE_DIR, "repos.json");
+const CACHE_DIR = path.join(STATE_DIR, "cache", "actuals");
 // The actual's source: local Claude Code transcripts (~/.claude/projects). Other agents' sessions (#836) and Claude
 // Code cloud sessions (#837) aren't read.
 const PROJECTS_DIR = path.join(HOME, ".claude", "projects");
 // Session pinning to tasks: `github task start` writes <state directory>/sessions/<session id> with the line
 // owner/repo#N — "this session works on this task" (taskOf).
-export const PINS_DIR = path.join(EST_DIR, "sessions");
+export const PINS_DIR = path.join(STATE_DIR, "sessions");
 // A dispatcher's hand-outs: `github task queue --assignment` appends to <state directory>/dispatchers/<session id>.tasks
 // a line `owner/repo#N <worktree>` per task — "a subagent of this session works on this task".
-const HANDOUTS_DIR = path.join(EST_DIR, "dispatchers");
+const HANDOUTS_DIR = path.join(STATE_DIR, "dispatchers");
+
+/**
+ * The caches of when the skill was `est` (#1018) — `cache/usage.json` and `cache/<owner>__<repo>/` — and the Codex index
+ * no version reads any more (#836): removed on the first run, the caches are built anew under the skill's name.
+ */
+function dropFormerCaches(): void {
+  const dir = path.dirname(CACHE_DIR);
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir))
+    if (/^(?:usage|codex-index)\.json$|__/.test(name))
+      rmSync(path.join(dir, name), { recursive: true, force: true });
+}
 
 function ensureConfigDir(): void {
-  mkdirSync(EST_DIR, { recursive: true });
+  mkdirSync(STATE_DIR, { recursive: true });
 }
 
 // Project fields by dictionary key (`fields` in the github skill's locales): "Actual, h" and its Russian name are
@@ -76,7 +89,7 @@ export const FIELD_FACT = "actual";
 export const FIELD_STATUS = "status";
 export const FIELD_TOK = "tokens"; // an optional field: present in the project — filled in, absent — skipped
 
-/** Key of a project field by its name in any dictionary language; not an est field — null. */
+/** Key of a project field by its name in any dictionary language; not one of these — null. */
 function fieldKey(name: string | undefined): string | null {
   if (name === "Status") return FIELD_STATUS;
   for (const n of locale.everyNames()) {
@@ -100,7 +113,7 @@ function fieldShown(meta: Meta, key: string): string {
 
 // Task types = conventional commit types + research (a spike without code). The same words are
 // branch prefixes: <type>/<issue>-<slug> (an area prefix is allowed: <area>/<type>/<issue>-<slug>).
-export const EST_TYPES = [
+export const TASK_TYPES = [
   "feat",
   "fix",
   "docs",
@@ -116,7 +129,7 @@ export const EST_TYPES = [
 // no shared module: github and task-env import no other skill (tests/standards/scripts/skill-imports); the standard
 // tests/standards/scripts/task-branch keeps the parsing identical
 const BRANCH_CONV_RE = new RegExp(
-  "^(?:[\\p{L}\\p{N}_.-]+/)?(" + EST_TYPES.join("|") + ")/(\\d{1,6})-",
+  "^(?:[\\p{L}\\p{N}_.-]+/)?(" + TASK_TYPES.join("|") + ")/(\\d{1,6})-",
   "iu",
 );
 const PR_PAGE = 50;
@@ -139,10 +152,10 @@ const DIFF_EXCLUDE = new RegExp(
   "i",
 );
 
-export class EstError extends Error {}
+export class ActualsError extends Error {}
 
 /** The number exists, but not as an issue (usually it's a PR). */
-export class NotAnIssue extends EstError {}
+export class NotAnIssue extends ActualsError {}
 
 const errIs = (e: unknown, text: string) =>
   String((e as Error).message ?? e)
@@ -185,7 +198,7 @@ export function plural(n: number, one: string, other: string): string {
 export function parseSince(s: string): number {
   const m = /^(\d+)([dhwm])$/.exec(s.trim());
   if (!m)
-    throw new EstError(
+    throw new ActualsError(
       `invalid period «${s}», expected like 90d / 12w / 6m / 48h`,
     );
   const secs: Record<string, number> = {
@@ -199,7 +212,7 @@ export function parseSince(s: string): number {
 
 /**
  * round(x, nd) as in Python: to the nearest, and an exact half (0.125 → 0.12) — to even.
- * This way actuals match those computed by the former est.py; toFixed alone rounds a half up.
+ * This way the actuals match those the former Python script computed; toFixed alone rounds a half up.
  */
 export function pyRound(x: number, nd: number): number {
   const long = x.toFixed(nd + 30); // exact decimal expansion of the binary value
@@ -242,7 +255,7 @@ export function loadJson<T>(file: string, dflt: T): T {
 
 export function saveJson(file: string, data: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true });
-  // each write has its own temp file: concurrent est runs (parallel sessions, sweep) write one cache (#347)
+  // each write has its own temp file: concurrent actuals runs (parallel sessions, sweep) write one cache (#347)
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   writeFileSync(tmp, JSON.stringify(data));
   renameSync(tmp, file);
@@ -291,7 +304,7 @@ const pad = (s: string, n: number, right = false) =>
 // ----------------------------------------------------------------------------
 
 /** The network didn't come back over all the retries of a gh call: no point going further down the list (#353). */
-export class NetworkError extends EstError {}
+export class NetworkError extends ActualsError {}
 
 /** A network or GitHub server failure (timeout, dropped connection, 5xx) — not a request error: a retry may succeed. */
 const NETWORK_FAILURE =
@@ -322,10 +335,10 @@ function run(cmd: string[], stdin?: string, idempotent = true): string {
     });
     if (r.error) {
       if ((r.error as NodeJS.ErrnoException).code === "ENOENT")
-        throw new EstError(
+        throw new ActualsError(
           `command '${cmd[0]}' not found; the gh CLI must be installed`,
         );
-      throw new EstError(`${what}: ${r.error.message}`);
+      throw new ActualsError(`${what}: ${r.error.message}`);
     }
     if (r.status === 0) return r.stdout;
     const err = (r.stderr || "").trim();
@@ -334,9 +347,9 @@ function run(cmd: string[], stdin?: string, idempotent = true): string {
     if (refusal) throw refusal;
     const failed = `${what} exited with code ${r.status}: ${err.slice(0, 500)}`;
     if (!pauses.length || !NETWORK_FAILURE.test(err))
-      throw new EstError(failed);
+      throw new ActualsError(failed);
     if (!idempotent && !NOT_SENT.test(err))
-      throw new EstError(
+      throw new ActualsError(
         `${failed} — network failure, but the request may have reached GitHub: no retry, so as not to post it twice; check and retry`,
       );
     if (attempt >= pauses.length)
@@ -358,7 +371,7 @@ function ghGraphql(query: string, variables: Record<string, unknown>): Any {
   const data = JSON.parse(out);
   if (data.errors && data.errors.length) {
     const msgs = data.errors.map((e: Any) => e.message ?? "").join("; ");
-    if (!data.data) throw new EstError(`GraphQL: ${msgs}`);
+    if (!data.data) throw new ActualsError(`GraphQL: ${msgs}`);
     console.error(`GraphQL warning: ${msgs}`);
   }
   return data.data;
@@ -387,7 +400,7 @@ function loadRegistry(): Registry {
   }
   const reg = loadJson<unknown>(REGISTRY_PATH, null);
   if (!reg || typeof reg !== "object" || Array.isArray(reg))
-    throw new EstError(`the registry ${REGISTRY_PATH} is corrupted`);
+    throw new ActualsError(`the registry ${REGISTRY_PATH} is corrupted`);
   return reg as Registry;
 }
 
@@ -407,15 +420,15 @@ function detectRepo(): string {
   const r = spawnSync("git", ["remote", "get-url", "origin"], {
     encoding: "utf8",
   });
-  if (r.error) throw new EstError("git not found; pass --repo owner/repo");
+  if (r.error) throw new ActualsError("git not found; pass --repo owner/repo");
   if (r.status !== 0)
-    throw new EstError(
+    throw new ActualsError(
       "couldn't determine the repository from git remote origin; pass --repo owner/repo",
     );
   const url = r.stdout.trim();
   const repo = originRepo(url);
   if (!repo)
-    throw new EstError(
+    throw new ActualsError(
       `couldn't parse the remote «${url}»; pass --repo owner/repo`,
     );
   return repo;
@@ -424,7 +437,9 @@ function detectRepo(): string {
 function resolveRepo(arg?: string): string {
   const repo = arg || detectRepo();
   if (!/^[\p{L}\p{N}_.-]+\/[\p{L}\p{N}_.-]+$/u.test(repo))
-    throw new EstError(`invalid --repo format «${repo}», expected owner/repo`);
+    throw new ActualsError(
+      `invalid --repo format «${repo}», expected owner/repo`,
+    );
   return repo;
 }
 
@@ -452,7 +467,7 @@ function canonicalRepo(full: string): string {
     const name = repoInfo(full)?.full_name;
     return typeof name === "string" && name ? name : full;
   } catch (e) {
-    if (e instanceof NetworkError || !(e instanceof EstError)) throw e;
+    if (e instanceof NetworkError || !(e instanceof ActualsError)) throw e;
     return full;
   }
 }
@@ -684,7 +699,7 @@ class Repo implements FactRepo {
             ... on ProjectV2SingleSelectField{ id name dataType options{ id name } } } } } } }`;
     const pv: Any = ghGraphql(q, { id: main.id })?.node ?? null;
     if (!pv)
-      throw new EstError(`project «${main.title}» (${main.url}) not found`);
+      throw new ActualsError(`project «${main.title}» (${main.url}) not found`);
     const fields: Meta["fields"] = {};
     for (const f of pv.fields.nodes) {
       const key = fieldKey(f.name);
@@ -698,7 +713,7 @@ class Repo implements FactRepo {
       .filter((k) => !fields[k])
       .map((k) => fieldShown({ fields } as Meta, k));
     if (missing.length)
-      throw new EstError(
+      throw new ActualsError(
         `project «${main.title}» (${main.url}) has no fields: ${missing.join(", ")}`,
       );
     const meta: Meta = {
@@ -717,7 +732,7 @@ class Repo implements FactRepo {
   projectMeta(force = false): Meta {
     const meta = this.board(force);
     if (!meta)
-      throw new EstError(
+      throw new ActualsError(
         `repository ${this.full} has no board: no open project linked to it`,
       );
     return meta;
@@ -847,7 +862,7 @@ class Repo implements FactRepo {
       data = ghGraphql(q, { o: this.owner, r: this.name, n: number });
     } catch (e) {
       if (
-        e instanceof EstError &&
+        e instanceof ActualsError &&
         errIs(e, "Could not resolve to a PullRequest")
       )
         return null;
@@ -872,7 +887,7 @@ class Repo implements FactRepo {
     try {
       data = ghRest(`repos/${this.full}/commits/${oid}`);
     } catch (e) {
-      if (!(e instanceof EstError)) throw e;
+      if (!(e instanceof ActualsError)) throw e;
       console.error(
         `warning: diff of commit ${oid.slice(0, 7)} not fetched: ${e.message}`,
       );
@@ -1151,9 +1166,10 @@ export type Call = [number, number, number, number, number];
 /** Kinds of waits in the actual's split, in priority order: a moment inside two calls at once goes to the first one. */
 export const WAIT_KINDS = ["ci", "merged", "checks"] as const;
 
-// wait-ci of the ci-wait skill: `pr`, `status`, `run` — CI before the merge, `merged`, `issue` — after the merge and the
+// the ci-wait skill's command: `pr`, `status`, `run` — CI before the merge, `merged`, `issue` — after the merge and the
 // deploy (and a red main's bug); `gh pr checks --watch` — the same CI wait by hand
-const WAIT_CI_RE = /wait-ci(?:\.sh)?['"]?\s+(pr|status|merged|run|issue)\b/;
+const CI_WAIT_RE =
+  /(?:ci-wait|wait-ci)(?:\.sh)?['"]?\s+(pr|status|merged|run|issue)\b/; // wait-ci — before #1018, see FORMER
 const GH_WATCH_RE = /\bgh\s+pr\s+checks\b[^;&|\n]*--watch\b/;
 // local checks: typecheck, lint, test* and e2e as package scripts (options of bun before the name —
 // `bun --filter web test`; no npm, pnpm or Yarn, epic #906), the tools themselves (`bun test` — the package script
@@ -1180,7 +1196,7 @@ function withoutHeredocs(cmd: string): string {
 /** The kind of a wait call by its command (WAIT_KINDS index + 1); 0 — not a wait. */
 export function waitKind(command: string): number {
   const cmd = withoutHeredocs(command);
-  const ci = WAIT_CI_RE.exec(cmd);
+  const ci = CI_WAIT_RE.exec(cmd);
   if (ci) return ci[1] === "merged" || ci[1] === "issue" ? 2 : 1;
   if (GH_WATCH_RE.test(cmd)) return 1;
   return CHECKS_RE.test(cmd) ? 3 : 0;
@@ -1199,7 +1215,33 @@ export const CALL_KINDS = ["work", "flow", "harness", "checks"] as const;
 export type CallKind = (typeof CALL_KINDS)[number];
 
 // the flow's skills whose scripts are its mechanics — run by their path: the machine's copy, a clone, a project's package
-const FLOW_SKILLS = ["github", "est", "ci-wait", "slot", "task-env", "spec"];
+const FLOW_SKILLS = [
+  "github",
+  "actuals",
+  "ci-wait",
+  "slot",
+  "task-env",
+  "spec",
+];
+/**
+ * What transcripts from before #1017 and #1018 call by a former name, and its name now: a skill and its script, a
+ * script's command. The machine keeps a year of transcripts, and `fact --recompute`, `period` and `usage` read the old
+ * with the new — longer than the transition of old-names.ts lives, so the table is its own.
+ */
+const FORMER: Record<string, string> = {
+  est: "actuals",
+  "wait-ci": "ci-wait",
+  "task actualize": "epic refresh",
+  "spec-red": "test-red",
+  "spec-break": "test-break",
+  "spec-shard": "test-shard",
+  "spec-claims": "test-entry-points",
+  "spec-run": "ci-last-green",
+  "spec-lint": "lint-rules",
+};
+const nameNow = (name: string) => FORMER[name] ?? name;
+/** A flow skill's directory in a path, under its former name too — a part of a regular expression. */
+const SKILL_DIR = [...FLOW_SKILLS, "est"].join("|");
 const RUNNER = String.raw`(?:(?:bun|bunx|node|tsx|bash|sh|zsh)(?:\s+-{1,2}[\w-]+(?:=\S+)?)*\s+)?['"]?(?:[^\s'"]*\/)?`;
 
 /**
@@ -1216,11 +1258,9 @@ const CALL_RULES: (
   { tool: /^mcp__ccd_/, kind: "harness" }, // the desktop app: the session's name and archive, the plan, the PR monitor
   { cmd: CHECKS_RE, kind: "checks" }, // before the flow's scripts: a check under slot is a check
   {
-    cmd: new RegExp(
-      String.raw`^${RUNNER}skills\/(?:${FLOW_SKILLS.join("|")})\/scripts\/`,
-    ),
+    cmd: new RegExp(String.raw`^${RUNNER}skills\/(?:${SKILL_DIR})\/scripts\/`),
     kind: "flow",
-  }, // wait-ci too
+  },
   { cmd: new RegExp(String.raw`^${RUNNER}bin\/elves\.ts\b`), kind: "flow" }, // the installer from a clone
   {
     cmd: /^(?:bunx\s+(?:-\S+\s+)*@miroshnik\/elves|elves)(?:@\S*)?(?:\s|$)/,
@@ -1757,7 +1797,7 @@ interface Parsed {
 /** Transcript parsing with an mtime cache (incremental). */
 function loadSessions(repo: Repo): Parsed {
   if (!repo.paths.length)
-    throw new EstError(
+    throw new ActualsError(
       `no local paths for ${repo.full} in ${REGISTRY_PATH} — nowhere to look for transcripts`,
     );
   const file = path.join(repo.cacheDir, "sessions.json");
@@ -1863,7 +1903,7 @@ export function branchType(branch: string | null | undefined): string | null {
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const words = (pick: (n: Names) => string) =>
   locale.every(pick).flatMap((s) => s.split(" "));
-const CLOSING_WORDS = words((n) => n.est.closingWords)
+const CLOSING_WORDS = words((n) => n.actuals.closingWords)
   .map(locale.escapeRe)
   .join("|");
 
@@ -1894,12 +1934,13 @@ function fetchIssue(repo: Repo, number: number): Any {
   try {
     data = ghGraphql(q, { o: repo.owner, r: repo.name, n: number });
   } catch (e) {
-    if (e instanceof EstError && errIs(e, "Could not resolve to an Issue"))
+    if (e instanceof ActualsError && errIs(e, "Could not resolve to an Issue"))
       throw new NotAnIssue(`#${number} is not an issue in ${repo.full}`);
     throw e;
   }
   const issue = data.repository.issue;
-  if (!issue) throw new EstError(`issue #${number} not found in ${repo.full}`);
+  if (!issue)
+    throw new ActualsError(`issue #${number} not found in ${repo.full}`);
   // close events — into the common timeline list (the fact marker is looked for in the last 100 comments)
   issue.timelineItems.nodes.push(...(issue.closedEvents?.nodes ?? []));
   return issue;
@@ -2055,7 +2096,7 @@ export interface Fact {
 }
 
 /**
- * The actual's split, minutes: CI on the PR (`wait-ci pr`, `run`), after the merge and the deploy (`wait-ci merged`,
+ * The actual's split, minutes: CI on the PR (`ci-wait pr`, `run`), after the merge and the deploy (`ci-wait merged`,
  * `issue`), local checks (typecheck, test*, lint, commands under slot), of them the slot queue, and the rest — the model
  * and the other tools. A moment inside calls of two kinds goes to the first by WAIT_KINDS; ci + merged + checks + rest =
  * the actual.
@@ -2369,7 +2410,7 @@ function stepsTxt(res: Fact, language = locale.projectLanguage()): string {
     v === null || v === undefined ? "—" : String(Math.round(v / 1000));
   const n = res.steps ?? 0;
   const share = n ? Math.round(((res.tail ?? 0) / n) * 100) : 0;
-  return locale.fill(locale.names(language).est.fact.steps, {
+  return locale.fill(locale.names(language).actuals.fact.steps, {
     n,
     agents: res.agents ?? 0,
     agentSteps: res.steps_agents ?? 0,
@@ -2387,7 +2428,7 @@ function stepsTxt(res: Fact, language = locale.projectLanguage()): string {
 function overheadTxt(res: Fact, language = locale.projectLanguage()): string {
   const k = res.kinds ?? noKinds();
   const m = (v: number) => String(Math.round(v));
-  return locale.fill(locale.names(language).est.fact.overhead, {
+  return locale.fill(locale.names(language).actuals.fact.overhead, {
     flow: m(k.flow),
     harness: m(k.harness),
     checks: m(k.checks),
@@ -2405,8 +2446,10 @@ export function waitsTxt(
   const n = locale.names(language);
   const m = (v: number) => String(Math.round(v));
   const slot =
-    w.checks > 0 ? locale.fill(n.est.fact.waitsSlot, { slot: m(w.slot) }) : "";
-  return locale.fill(n.est.fact.waits, {
+    w.checks > 0
+      ? locale.fill(n.actuals.fact.waitsSlot, { slot: m(w.slot) })
+      : "";
+  return locale.fill(n.actuals.fact.waits, {
     ci: m(w.ci),
     merged: m(w.merged),
     checks: m(w.checks),
@@ -2420,9 +2463,9 @@ function tokensTxt(res: Fact, language = locale.projectLanguage()): string {
   const t = res.tok;
   if (!t) return "";
   const n = locale.names(language);
-  let s = locale.fill(n.est.fact.tokens, { total: fmtMtok(t.total) });
+  let s = locale.fill(n.actuals.fact.tokens, { total: fmtMtok(t.total) });
   if ("in" in t)
-    s += locale.fill(n.est.fact.tokensSplit, {
+    s += locale.fill(n.actuals.fact.tokensSplit, {
       in: fmtMtok(t.in),
       out: fmtMtok(t.out),
       cw: fmtMtok(t.cw),
@@ -2497,14 +2540,14 @@ function findMarkerComment(issue: Any, kind: string): Any | null {
 const alt = (xs: string[]) => xs.map(locale.escapeRe).join("|");
 // "+ manually: N h" in any dictionary language: a human writes the line, the language may have changed
 const MANUAL_WORDS = locale
-  .every((n) => n.est.manual)
+  .every((n) => n.actuals.manual)
   .map((m) => m.replace(/^\+\s*/, "").replace(/:$/, ""));
 const MANUAL_RE = new RegExp(
-  String.raw`^\+\s*(?:${alt(MANUAL_WORDS)}):\s*([\d.,]+)\s*(?:${alt(locale.every((n) => n.est.hours))})`,
+  String.raw`^\+\s*(?:${alt(MANUAL_WORDS)}):\s*([\d.,]+)\s*(?:${alt(locale.every((n) => n.actuals.hours))})`,
   "iu",
 );
 
-/** The line "+ manually: N h" (`est.manual` in any dictionary language) a human added: its hours and the line. */
+/** The line "+ manually: N h" (`actuals.manual` in any dictionary language) a human added: its hours and the line. */
 export function extractKeptLines(
   body: string | null | undefined,
 ): [number, string[]] {
@@ -2539,28 +2582,28 @@ export function factCommentBody(
   const h = res.h;
   let text: string;
   if (h === null) {
-    text = n.est.fact.unavailable;
+    text = n.actuals.fact.unavailable;
   } else {
     const na = res.agents ?? 0;
-    const subagents = na ? ` ${count(n.est.fact.subagents, na)},` : "";
+    const subagents = na ? ` ${count(n.actuals.fact.subagents, na)},` : "";
     const body = {
       h: fmtH(h),
       agents: AGENT,
-      sessions: count(n.est.fact.sessions, res.sessions),
-      prompts: count(n.est.fact.prompts, res.prompts),
+      sessions: count(n.actuals.fact.sessions, res.sessions),
+      prompts: count(n.actuals.fact.prompts, res.prompts),
       subagents,
       wall: fmtH(res.wall, 1),
       cov: res.cov,
     };
-    text = `${n.comments.actual} ${locale.fill(n.est.fact.body, body)}`;
+    text = `${n.comments.actual} ${locale.fill(n.actuals.fact.body, body)}`;
   }
   text += res.prs.length
-    ? locale.fill(n.est.fact.prs, {
+    ? locale.fill(n.actuals.fact.prs, {
         list: res.prs.map((p) => `#${p}`).join(", "),
       })
-    : n.est.fact.noPr;
-  text += locale.fill(n.est.fact.diff, {
-    commits: count(n.est.fact.commits, res.commits),
+    : n.actuals.fact.noPr;
+  text += locale.fill(n.actuals.fact.diff, {
+    commits: count(n.actuals.fact.commits, res.commits),
     diff: diffTxt(res, language),
   });
   if (res.tok) text += "\n" + tokensTxt(res, language);
@@ -2602,8 +2645,10 @@ export function factCommentBody(
 
 const diffTxt = (res: Fact, language = locale.projectLanguage()) =>
   res.diff_na
-    ? locale.names(language).est.fact.diffNa
-    : locale.fill(locale.names(language).est.fact.diffLines, { n: res.diff });
+    ? locale.names(language).actuals.fact.diffNa
+    : locale.fill(locale.names(language).actuals.fact.diffLines, {
+        n: res.diff,
+      });
 
 function upsertComment(
   repo: Repo,
@@ -2651,7 +2696,7 @@ function setNumberField(
     });
   } catch (e) {
     if (
-      !(e instanceof EstError) ||
+      !(e instanceof ActualsError) ||
       !(errIs(e, "not found") || errIs(e, "could not resolve"))
     )
       throw e;
@@ -2693,9 +2738,9 @@ function factForIssue(repo: Repo, number: number, gap: number): [Any, Fact] {
     issue = fetchIssue(repo, number);
   } catch (e) {
     if (!(e instanceof NotAnIssue)) throw e;
-    throw new EstError(
+    throw new ActualsError(
       repo.pr(number)
-        ? `#${number} is a PR in ${repo.full}, not an issue: est fact takes the task's number`
+        ? `#${number} is a PR in ${repo.full}, not an issue: actuals fact takes the task's number`
         : `#${number} not found in ${repo.full} either as an issue or as a PR`,
     );
   }
@@ -2953,13 +2998,13 @@ interface FactArgs {
 function cmdFact(args: FactArgs): number {
   const registry = loadRegistry();
   if (args.gap < 1)
-    throw new EstError(`--gap must be ≥ 1 minute, got ${args.gap}`);
+    throw new ActualsError(`--gap must be ≥ 1 minute, got ${args.gap}`);
   if (args.sweep && args.number !== undefined)
-    throw new EstError(
+    throw new ActualsError(
       "an issue number and --sweep are incompatible: one or the other",
     );
   if (args.recompute && !args.sweep)
-    throw new EstError(
+    throw new ActualsError(
       "--recompute — only with --sweep: recomputing the recorded actuals of the window",
     );
   const repo = new Repo(repoOf(args.repo), registry);
@@ -2998,7 +3043,7 @@ function cmdFact(args: FactArgs): number {
     const failed: number[] = [];
     let left: Row[] = [];
     const failure = (r: Row, what: string, e: unknown, i: number) => {
-      if (!(e instanceof EstError)) throw e;
+      if (!(e instanceof ActualsError)) throw e;
       console.log(`  #${r.number}: ${what}: ${e.message}`);
       failed.push(r.number);
       if (e instanceof NetworkError) left = rows.slice(i + 1);
@@ -3066,15 +3111,15 @@ function cmdFact(args: FactArgs): number {
       // recomputation would recompute them too
       console.log(
         !args.recompute
-          ? `retry: est fact --sweep --since ${args.since} ${opts} --write — it skips the written ones`
-          : `retry task by task, in order (a sweep would recompute the written ones too): est fact <N> ${opts} --write — ${missed.map((n) => `#${n}`).join(", ")}`,
+          ? `retry: actuals fact --sweep --since ${args.since} ${opts} --write — it skips the written ones`
+          : `retry task by task, in order (a sweep would recompute the written ones too): actuals fact <N> ${opts} --write — ${missed.map((n) => `#${n}`).join(", ")}`,
       );
       return 1;
     }
     return 0;
   }
   if (args.number === undefined)
-    throw new EstError("pass an issue number or --sweep");
+    throw new ActualsError("pass an issue number or --sweep");
   const [issue, res] = factForIssue(repo, args.number, args.gap);
   if (args.json) {
     const out: Any = { ...res };
@@ -3110,7 +3155,7 @@ export function parseWhen(s: string, now = nowTs()): number {
     );
   const t = /^\d{4}-\d{2}-\d{2}T/.test(v) ? parseTs(v) : null;
   if (t === null)
-    throw new EstError(
+    throw new ActualsError(
       `invalid date «${s}»: expected YYYY-MM-DD, an ISO time or 90d / 12w / 6m / 48h`,
     );
   return t;
@@ -3123,18 +3168,18 @@ export function parsePeriods(
   now = nowTs(),
 ): [number, number][] {
   if (!since.length)
-    throw new EstError(
+    throw new ActualsError(
       "pass --since: the start of the period (YYYY-MM-DD, an ISO time or 90d)",
     );
   if (until.length > since.length)
-    throw new EstError(
+    throw new ActualsError(
       "--until without its --since: periods are pairs --since … [--until …] in order",
     );
   return since.map((s, i) => {
     const a = parseWhen(s, now);
     const z = i < until.length ? parseWhen(until[i]!, now) : now;
     if (!(a < z))
-      throw new EstError(
+      throw new ActualsError(
         `period ${i + 1}: the end isn't after the start (${fmtLocal(a)} … ${fmtLocal(z)})`,
       );
     return [a, z];
@@ -3416,7 +3461,7 @@ function shellWords(seg: string): string[] {
 
 // a flow skill's script by its path (the machine's copy, a clone, a project's package) and the installer `elves`
 const FLOW_SCRIPT_RE = new RegExp(
-  String.raw`(?:^|\/)skills\/(?:${FLOW_SKILLS.join("|")})\/scripts\/([\w.-]+)\.(?:ts|sh)$`,
+  String.raw`(?:^|\/)skills\/(?:${SKILL_DIR})\/scripts\/([\w.-]+)\.(?:ts|sh)$`,
 );
 const INSTALLER_RE =
   /^(?:elves|@miroshnik\/elves(?:@[\w.-]+)?|github:miroshnik\/elves(?:#[\w./-]+)?)$|(?:^|\/)(?:bin\/elves\.ts|\.bin\/elves)$/;
@@ -3432,8 +3477,8 @@ const SCRIPT_RUNNERS = new Set([
 const COMMAND_WORD = /^[a-z][a-z0-9-]*$/;
 
 /**
- * A flow script's call in a simple command: the script (`github`, `wait-ci`, the installer — `elves`), its command words
- * up to the first argument (at most three) and whether it asks for --help; otherwise null.
+ * A flow script's call in a simple command: the script (`github`, `ci-wait`, the installer — `elves`), its command words
+ * up to the first argument (at most three), by their names now, and whether it asks for --help; otherwise null.
  */
 function flowCall(
   seg: string,
@@ -3453,8 +3498,8 @@ function flowCall(
     words.push(x);
   }
   return {
-    script,
-    words: words.join(" "),
+    script: nameNow(script),
+    words: nameNow(words.join(" ")),
     help: rest.includes("--help") || rest.includes("-h"),
   };
 }
@@ -3530,7 +3575,7 @@ const SHELL_READERS = new Set([
   "nl",
 ]);
 const SKILL_REF_RE = new RegExp(
-  String.raw`\/skills\/(${FLOW_SKILLS.join("|")})\/([^/]+\.md)$`,
+  String.raw`\/skills\/(${SKILL_DIR})\/([^/]+\.md)$`,
 );
 const elvesRoots = new Map<string, boolean>();
 
@@ -3541,7 +3586,7 @@ function elvesRoot(dir: string): boolean {
   if (!elvesRoots.has(root))
     elvesRoots.set(
       root,
-      existsSync(path.join(root, "skills", "est", "SKILL.md")),
+      existsSync(path.join(root, "skills", "ci-wait", "SKILL.md")),
     );
   return elvesRoots.get(root)!;
 }
@@ -3549,7 +3594,7 @@ function elvesRoot(dir: string): boolean {
 /** The flow's reference a file is: `<skill>/<file>.md` of a flow skill, `docs/<file>.md` of Elves; otherwise null. */
 function flowRef(file: string): string | null {
   const skill = SKILL_REF_RE.exec(file);
-  if (skill) return `${skill[1]}/${skill[2]}`;
+  if (skill) return `${nameNow(skill[1]!)}/${skill[2]}`;
   const doc = /^(.*)\/docs\/([^/]+\.md)$/.exec(file);
   return doc && elvesRoot(doc[1]!) ? `docs/${doc[2]}` : null;
 }
@@ -3589,7 +3634,7 @@ function usesOf(
     if (ref) out.push(["read", ref, input.file_path]);
   } else if (name === "Skill") {
     // the Elves plugin's skill is `elves:<name>` (#860), a skill link of a previous version — `<name>`
-    const skill = String(input.skill).replace(/^elves:/, "");
+    const skill = nameNow(String(input.skill).replace(/^elves:/, ""));
     if (FLOW_SKILLS.includes(skill))
       out.push(["read", `${skill}/SKILL.md`, ""]);
   }
@@ -3661,7 +3706,7 @@ export interface Universe {
 
 /**
  * Elves' `docs/<file>.md` with a `paths:` list in the frontmatter — the ones `install -g` links into `~/.claude/rules`
- * (`pathRules` in bin/elves.ts reads the same frontmatter; this is its mirror: est doesn't import the installer).
+ * (`pathRules` in bin/elves.ts reads the same frontmatter; this is its mirror: actuals doesn't import the installer).
  */
 export function ruleRefs(docs: string): string[] {
   return mdIn(docs)
@@ -4011,7 +4056,7 @@ interface UsageArgs {
  */
 function cmdUsage(args: UsageArgs): void {
   if (args.all && args.repo)
-    throw new EstError("pass --repo or --all-repos, not both");
+    throw new ActualsError("pass --repo or --all-repos, not both");
   const registry = loadRegistry();
   const since = parseWhen(args.since);
   const until = nowTs();
@@ -4024,7 +4069,7 @@ function cmdUsage(args: UsageArgs): void {
     const given = resolveRepo(args.repo);
     const full = named(given) ?? named(canonicalRepo(given)) ?? given;
     if (!pathsOf(full).length)
-      throw new EstError(
+      throw new ActualsError(
         `no local paths for ${full} in ${REGISTRY_PATH} — nowhere to look for transcripts`,
       );
     repos = [full];
@@ -4060,13 +4105,13 @@ function cmdUsage(args: UsageArgs): void {
 
 /**
  * Help — `--help` or `-h` anywhere in the arguments (tests/standards/scripts/cli-help): a command's synopsis (the first
- * paragraph), what it does and examples; `est --help` — the synopses of all. The dispatcher takes only the commands from
+ * paragraph), what it does and examples; `actuals --help` — the synopses of all. The dispatcher takes only the commands from
  * here: a command without help can't be called.
  */
 const HELP: Record<string, string> = {
-  fact: `est fact <N> [--repo o/r] [--write] [--gap 30] [--json]
-est fact --sweep [--since 90d] [--repo o/r] [--write]
-est fact --sweep --recompute [--since 90d] [--repo o/r] [--write]
+  fact: `actuals fact <N> [--repo o/r] [--write] [--gap 30] [--json]
+actuals fact --sweep [--since 90d] [--repo o/r] [--write]
+actuals fact --sweep --recompute [--since 90d] [--repo o/r] [--write]
 
 The actual of a task from session transcripts: all of its time except waits for the user's input — a pause longer than
 --gap minutes counts only inside a CI or checks wait — split by waits, and its tokens; --write — the actual comment and,
@@ -4080,10 +4125,10 @@ A rerun updates the comment in place, the human's line «+ manually: N h» stays
 get written — «not written: …» with the command to retry, exit code 1.
 
 Examples:
-  est fact 42
-  est fact --sweep --since 90d --write
-  est fact --sweep --recompute --since 365d --write`,
-  period: `est period --since DATE [--until DATE] [--since DATE [--until DATE]] [--repo o/r] [--gap 30]
+  actuals fact 42
+  actuals fact --sweep --since 90d --write
+  actuals fact --sweep --recompute --since 365d --write`,
+  period: `actuals period --since DATE [--until DATE] [--since DATE [--until DATE]] [--repo o/r] [--gap 30]
 
 All of the repo's sessions over the period: hours, tokens, turns by kind (work, the flow's overhead, the harness,
 checks) and cache rewrites after a pause; two periods — side by side, «after / before». The i-th --until closes the i-th
@@ -4091,9 +4136,9 @@ checks) and cache rewrites after a pause; two periods — side by side, «after 
 merged in the period; agent hours — the sum over sessions, machine hours — their union.
 
 Examples:
-  est period --since 2026-09-01
-  est period --since 2026-08-01 --until 2026-09-01 --since 2026-09-01`,
-  usage: `est usage [--since 30d] [--repo o/r | --all-repos]
+  actuals period --since 2026-09-01
+  actuals period --since 2026-08-01 --until 2026-09-01 --since 2026-09-01`,
+  usage: `actuals usage [--since 30d] [--repo o/r | --all-repos]
 
 The flow's use over the period from the sessions' transcripts, their subagents too: calls of the flow scripts'
 commands and of them --help, reads of the flow's references (the skills' md files, docs/), bypasses of its commands
@@ -4103,17 +4148,17 @@ A call — a flow script run by its path or through the installer, a denied bypa
 tail, sed or less, the Skill tool; a file of the session's own repository is its work, not a read.
 
 Examples:
-  est usage
-  est usage --since 30d --all-repos`,
+  actuals usage
+  actuals usage --since 30d --all-repos`,
 };
 
-/** `est --help`: what the script is and the synopsis of each command. */
+/** `actuals --help`: what the script is and the synopsis of each command. */
 const OVERVIEW = [
-  "est — records the actual of tasks from local Claude Code transcripts, sums up a period's sessions and reports the flow's use.",
+  "actuals — records the actual of tasks from local Claude Code transcripts, sums up a period's sessions and reports the flow's use.",
   "",
   ...Object.values(HELP).map((h) => h.split("\n\n")[0]!.replace(/^/gm, "  ")),
   "",
-  "est <command> --help — the command's details and examples",
+  "actuals <command> --help — the command's details and examples",
 ].join("\n");
 
 /** The help the arguments ask for (`--help`, `-h`): of the command they start with, otherwise the overview; none — undefined. */
@@ -4127,7 +4172,7 @@ function helpOf(argv: string[]): string | undefined {
 function intArg(v: string | undefined, name: string): number | undefined {
   if (v === undefined) return undefined;
   if (!/^-?\d+$/.test(v))
-    throw new EstError(`${name}: expected an integer, got «${v}»`);
+    throw new ActualsError(`${name}: expected an integer, got «${v}»`);
   return parseInt(v, 10);
 }
 
@@ -4145,9 +4190,10 @@ export function main(argv: string[]): number {
   try {
     if (!cmd) return (console.log(OVERVIEW), 2);
     if (!Object.hasOwn(HELP, cmd))
-      throw new EstError(
-        `unknown command «${cmd}»; expected ${Object.keys(HELP).join(", ")} (est --help)`,
+      throw new ActualsError(
+        `unknown command «${cmd}»; expected ${Object.keys(HELP).join(", ")} (actuals --help)`,
       );
+    dropFormerCaches();
     if (cmd === "fact") {
       const { values, positionals } = parseArgs({
         args: rest,
@@ -4163,7 +4209,7 @@ export function main(argv: string[]): number {
         },
       });
       if (positionals.length > 1)
-        throw new EstError(
+        throw new ActualsError(
           `extra arguments: ${positionals.slice(1).join(" ")}`,
         );
       return cmdFact({
@@ -4188,7 +4234,8 @@ export function main(argv: string[]): number {
         },
       });
       const gap = intArg(values.gap, "--gap")!;
-      if (gap < 1) throw new EstError(`--gap must be ≥ 1 minute, got ${gap}`);
+      if (gap < 1)
+        throw new ActualsError(`--gap must be ≥ 1 minute, got ${gap}`);
       cmdPeriod({
         repo: values.repo,
         periods: parsePeriods(values.since ?? [], values.until ?? []),
@@ -4212,7 +4259,7 @@ export function main(argv: string[]): number {
       });
       return 0;
     }
-    throw new EstError(`command «${cmd}» has help but no handler`);
+    throw new ActualsError(`command «${cmd}» has help but no handler`);
   } catch (e) {
     // gh in the sandbox (#868): one line with this very call to run outside it, not gh's TLS error
     if (e instanceof SandboxRefusal)
@@ -4220,7 +4267,7 @@ export function main(argv: string[]): number {
         console.error(sandboxLine(e, readyCommand(import.meta.path, argv))),
         2
       );
-    if (e instanceof EstError) die(e.message);
+    if (e instanceof ActualsError) die(e.message);
     if (
       e &&
       typeof e === "object" &&

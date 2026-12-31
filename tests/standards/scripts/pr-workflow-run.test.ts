@@ -23,7 +23,7 @@ interface Copy {
   read: Read;
 }
 
-/** `PR_RUN` `.sh` — определение jq `pr_run($base)` над значением `on:`, тем же движком, что `wait-ci.sh`. */
+/** `PR_RUN` `.sh` — определение jq `pr_run($base)` над значением `on:`, тем же движком, что `ci-wait.sh`. */
 const viaJq =
   (program: string): Read =>
   (on, base) => {
@@ -346,7 +346,7 @@ function mismatches(read: Read): { why: string; got: Run; want: Run }[] {
 
 // pr_expects ci-wait до стандарта (#356): ветки с !, ?, +, […] — «не решить без диффа PR», workflow не ждётся
 const before: Copy = {
-  file: "wait-ci.sh до стандарта",
+  file: "ci-wait.sh до стандарта",
   read: viaJq(`def pr_run($base):
     def list: if type == "array" then . else [.] end;
     def rx: "^" + (split("**") | map(split("*") | map(gsub("(?<c>[.^$(){}|\\\\\\\\])"; "\\\\\\(.c)")) | join("[^/]*")) | join(".*")) + "$";
@@ -367,9 +367,9 @@ const before: Copy = {
 
 const registry = await copies();
 const INSTALLER = "bin/elves.ts";
-const CI_WAIT = "skills/ci-wait/scripts/wait-ci.sh";
+const CI_WAIT = "skills/ci-wait/scripts/ci-wait.sh";
 
-describe("Прогон workflow на PR в базу решает одно правило: функция установщика и копия в wait-ci.sh — по одной таблице", () => {
+describe("Прогон workflow на PR в базу решает одно правило: функция установщика и копия в ci-wait.sh — по одной таблице", () => {
   invariant(it, {
     registry: "скрипты флоу с правилом prRun / PR_RUN",
     items: registry,

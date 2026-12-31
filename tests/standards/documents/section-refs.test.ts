@@ -341,10 +341,10 @@ describe("Ссылка на раздел документа флоу по наз
       ).toEqual(["skills/ci-wait/reference.md"]);
       expect(
         skillFilesIn({
-          file: "skills/est/SKILL.md",
+          file: "skills/actuals/SKILL.md",
           text: "Tokens (reference.md); the board — `reference.md` of the\n`elves:github` skill; `spec/reference.md`.",
         }).map((r) => r.target),
-      ).toEqual(["skills/est/reference.md", "skills/github/reference.md"]);
+      ).toEqual(["skills/actuals/reference.md", "skills/github/reference.md"]);
     });
 
     it("формы ссылки: файл и раздел через запятую, «section» в скобках, раздел перед файлом; перенос строки комментария — не помеха", () => {
@@ -407,7 +407,7 @@ describe("Ссылка на раздел документа флоу по наз
     it("заголовок — название, за ним конец или знак препинания: «Task» не находит `## Task tracking`", () => {
       expect(titles("Task tracking — structure", "Task tracking")).toBe(true);
       expect(
-        titles("Actual — the `est` skill", "Actual — the `est` skill"),
+        titles("Actual — the `actuals` skill", "Actual — the `actuals` skill"),
       ).toBe(true);
       expect(titles("Task tracking", "Task")).toBe(false);
       expect(titles("Tasks", "Task")).toBe(false);

@@ -98,14 +98,14 @@ describe("Тест, который запускает процессы, не п�
   });
 
   // сильнее, чем «реестр не пуст»: выборка находит известные файлы, а не случайный один
-  it("в реестр попадают установщик, скрипты spec и est", () => {
+  it("в реестр попадают установщик, скрипты spec и actuals", () => {
     expect(spawning(tests, lib).map((f) => f.path)).toEqual(
       expect.arrayContaining([
         "tests/capabilities/elves/install.test.ts",
         "tests/capabilities/elves/update.test.ts",
         "tests/capabilities/spec/spec-diff.test.ts",
         "tests/capabilities/spec/spec-doc.test.ts",
-        "tests/capabilities/est/estimate-and-actual.test.ts",
+        "tests/capabilities/actuals/fact.test.ts",
       ]),
     );
   });

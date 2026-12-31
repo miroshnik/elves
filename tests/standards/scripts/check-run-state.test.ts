@@ -32,7 +32,7 @@ interface Copy {
 }
 
 /**
- * `CHECK_STATES` `.sh` — определение jq `check_states` над check-runs REST, тем же движком, что `wait-ci.sh`: строчные
+ * `CHECK_STATES` `.sh` — определение jq `check_states` над check-runs REST, тем же движком, что `ci-wait.sh`: строчные
  * значения, id — `id`, приложение — `app.id`.
  */
 const viaJq =
@@ -287,7 +287,7 @@ const best: Copy = {
 // ci-wait без приложений: зелёный check-run другого приложения скрывает упавший
 const oneApp: Copy = {
   skill: "ci-wait без приложений",
-  file: "wait-ci.sh",
+  file: "ci-wait.sh",
   read: viaJq(
     'def check_states: group_by(.name) | map(max_by(.id) | { name, bucket: (if .conclusion == null then "pending" elif .conclusion == "success" then "pass" elif .conclusion == "neutral" or .conclusion == "skipped" then "skipping" elif .conclusion == "cancelled" then "cancel" else "fail" end) });',
   ),

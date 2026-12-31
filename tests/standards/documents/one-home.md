@@ -20,7 +20,7 @@
 Синтаксис — не пересказ, поэтому не повтор:
 
 - строка синтаксиса команды в оглавлении `--help`, с её продолжением;
-- общие флаги в синтаксисе двух команд: `cli-help` требует синтаксис у каждой, и `wait-ci status` с `wait-ci merged`
+- общие флаги в синтаксисе двух команд: `cli-help` требует синтаксис у каждой, и `ci-wait status` с `ci-wait merged`
   иначе не разойтись. Тот же синтаксис в `SKILL.md` или справке — повтор.
 
 Md решений в счёте нет: они на языке проекта, а справки — на английском, дословный счёт их пересказа не видит. Пересказ
@@ -39,14 +39,14 @@ Md решений в счёте нет: они на языке проекта, �
 
 - повтор другого дома;
 - описание того, чего во флоу больше нет;
-- раздел без чтений — по `est usage` и транскриптам.
+- раздел без чтений — по `actuals usage` и транскриптам.
 
 Причина решения не удаляется, а переезжает в md решения: без неё решение однажды отменят по незнанию.
 
 ## Замер «до»
 
 С ним сверяются #964, #965 и #966: документы стали короче, а агент не стал чаще спрашивать справку и обходить команды.
-`est usage --since 60d --all-repos`, 2026-10-20 … 2026-12-19 — 220 сессий, 8 517 субагентов:
+`actuals usage --since 60d --all-repos`, 2026-10-20 … 2026-12-19 — 220 сессий, 8 517 субагентов:
 
 - `--help` — 2 209 из 25 200 вызовов, 9 %. Чаще всего: `spec-diff` 378 из 1 441, `github task edit` 373 из 1 216,
   `github task new` 344 из 1 289, `github task finish` 165 из 2 061, `precommit` 144 из 2 747; `github task queue` — 25
@@ -54,7 +54,7 @@ Md решений в счёте нет: они на языке проекта, �
 - Обходы команд — 297: `gh run watch` 159, `gh issue edit --body` 71, `gh issue view` 66, `gh pr checks --watch` 1.
 - Чтения справок: `github/reference.md` 226, `github/SKILL.md` 198, `spec/canon.md` 80, `docs/testing.md` 48,
   `spec/SKILL.md` 42, `ci-wait/SKILL.md` 33, `spec/reference.md` 23, `task-env/SKILL.md` 18, `spec/checks.md` 16,
-  `spec/ci.md` 11, `docs/ci-concurrency.md` 8, `slot/SKILL.md` 5, `est/SKILL.md` 4, `docs/bun.md` 2,
+  `spec/ci.md` 11, `docs/ci-concurrency.md` 8, `slot/SKILL.md` 5, `actuals/SKILL.md` 4, `docs/bun.md` 2,
   `docs/parallel-checkouts.md` 1, `docs/installation.md` и `docs/prompt-cache.md` — 0. Справку с `paths:` Claude Code
   грузит сам, без чтения: её число здесь занижено.
 

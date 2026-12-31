@@ -86,7 +86,7 @@ An agent writes code fast; everything around the code is what becomes slow and e
 
 ## Installation
 
-You need `git` and [Bun](https://bun.sh) ≥ 1.5; the `github` and `est` skills also need [`gh`](https://cli.github.com) that may write projects (`gh auth refresh -s project`), `task-env` — Docker with Compose. The flow runs in a local Claude Code session: in a cloud one (claude.ai/code) its scripts refuse.
+You need `git` and [Bun](https://bun.sh) ≥ 1.5; the `github` and `actuals` skills also need [`gh`](https://cli.github.com) that may write projects (`gh auth refresh -s project`), `task-env` — Docker with Compose. The flow runs in a local Claude Code session: in a cloud one (claude.ai/code) its scripts refuse.
 
 ```bash
 bunx @miroshnik/elves install -g   # onto the machine: the canon and the Claude Code plugin
@@ -119,13 +119,13 @@ Installed onto the machine with the flow; the agent picks a skill up by itself f
 
 The GitHub project and tasks, a command per step and one entry that names the next step — `task next`: a task with its fields, its questions and answers, its tail from branch to close — PR, CI, merge, deploy, epic refresh — and a dispatcher's queue of background executors. A hand-made bypass of these commands (`gh issue view` of a task, `gh run watch`) Claude Code's `PreToolUse` hook denies, naming the command.
 
-`github project check` · `github project fix` · `github task next | new | show | answer | edit | start | status | drop | actualize | close | finish | resume | queue` · `github batch release` · `github pr labels | premerge` · `github hook guard`
+`github project check` · `github project fix` · `github task next | new | show | answer | edit | start | status | drop | close | finish | resume | queue` · `github epic refresh` · `github batch release` · `github pr labels | premerge` · `github hook guard`
 
-### [`est`](skills/est/SKILL.md) — the actual from transcripts
+### [`actuals`](skills/actuals/SKILL.md) — the actual from transcripts
 
 Hours and tokens a closed task took, a period's summary — the flow before and after a change — and the flow's use: which commands and references nothing calls.
 
-`est fact` · `est period` · `est usage`
+`actuals fact` · `actuals period` · `actuals usage`
 
 ### [`spec`](skills/spec/SKILL.md) — specification from tests
 
@@ -137,7 +137,7 @@ The spec from tests: documentation from runner reports, the PR's requirement dif
 
 Waits for all checks of a PR or a commit — CI, deploy, an external check — or for one Actions run, with progress and PASS / FAIL / TIMEOUT / ERROR outcomes instead of `gh pr checks --watch` and `sleep` in a loop.
 
-`wait-ci pr | status | merged | run | issue`
+`ci-wait pr | status | merged | run | issue`
 
 ### [`slot`](skills/slot/SKILL.md) — the machine's heavy runs in a queue
 

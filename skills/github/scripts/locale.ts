@@ -1,5 +1,5 @@
 /**
- * locale — the project language and the names in it, one module for the scripts of all skills and the installer: `est`
+ * locale — the project language and the names in it, one module for the scripts of all skills and the installer: `actuals`
  * and `spec` import it from `github` — there's one dictionary, in this skill's `locales/`, and `github` doesn't depend
  * on them; the installer in `bin/` imports it from its own package.
  *
@@ -67,13 +67,13 @@ export interface Names {
    */
   release: { title: string; lead: string };
   /**
-   * The epic refresh (`github task actualize`): the subagent's prompt (`lead`, `fetch`), its assignment (`--assignment`)
+   * The epic refresh (`github epic refresh`): the subagent's prompt (`lead`, `fetch`), its assignment (`--assignment`)
    * and the line of the script's own fixes in a comment on the epic (`mechanics` of `unblocked`, `unlabeled`,
    * `milestone`). `linkWords` — phrases before `#N` that copy a dependency into text, separated by `|`; the phrases of
    * all languages are parsed. `report` — the line the subagent's comment on the epic starts with, its result: `task
    * close` refuses until it finds it, in any language (#571).
    */
-  actualize: {
+  epicRefresh: {
     lead: string;
     fetch: string;
     /** What shipped: `shippedTask` of each task shipped together (a batch's release, #676) — one line. */
@@ -99,7 +99,7 @@ export interface Names {
     answers: string;
     commentAnswer: string;
     checks: string;
-    /** What may be changed — only through the file of edits, `task actualize --apply` (#669); `format` — its format, before the example. */
+    /** What may be changed — only through the file of edits, `epic refresh --apply` (#669); `format` — its format, before the example. */
     scope: string;
     format: string;
     comment: string;
@@ -189,10 +189,10 @@ export interface Names {
     sessionEnd: string;
   };
   /**
-   * The est skill's "Actual" comments and the line "+ manually: N h" a human appends to them; `answer` — the word before
+   * The actuals skill's "Actual" comments and the line "+ manually: N h" a human appends to them; `answer` — the word before
    * an answer to a task's question («**Answer:** …»).
    */
-  est: {
+  actuals: {
     answer: string;
     manual: string;
     hours: string;
@@ -216,9 +216,9 @@ export interface Names {
       tokens: string;
       tokensSplit: string;
       steps: string;
-      /** The flow's overhead in the actual (est, #664): turns {flow}, {harness}, {checks} of {n}; cache rewrites {rewrites}, {mtok} M tokens. */
+      /** The flow's overhead in the actual (actuals, #664): turns {flow}, {harness}, {checks} of {n}; cache rewrites {rewrites}, {mtok} M tokens. */
       overhead: string;
-      /** The actual's split by waits, minutes (est, #518): {ci}, {merged}, {checks}, {slot} — `waitsSlot` or empty, {rest}. */
+      /** The actual's split by waits, minutes (actuals, #518): {ci}, {merged}, {checks}, {slot} — `waitsSlot` or empty, {rest}. */
       waits: string;
       waitsSlot: string;
     };

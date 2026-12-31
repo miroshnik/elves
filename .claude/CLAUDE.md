@@ -20,5 +20,5 @@ that command.
   standard `documents#canon-rules`; the word budgets of the canon and
   `SKILL.md` are a ceiling, `documents#canon-size`.
 - **Unused is deleted.** Monthly and before a new flow capability — the
-  report `est usage`: a candidate gets a removal task or a «keep, because …»
+  report `actuals usage`: a candidate gets a removal task or a «keep, because …»
   line in its decision's md.

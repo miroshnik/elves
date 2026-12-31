@@ -138,7 +138,7 @@ describe("Ветка задачи разбирается одинаково во
     registry: "скрипты скиллов с разбором ветки задачи",
     items: registry,
     key: (c) => c.skill,
-    includes: ["est", "github"],
+    includes: ["actuals", "github"],
     name: (c) => `${c.skill} разбирает ветку задачи по таблице канона`,
     check: (c) => {
       const wrong = mismatches(c.parse);

@@ -265,7 +265,7 @@ describe("Скрипты флоу запускают команды проект
       /\b(?:npm|pnpm|yarn|npx)\b/i.test(f.text),
     ),
     key: (f) => f.file,
-    includes: [OWNER, "bin/elves.ts", "skills/est/scripts/est.ts"],
+    includes: [OWNER, "bin/elves.ts", "skills/actuals/scripts/actuals.ts"],
     name: (f) =>
       `${f.file}: команды проекта — bun и bunx, без npm, pnpm, Yarn и npx`,
     check: (f) => {

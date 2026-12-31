@@ -7,7 +7,7 @@
  *
  * A call of another repository (`--repo`, `GH_REPO`, a URL, a `cd` into another checkout) isn't a bypass: the flow's
  * commands are for the session repository's tasks. Data only, no imports: the installer reads the rules from here, and
- * `est usage` counts the bypasses in transcripts by them (#845).
+ * `actuals usage` counts the bypasses in transcripts by them (#845).
  */
 export interface Bypass {
   /**
@@ -19,7 +19,7 @@ export interface Bypass {
   when?: string[];
   /** The only flags a bypass may have besides the repository's: any other is a read the flow has no command for (`--json`). */
   only?: string[];
-  /** The flow's command instead: `{github}` — the github script, `{wait-ci}` — the ci-wait script, `{n}` — the call's number. */
+  /** The flow's command instead: `{github}` — the github script, `{ci-wait}` — the ci-wait script, `{n}` — the call's number. */
   use: string;
   /** Why the flow's command — the model reads it in the hook's reason, with the replacement. */
   reason: string;
@@ -46,13 +46,13 @@ export const BYPASSES: Bypass[] = [
   },
   {
     rule: "Bash(gh run watch *)",
-    use: "bash {wait-ci} run {n}",
+    use: "bash {ci-wait} run {n}",
     reason: `${WAIT}; gh run watch has no timeout, and a PR's CI is \`pr <N>\`: one run isn't all its checks`,
   },
   {
     rule: "Bash(gh pr checks *)",
     when: ["--watch"],
-    use: "bash {wait-ci} pr {n}",
+    use: "bash {ci-wait} pr {n}",
     reason: `${WAIT}; gh pr checks --watch right after a push takes «no checks yet» for passed`,
   },
 ];
