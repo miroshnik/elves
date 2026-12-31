@@ -1,10 +1,11 @@
 /**
- * old-names — the names Elves gave its tests with `spec` in them and what each became (#1017): `spec` names only what
- * reads or builds the spec, what runs or checks tests is `test` (tests/standards/scripts/spec-names). The transition
- * `oldNames` of the installer (TRANSITIONS in bin/elves.ts) — the whole module goes with it: `elves update` rewrites a
- * project's package.json, `.gitignore` and bunfig.toml by `renamed`, `elves check` names the other lines by `oldIn`,
- * and `github pr premerge` and `elves precommit`, newer than a project not updated yet, find its script by `scriptIn`.
- * The spec skill and the installer import it.
+ * old-names — the names Elves changed and what each became: those with `spec` of what runs or checks tests (#1017) —
+ * `spec` names only what reads or builds the spec (tests/standards/scripts/spec-names) — and the commands that weren't
+ * called as their skill or did another thing than they said (#1018, tests/standards/scripts/skill-command). The
+ * transition `oldNames` of the installer (TRANSITIONS in bin/elves.ts) — the whole module goes with it: `elves update`
+ * rewrites a project's package.json, `.gitignore` and bunfig.toml by `renamed`, `elves check` names the other lines by
+ * `oldIn`, and `github pr premerge` and `elves precommit`, newer than a project not updated yet, find its script by
+ * `scriptIn`. The spec skill and the installer import it.
  */
 
 /** package.json scripts: by the canon's names, any project has them. */
@@ -30,13 +31,25 @@ const FILES: Record<string, string> = {
 };
 /** The variable with the entry-point log's directory. */
 const ENV: Record<string, string> = { SPEC_JOURNAL: "TEST_JOURNAL" };
-const ALL = { ...SCRIPTS, ...COMMANDS, ...FILES, ...ENV };
+/** The skills' commands (#1018): with the words around them — `est` alone is a part of a word, a French word, a time zone. */
+const SKILL_COMMANDS: Record<string, string> = {
+  "wait-ci": "ci-wait",
+  "est fact": "actuals fact",
+  "est period": "actuals period",
+  "est usage": "actuals usage",
+  "elves:est": "elves:actuals",
+  "skills/est/scripts/est": "skills/actuals/scripts/actuals",
+  "task actualize": "epic refresh",
+};
+const ALL = { ...SCRIPTS, ...COMMANDS, ...FILES, ...ENV, ...SKILL_COMMANDS };
 
 const any = (names: Record<string, string>) =>
   Object.keys(names).join("|").replaceAll(".", "\\.");
 /**
  * An old name where it is Elves': a command — after `elves`, in the script's path or as a mark of bunfig.toml, not a
- * project's own `spec-run.ts`; a script — the whole name, not `test:spec:watch`; a file — not `.spec-reports/`.
+ * project's own `spec-run.ts`; a script — the whole name, not `test:spec:watch`; a file — not `.spec-reports/`;
+ * `wait-ci` — in the skill's path, as a script without a path, with a mode or quoted in a document, not a project's own
+ * CI job or `scripts/wait-ci.sh`.
  */
 const OLD = new RegExp(
   [
@@ -44,6 +57,10 @@ const OLD = new RegExp(
     `(?<![\\w:./@-])(?:${any(SCRIPTS)})(?![\\w:-])`,
     `(?<![\\w-])(?:${any(FILES)})(?![a-z])`,
     `\\b(?:${any(ENV)})\\b`,
+    "(?<=\\bci-wait/scripts/)wait-ci(?=\\.sh\\b)",
+    "(?<![\\w./@-])wait-ci(?=\\.sh\\b|`|\\s+(?:pr|status|merged|run|issue)\\b)",
+    "(?<![\\w:./@-])(?:est (?:fact|period|usage)|elves:est|task actualize)(?![\\w-])",
+    "\\bskills/est/scripts/est(?=\\.ts\\b)",
   ].join("|"),
   "gm",
 );
@@ -67,6 +84,9 @@ export const oldIn = (text: string): OldName[] =>
 
 /** Is it a package.json script's old name — a common word in comments, unlike a file or a command. */
 export const isScript = (name: string): boolean => name in SCRIPTS;
+
+/** Is it a skill's command — the agent runs it by the project's documents too, unlike a test script or a report. */
+export const isSkillCommand = (name: string): boolean => name in SKILL_COMMANDS;
 
 /** The text with the new names; `keep` — the names that stay. */
 export const renamed = (text: string, keep: readonly string[] = []): string =>

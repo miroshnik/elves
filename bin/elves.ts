@@ -58,7 +58,8 @@
  * `packageManager` field or a lockfile of another manager — or with Vitest or Jest in its dependencies — `❌` lines too,
  * and `install` refuses a project not on Bun before any change (`bunStack`, epic #906); so is a dependency a Bun
  * built-in replaces, by the table of the reference docs/bun.md (`bunBuiltins`); and a package with `@playwright/test` not `"type": "module"` or with a script that runs `playwright test` not under `bun --bun`
- * (`playwrightUnderNode`, #917); and a line of its workflows or code that calls what Elves renamed (`oldNameLines`).
+ * (`playwrightUnderNode`, #917); and a line of its workflows, code or documents that calls what Elves renamed
+ * (`oldNameLines`).
  * The project's checks — the `package.json` scripts `lint`, `typecheck`, `test`, `test:*` — the install wraps in the
  * machine queue, the slot skill (`packageScripts`); if such a script calls turbo and turbo.json doesn't pass the queue
  * variables to tasks, it warns with a ready-made line (`turboEnv`).
@@ -112,6 +113,7 @@ import { packageManager, specRoots } from "../skills/github/scripts/github.ts";
 import locale from "../skills/github/scripts/locale.ts";
 import {
   isScript,
+  isSkillCommand,
   OLD_PREFILTER,
   oldIn,
   renamed,
@@ -251,8 +253,8 @@ nothing. Exit code: 0 — up to date, 1 — behind or a ❌ line, 2 — can't ch
 
 In a project ❌ is also: not on Bun or packageManager below engines of Elves, a package Bun's built-in replaces, Playwright under Node (docs/bun.md); flow files
 missing, ignored or not in git; standards or architecture without a test:standards script; process.on("exit") in tests; a compose file against the rules of
-task-env check; with "batch": true — a workflow that runs on PRs into batch branches; a line of a workflow, turbo.json or code
-that calls what Elves renamed — with the old and the new name. Printed without changing the code: the
+task-env check; with "batch": true — a workflow that runs on PRs into batch branches; a line of a workflow, turbo.json, code
+or a document that calls what Elves renamed — with the old and the new name. Printed without changing the code: the
 mode and the language; ○ — not checked, or a test that repeats test:standards; ! — turbo.json that hides the queue's variables.
 On the machine 1 is also: Bun below the same engines, or the plugin isn't loaded. Without changing the code:
 the machine: line (slots, executors), the *.localhost proxy with its start command, processes left from removed test-red
@@ -1771,8 +1773,8 @@ function packageDependency(root: string, version: string | null) {
 const RENAMED_IN = ["package.json", ".gitignore", "bunfig.toml"];
 
 /**
- * The names with `spec` Elves gave what runs tests (#1017, old-names.ts): a project of a release before the named one
- * has them in its package.json, `.gitignore` and bunfig.toml — rewritten; a script whose new name package.json has too
+ * The names Elves changed (#1017, #1018, old-names.ts): a project of a release before the named one has them in its
+ * package.json, `.gitignore` and bunfig.toml — rewritten; a script whose new name package.json has too
  * stays. A `.gitignore` pattern over the old names (`.spec-*.xml`) gets a twin over the new ones: the project may have
  * files of its own under it. Where else the names are, the install says (`oldNameLines`). Only in a project with the
  * package: `test:spec` of one the flow is first installed into is its own. A transition (TRANSITIONS).
@@ -1823,8 +1825,8 @@ function oldNames(root: string) {
 /**
  * The project's lines with an old name (`oldNames`) the install doesn't rewrite: they go into the commit of the update,
  * or its CI calls what the package no longer has. A script's name counts where it is called — `.github/` and
- * turbo.json; elsewhere it is mostly a comment's word, unlike a command, a report and the log's variable. Documents
- * aren't read.
+ * turbo.json; elsewhere it is mostly a comment's word, unlike a command, a report and the log's variable. In a document
+ * only a skill's command counts: the agent runs it from there. A changelog is history.
  */
 function oldNameLines(root: string): string[] {
   let files: string[];
@@ -1838,7 +1840,7 @@ function oldNameLines(root: string): string[] {
       OLD_PREFILTER,
       "--",
       ".",
-      ...[...RENAMED_IN, "*.md", "*.mdx", "node_modules/**"].map(
+      ...[...RENAMED_IN, "CHANGELOG*", "node_modules/**"].map(
         (name) => `:(exclude,glob)**/${name}`,
       ),
     )
@@ -1850,11 +1852,12 @@ function oldNameLines(root: string): string[] {
   return files.flatMap((file) => {
     const calls =
       file.startsWith(".github/") || /(?:^|\/)turbo\.jsonc?$/.test(file);
+    const doc = /\.mdx?$/.test(file);
     const lines = new Map<number, Set<string>>();
     for (const { line, from, to } of oldIn(
       readFileSync(path.join(root, file), "utf8"),
     ))
-      if (calls || !isScript(from))
+      if (doc ? isSkillCommand(from) : calls || !isScript(from))
         lines.set(line, (lines.get(line) ?? new Set()).add(`${from} → ${to}`));
     return [...lines].map(
       ([line, names]) =>
@@ -1975,7 +1978,7 @@ interface Result {
   spec?: boolean;
   /** Tests register exit handlers `bun test` doesn't call (`exitLines`). */
   exit?: boolean;
-  /** Workflows or code call what Elves renamed (`oldNameLines`). */
+  /** Workflows, code or documents call what Elves renamed (`oldNameLines`). */
   names?: boolean;
   /** The project manifest is missing in the checkout (#681). */
   manifest?: boolean;
@@ -2351,7 +2354,7 @@ const BATCH_SAMPLE = "batch/2026-01-01-1";
  * at the start drops what the earlier ones took, a later pattern takes it back; `*` — anything but `/`, `**` — anything,
  * `?`, `+` and `[…]` — as in a regex; a pattern that isn't one takes nothing. Then a paths filter and `types` without
  * `synchronize` — `unknown`. What follows from the answer is the reader's: `batchCi` — a `❌` line on `yes` and on
- * `unknown` into a batch branch (a PR into it starts no workflow). A copy — PR_RUN in skills/ci-wait/scripts/wait-ci.sh
+ * `unknown` into a batch branch (a PR into it starts no workflow). A copy — PR_RUN in skills/ci-wait/scripts/ci-wait.sh
  * (`ci-wait pr` waits on `yes`): ci-wait and the installer don't import each other (tests/standards/scripts/skill-imports),
  * both answer by one table.
  */
@@ -2571,7 +2574,7 @@ function check(global: boolean): Result {
   const stack = global ? { lines: [], notBun: [] } : bunStack(root);
   // exit handlers bun test doesn't call — the project's tests, a mismatch update doesn't fix either
   const exit = global ? [] : exitLines(root);
-  // names Elves renamed in the project's workflows and code — the update's commit edits them with what update rewrote
+  // names Elves renamed in the project's workflows, code and documents — the update's commit edits them with what update rewrote
   const names = global ? [] : oldNameLines(root).map((l) => `  ❌ ${l}`);
   const project = [
     ...stack.lines,
@@ -2897,7 +2900,7 @@ function cacheTtlLines(home: string): string[] {
 }
 
 /**
- * Claude Code's transcript cleanup (#865): `est` takes a task's actual from the session transcripts in
+ * Claude Code's transcript cleanup (#865): `actuals` takes a task's actual from the session transcripts in
  * `~/.claude/projects/`, and Claude Code deletes those older than `cleanupPeriodDays` — 30 days by default — while a
  * task with its batch and `task close` can take longer. The key in `~/.claude/settings.json` that isn't a whole number
  * of at least CLEANUP_DAYS — a line for `check -g` and the hook with the owner's command that sets CLEANUP_DAYS;
@@ -2923,7 +2926,7 @@ function cleanupLines(home: string): string[] {
       ? "cleanupPeriodDays isn't set in ~/.claude/settings.json (Claude Code's default — 30 days)"
       : `cleanupPeriodDays in ~/.claude/settings.json is ${JSON.stringify(days)}, under ${CLEANUP_DAYS}`;
   const why =
-    "est takes a task's actual from the session transcripts, and Claude Code deletes older ones before a long task closes";
+    "a task's actual comes from the session transcripts, and Claude Code deletes older ones before a long task closes";
   const command = settingsCommand(
     "cleanupPeriodDays",
     ["cleanupPeriodDays"],
@@ -3829,7 +3832,7 @@ function takeTag(args: string[]): { tag: string | undefined; rest: string[] } {
  * The refusal in a Claude Code cloud session (claude.ai/code: its sessions and its environment's setup script have
  * `CLAUDE_CODE_REMOTE=true`): the flow doesn't support it (#837) — the GitHub project, the transcripts, the machine's
  * hook and the branch aren't there, and a script that goes on without them works by half. The same line and code in
- * the github and est skills' scripts.
+ * the github and actuals skills' scripts.
  */
 const CLOUD_REFUSAL =
   "the flow doesn't support Claude Code cloud sessions (CLAUDE_CODE_REMOTE=true) — run it in a local session";
