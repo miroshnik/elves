@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * spec-shard — a CI shard's Playwright files by the durations of the last green run, not by the count of tests.
+ * test-shard — a CI shard's Playwright files by the durations of the last green run, not by the count of tests.
  * Playwright's `--shard` doesn't look at time: it cuts the suite in a row by the count of tests in path order; the heavy
  * tests of one folder go to one shard, the PR waits for it, the others stand idle. The script lays out the files
  * greedily — the longest into the lightest shard — and prints the shard's filters, one per line; CI passes them to the
  * runner instead of `--shard`. bun test does it itself — `bun test --shard=<k>/<n> --timings=<file>… --update-timings`
  * (#832), any `--runner` but `playwright` is a call error that names it.
  *
- *   bun spec-shard.ts --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]
+ *   bun test-shard.ts --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]
  *
  * - `--list` — the run's test files: `playwright test --list --reporter=json`; its absolute paths become relative to the
  *   root (`--root`, default — the current directory: the runner reads the filters from it).
@@ -33,7 +33,7 @@ import { loadDurations } from "./speclib.ts";
 const posix = path.posix;
 
 const USAGE =
-  "spec-shard --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]";
+  "test-shard --shard <k>/<n> --runner playwright --list <file|-> [--report <file>]… [--root DIR]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -44,7 +44,7 @@ one is skipped; no durations — the files are split equally by count, a file wi
 bun test splits its files itself: bun test --shard=<k>/<n> --timings=<file>… --update-timings. Code 2 — a call error.
 
 Examples:
-  spec-shard --shard 1/2 --runner playwright --list .spec-files.json --report .spec-last/.spec-playwright.json`;
+  test-shard --shard 1/2 --runner playwright --list .test-files.json --report .test-last/.test-playwright.json`;
 
 class Fail extends Error {
   code: number;
@@ -122,7 +122,7 @@ function durations(files: string[], reports: string[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const report of reports) {
     if (!existsSync(report)) {
-      console.error(`spec-shard: no report ${report} — no durations from it`);
+      console.error(`test-shard: no report ${report} — no durations from it`);
       continue;
     }
     let found: Map<string, number>;
@@ -253,7 +253,7 @@ export function main(argv: string[]): number {
     for (const g of groups)
       if (g.files.length > 1)
         console.error(
-          `spec-shard: one shard for ${g.files.join(", ")} — the filter of one also takes another`,
+          `test-shard: one shard for ${g.files.join(", ")} — the filter of one also takes another`,
         );
     const shards = layout(groups, n);
     const mine = shards[k - 1]!;
@@ -261,19 +261,19 @@ export function main(argv: string[]): number {
     const count = `shard ${k}/${n} — ${mine.files.length} of ${files.length} files`;
     if (!known.length)
       console.error(
-        `spec-shard: no durations of the last green run — the files are split equally by count; ${count}`,
+        `test-shard: no durations of the last green run — the files are split equally by count; ${count}`,
       );
     else {
       const unknown = files.filter((f) => !measured.has(f)).length;
       console.error(
-        `spec-shard: ${count}, ${sec(mine.load)} of ${sec(total)} by the last green run${unknown ? `; ${unknown} without a measurement — the mean, ${sec(mean)}` : ""}`,
+        `test-shard: ${count}, ${sec(mine.load)} of ${sec(total)} by the last green run${unknown ? `; ${unknown} without a measurement — the mean, ${sec(mean)}` : ""}`,
       );
     }
     const out = [...mine.files].sort().map((f) => filterOf(f));
     if (out.length) process.stdout.write(out.join("\n") + "\n");
     return 0;
   } catch (e) {
-    console.error(`spec-shard: ${(e as Error).message}`);
+    console.error(`test-shard: ${(e as Error).message}`);
     return e instanceof Fail ? e.code : 2;
   }
 }

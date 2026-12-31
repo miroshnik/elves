@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 /**
- * spec-red — red on base (#844): the tests a PR adds fail on the base code. «A check is written before the code and is
- * red first» held on the agent's word: `spec-break` ran 22 times on ~500 merged PRs, and a migration found 165 tests
+ * test-red — red on base (#844): the tests a PR adds fail on the base code. «A check is written before the code and is
+ * red first» held on the agent's word: `test-break` ran 22 times on ~500 merged PRs, and a migration found 165 tests
  * counted as coverage that caught no breakage. Here it is a mechanism: `github pr premerge` runs it once per PR, before
  * the merge.
  *
- *   bun spec-red.ts [--base origin/main] [--also REF] [--head HEAD] [--root DIR]
+ *   bun test-red.ts [--base origin/main] [--also REF] [--head HEAD] [--root DIR]
  *
  * The added tests — spec-diff's `added` by static parsing: a harness test only a run names isn't in it (an invariant
  * has its own violator), nor a renamed or moved one. The base — the merge-base of `--base` and the head. In a temporary
@@ -64,7 +64,7 @@ import * as L from "./speclib.ts";
 import type { Existing, Test } from "./speclib.ts";
 
 const USAGE =
-  "spec-red [--base origin/main] [--also REF] [--head HEAD] [--root DIR]";
+  "test-red [--base origin/main] [--also REF] [--head HEAD] [--root DIR]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -77,8 +77,8 @@ there — it checks what the base adds to REF: passes without the mark, with the
 1 — a ❌, 2 — a call error or the run didn't finish.
 
 Examples:
-  spec-red
-  spec-red --base origin/batch/2026-11-16-1 --also origin/main --head 1a2b3c4`;
+  test-red
+  test-red --base origin/batch/2026-11-16-1 --also origin/main --head 1a2b3c4`;
 
 /** A run of the base longer than this is a hang, not a slow test: the run is stopped, code 2. */
 const RUN_TIMEOUT_MS = 10 * 60_000;
@@ -123,7 +123,7 @@ function alive(pid: number): boolean {
 }
 
 /**
- * Worktrees of spec-red runs killed without a chance to remove theirs (kill -9): the pid in the directory name is dead.
+ * Worktrees of test-red runs killed without a chance to remove theirs (kill -9): the pid in the directory name is dead.
  * A live run's worktree — a parallel premerge in another worktree of the checkout — stays.
  */
 function removeStale(top: string): void {
@@ -139,7 +139,7 @@ function removeStale(top: string): void {
     rmSync(dir, { recursive: true, force: true });
     removed = true;
     console.log(
-      `spec-red: removed the worktree of an interrupted run — ${dir}`,
+      `test-red: removed the worktree of an interrupted run — ${dir}`,
     );
   }
   if (removed) spawnSync("git", ["worktree", "prune"], { cwd: top });
@@ -208,7 +208,7 @@ function run(
       stdio: ["ignore", fd, fd],
       timeout: RUN_TIMEOUT_MS,
     });
-    for (const l of leftLines("spec-red", stopLeft([mark]))) console.log(l);
+    for (const l of leftLines("test-red", stopLeft([mark]))) console.log(l);
     out = readFileSync(file, "utf8");
   } finally {
     closeSync(fd);
@@ -312,7 +312,7 @@ function runOn(
   const unchecked: string[] = [];
   const io: Io = {
     gh: () => {
-      throw new Error("spec-red: gh isn't needed");
+      throw new Error("test-red: gh isn't needed");
     },
     out: (l) => console.log(l),
     err: (l) => console.error(l),
@@ -391,12 +391,12 @@ export async function main(argv: string[]): Promise<number> {
       },
     });
   } catch (e) {
-    console.error(`spec-red: ${(e as Error).message}\n${USAGE}`);
+    console.error(`test-red: ${(e as Error).message}\n${USAGE}`);
     return 2;
   }
   const v = opts.values;
   if (v.help) return (console.log(HELP), 0);
-  // a signal to the group stops the runner too: the handler only keeps spec-red alive till the worktree is removed
+  // a signal to the group stops the runner too: the handler only keeps test-red alive till the worktree is removed
   const hold = () => {};
   for (const s of INTERRUPTS) process.on(s, hold);
   try {
@@ -417,13 +417,13 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (!added.length) {
       console.log(
-        `○ spec-red: the head adds no tests to tests/ against ${v.base} (merge-base ${base.slice(0, 7)}) — nothing to run`,
+        `○ test-red: the head adds no tests to tests/ against ${v.base} (merge-base ${base.slice(0, 7)}) — nothing to run`,
       );
       return 0;
     }
     const files = [...new Set(added.map((t) => t.path))].sort();
     console.log(
-      `spec-red: ${added.length} added ${added.length > 1 ? "tests" : "test"} in ${files.length} ${files.length > 1 ? "files" : "file"} — on the base code ${base.slice(0, 7)} (merge-base with ${v.base}) with the head's tests/`,
+      `test-red: ${added.length} added ${added.length > 1 ? "tests" : "test"} in ${files.length} ${files.length > 1 ? "files" : "file"} — on the base code ${base.slice(0, 7)} (merge-base with ${v.base}) with the head's tests/`,
     );
 
     const bad: string[] = [];
@@ -456,7 +456,7 @@ export async function main(argv: string[]): Promise<number> {
         : base;
     if (v.also && second !== base) {
       console.log(
-        `spec-red: ${green.length} added ${green.length > 1 ? "tests" : "test"} green on base — on the code of ${v.also} too, ${second.slice(0, 7)} (merge-base with ${v.also})`,
+        `test-red: ${green.length} added ${green.length > 1 ? "tests" : "test"} green on base — on the code of ${v.also} too, ${second.slice(0, 7)} (merge-base with ${v.also})`,
       );
       const r = runOn(checkout, second, green, v.also);
       also = r.results;
@@ -503,18 +503,18 @@ export async function main(argv: string[]): Promise<number> {
         `✅ ${existing} existing-behavior ${existing > 1 ? "tests are" : "test is"} green on base`,
       );
     console.log(
-      `spec-red: ${bad.length ? `${bad.length} ❌` : "every checked test passes"}${unchecked.length ? `, ${unchecked.length} not checked` : ""}`,
+      `test-red: ${bad.length ? `${bad.length} ❌` : "every checked test passes"}${unchecked.length ? `, ${unchecked.length} not checked` : ""}`,
     );
     return bad.length ? 1 : 0;
   } catch (e) {
     if (e instanceof Interrupted) {
       console.error(
-        `spec-red: interrupted (${e.message}) — the worktree is removed`,
+        `test-red: interrupted (${e.message}) — the worktree is removed`,
       );
       return 2;
     }
     if (!(e instanceof Failure) && !(e instanceof GhError)) throw e;
-    console.error(`spec-red: ${e.message}`);
+    console.error(`test-red: ${e.message}`);
     return 2;
   } finally {
     for (const s of INTERRUPTS) process.off(s, hold);

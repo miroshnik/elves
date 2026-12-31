@@ -92,7 +92,7 @@ The Elves canon: each rule names the mechanism that holds it or stands in
   dead. The full canon is the `elves:spec` skill.
 - **The check comes first, red.** A code task gets its scenarios, the future
   test names, before code, and `github pr premerge` runs the tests a PR adds
-  on the base code (`spec-red`): one that passes there checks nothing.
+  on the base code (`test-red`): one that passes there checks nothing.
 
 ## Subagents and worktrees
 

@@ -619,7 +619,7 @@ describe("Проверки проекта идут очередью машины
 
   /**
    * `bun` читает bin пакета сам, мимо шебанга: без `--no-env-file` Bun подгрузил бы env-файлы рабочего каталога, и
-   * скрипт отдал бы их ключи дальше — `spec-break` проверяемой команде, `spec-run` и `spec-diff` — `gh` и `git`
+   * скрипт отдал бы их ключи дальше — `test-break` проверяемой команде, `ci-last-green` и `spec-diff` — `gh` и `git`
    * (tests/standards/scripts/no-env-file, #596). Скрипт `package.json` идёт как у npm: `sh -c` в корне проекта,
    * `node_modules/.bin` первым в PATH.
    */
@@ -628,7 +628,7 @@ describe("Проверки проекта идут очередью машины
     writeTree(proj, {
       "package.json": JSON.stringify({
         scripts: {
-          "spec:break": `bun --no-env-file node_modules/.bin/elves spec-break --file f.txt --find ok --replace no -- ${probe}`,
+          break: `bun --no-env-file node_modules/.bin/elves test-break --file f.txt --find ok --replace no -- ${probe}`,
         },
       }),
       "f.txt": "ok\n",
@@ -639,7 +639,7 @@ describe("Проверки проекта идут очередью машины
     const bin = path.join(proj, "node_modules/.bin");
     mkdirSync(bin, { recursive: true });
     symlinkSync(BIN, path.join(bin, "elves"));
-    const r = spawnSync("sh", ["-c", scripts()["spec:break"]], {
+    const r = spawnSync("sh", ["-c", scripts().break], {
       cwd: proj,
       env: { ...env, PATH: `${bin}:${env.PATH}` },
       encoding: "utf8",
@@ -656,7 +656,7 @@ describe("Проверки проекта идут очередью машины
    * (`spec:doc`) — проекта, его установка не трогает. Проект, который объявляет Yarn в `packageManager`, — не на Bun: `install` в него отказывает (#907).
    */
   it("Тесты установки в проект на Yarn 2+ и под npm или pnpm удалены вместе с кодом, который они держали", () => {
-    const specDoc = `${PACKAGE_BUNX} spec-doc .spec-report.xml`;
+    const specDoc = `${PACKAGE_BUNX} spec-doc .test-report.xml`;
     writeTree(proj, {
       ".yarnrc.yml": "nodeLinker: node-modules\n",
       "package.json": JSON.stringify({

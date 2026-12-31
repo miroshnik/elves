@@ -202,7 +202,7 @@ function mismatches(answer: Answer): string[] {
 
 const has = (dir: string, ...files: string[]) =>
   files.some((f) => existsSync(path.join(dir, f)));
-// копии поверх правила, каждая со своим расхождением: lockfile Bun сильнее всего прочего — как раннер test:spec до
+// копии поверх правила, каждая со своим расхождением: lockfile Bun сильнее всего прочего — как раннер test:standards до
 // #485; .yarnrc.yml — Yarn 2+ по файлам, как обёртка slot до #910
 const bunByLockfile: Answer = (dir) => {
   const pm = packageManager(dir);
@@ -355,7 +355,7 @@ describe("Менеджер пакетов у premerge и обёртки slot у 
       expect(scripts.lint).toBe(". .agents/slot.sh && eslint .");
       const check = elves(sb, ["check"]);
       expect(check.stdout).toContain(
-        `"test:spec": ${JSON.stringify(". .agents/slot.sh && bun test tests/standards")}`,
+        `"test:standards": ${JSON.stringify(". .agents/slot.sh && bun test tests/standards")}`,
       );
       expect(check.stdout).toContain(
         `❌ package.json: the project isn't on Bun — "packageManager": "pnpm@10.1.0"`,
@@ -363,8 +363,8 @@ describe("Менеджер пакетов у premerge и обёртки slot у 
       const cmds = projectCommands(sb.proj);
       expect([
         cmds.install?.join(" "),
-        cmds.run("test:spec").join(" "),
-      ]).toEqual(["bun install --frozen-lockfile", "bun run test:spec"]);
+        cmds.run("test:standards").join(" "),
+      ]).toEqual(["bun install --frozen-lockfile", "bun run test:standards"]);
     } finally {
       sb.cleanup();
     }

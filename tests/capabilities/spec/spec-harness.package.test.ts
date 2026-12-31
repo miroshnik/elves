@@ -73,7 +73,7 @@ describe("Харнесс и spec-скрипты — из пакета @miroshnik
 
   it("elves spec-doc и elves spec-diff из node_modules/.bin работают в проекте без копии флоу", () => {
     const proj = packageProject("spec-scripts", {
-      ".gitignore": "node_modules/\ndocs/spec/\n.spec-report.xml\n",
+      ".gitignore": "node_modules/\ndocs/spec/\n.test-report.xml\n",
     });
     const git = (...args: string[]) =>
       execFileSync(
@@ -112,10 +112,10 @@ describe("Харнесс и spec-скрипты — из пакета @miroshnik
     const report = run(proj, process.execPath, [
       "test",
       "--reporter=junit",
-      "--reporter-outfile=.spec-report.xml",
+      "--reporter-outfile=.test-report.xml",
     ]);
     expect(exitOf(report)).toBe(0);
-    const doc = run(proj, elves, ["spec-doc", ".spec-report.xml", "--strict"]);
+    const doc = run(proj, elves, ["spec-doc", ".test-report.xml", "--strict"]);
     expect({ code: exitOf(doc), stderr: doc.stderr }).toMatchObject({
       code: 0,
       stderr: expect.stringContaining(

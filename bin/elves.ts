@@ -52,13 +52,14 @@
  * manifest outside git (`manifestGit`) and missing next to the package — `❌` too, `update` refuses then (#681): the
  * project language is unknown, the github skill refuses to write names. A project's compose file `check` holds to the
  * task isolation rules with the task-env skill's command (`composeCheck`): a violation is a mismatch too, `update` doesn't fix it; so is a
- * project with standards or architecture without a `test:spec` script — `check` names the lines (`specScript`); a
- * `test` that runs them a second time next to `test:spec` — an `○` line with `test` without them; a project with
+ * project with standards or architecture without a `test:standards` script — `check` names the lines (`specScript`); a
+ * `test` that runs them a second time next to `test:standards` — an `○` line with `test` without them; a project with
  * batches whose CI runs on a PR into a batch branch — a mismatch, `❌` lines (`batchCi`); a project not on Bun — the
  * `packageManager` field or a lockfile of another manager — or with Vitest or Jest in its dependencies — `❌` lines too,
  * and `install` refuses a project not on Bun before any change (`bunStack`, epic #906); so is a dependency a Bun
  * built-in replaces, by the table of the reference docs/bun.md (`bunBuiltins`); and a package with `@playwright/test` not `"type": "module"` or with a script that runs `playwright test` not under `bun --bun`
- * (`playwrightUnderNode`, #917). The project's checks — the `package.json` scripts `lint`, `typecheck`, `test`, `test:*` — the install wraps in the
+ * (`playwrightUnderNode`, #917); and a line of its workflows or code that calls what Elves renamed (`oldNameLines`).
+ * The project's checks — the `package.json` scripts `lint`, `typecheck`, `test`, `test:*` — the install wraps in the
  * machine queue, the slot skill (`packageScripts`); if such a script calls turbo and turbo.json doesn't pass the queue
  * variables to tasks, it warns with a ready-made line (`turboEnv`).
  *
@@ -109,6 +110,14 @@ import {
 } from "../skills/github/scripts/command.ts";
 import { packageManager, specRoots } from "../skills/github/scripts/github.ts";
 import locale from "../skills/github/scripts/locale.ts";
+import {
+  isScript,
+  OLD_PREFILTER,
+  oldIn,
+  renamed,
+  scriptClashes,
+  scriptIn,
+} from "../skills/github/scripts/old-names.ts";
 import { exitHandlers } from "../skills/spec/scripts/exit-handlers.ts";
 import { PACKAGE_RUN } from "../skills/spec/scripts/package-run.ts";
 import { named, processes } from "../skills/slot/scripts/leftovers.ts";
@@ -188,7 +197,9 @@ export const UPDATE_FLOOR = "v2026.12.19.1";
  * newer than UPDATE_FLOOR; the floor is raised together with removing the next one — its code, its tests and its line
  * in tests/capabilities/elves/update.md, which a test holds equal to this registry.
  */
-export const TRANSITIONS: Record<string, string> = {};
+export const TRANSITIONS: Record<string, string> = {
+  oldNames: "v2026.12.31",
+};
 /** Lines of the change list in `check` output — beyond that, "… and N more". */
 const MAX_LINES = 20;
 /** The compose file check — a command of the task-env skill, from the package `check` runs from. */
@@ -239,11 +250,12 @@ Compares the project or, with -g, the machine with the latest release — a --li
 nothing. Exit code: 0 — up to date, 1 — behind or a ❌ line, 2 — can't check.
 
 In a project ❌ is also: not on Bun or packageManager below engines of Elves, a package Bun's built-in replaces, Playwright under Node (docs/bun.md); flow files
-missing, ignored or not in git; standards or architecture without a test:spec script; process.on("exit") in tests; a compose file against the rules of
-task-env check; with "batch": true — a workflow that runs on PRs into batch branches. Printed without changing the code: the
-mode and the language; ○ — not checked, or a test that repeats test:spec; ! — turbo.json that hides the queue's variables.
+missing, ignored or not in git; standards or architecture without a test:standards script; process.on("exit") in tests; a compose file against the rules of
+task-env check; with "batch": true — a workflow that runs on PRs into batch branches; a line of a workflow, turbo.json or code
+that calls what Elves renamed — with the old and the new name. Printed without changing the code: the
+mode and the language; ○ — not checked, or a test that repeats test:standards; ! — turbo.json that hides the queue's variables.
 On the machine 1 is also: Bun below the same engines, or the plugin isn't loaded. Without changing the code:
-the machine: line (slots, executors), the *.localhost proxy with its start command, processes left from removed spec-red
+the machine: line (slots, executors), the *.localhost proxy with its start command, processes left from removed test-red
 copies with the command that stops them, the agent's Bash environment if it isn't set up, and the owner's commands for the prompt cache TTL (docs/prompt-cache.md) and cleanupPeriodDays.
 --hook — both at once for the plugin's SessionStart hook: always code 0, errors go to the output; also sets up the agent's
 Bash — zsh options and timeout.
@@ -255,7 +267,8 @@ Examples:
 
 Brings the project or, with -g, the machine to the latest release, as install does, keeping the mode and the language;
 a --link clone — git pull --ff-only. Prints the changes of every release passed, newest first, and for a project the
-git add of what to commit in the current task's branch. Exit code: 0 — updated, 1 — the clone has edits or isn't on
+git add of what to commit in the current task's branch. Names Elves renamed it rewrites in package.json, .gitignore and
+bunfig.toml; a ❌ line names every other place — edit it in the same commit. Exit code: 0 — updated, 1 — the clone has edits or isn't on
 main, 2 — refused, with the command to run instead: an install older than ${UPDATE_FLOOR}, a project without its manifest.
 
 Examples:
@@ -296,12 +309,12 @@ const SCRIPTS: Record<string, { file: string; helpFirst?: boolean }> = {
     [
       "spec-doc",
       "spec-diff",
-      "spec-run",
-      "spec-shard",
-      "spec-claims",
-      "spec-break",
-      "spec-red",
-      "spec-lint",
+      "ci-last-green",
+      "test-shard",
+      "test-entry-points",
+      "test-break",
+      "test-red",
+      "lint-rules",
     ].map((name) => [name, { file: `skills/spec/scripts/${name}.ts` }]),
   ),
   precommit: { file: "skills/spec/scripts/precommit.ts" },
@@ -1754,9 +1767,106 @@ function packageDependency(root: string, version: string | null) {
   note(`package.json, ${pm.lockfile} — ${PACKAGE} ${was}${version} (${cmd})`);
 }
 
+/** What the install rewrites the old names in; a line anywhere else is the project's to edit (`oldNameLines`). */
+const RENAMED_IN = ["package.json", ".gitignore", "bunfig.toml"];
+
+/**
+ * The names with `spec` Elves gave what runs tests (#1017, old-names.ts): a project of a release before the named one
+ * has them in its package.json, `.gitignore` and bunfig.toml — rewritten; a script whose new name package.json has too
+ * stays. A `.gitignore` pattern over the old names (`.spec-*.xml`) gets a twin over the new ones: the project may have
+ * files of its own under it. Where else the names are, the install says (`oldNameLines`). Only in a project with the
+ * package: `test:spec` of one the flow is first installed into is its own. A transition (TRANSITIONS).
+ */
+function oldNames(root: string) {
+  if (projectPackage(root) === undefined) return;
+  for (const rel of RENAMED_IN.flatMap((name) => projectFiles(root, name))) {
+    const file = path.join(root, rel);
+    if (!existsSync(file)) continue;
+    const text = readFileSync(file, "utf8");
+    let keep: string[] = [];
+    if (path.basename(rel) === "package.json")
+      try {
+        keep = scriptClashes(JSON.parse(text)?.scripts ?? {});
+      } catch {
+        continue; // packageScripts names it
+      }
+    let next = renamed(text, keep);
+    const notes = new Set(
+      oldIn(text)
+        .filter((n) => !keep.includes(n.from))
+        .map((n) => `${n.from} → ${n.to}`),
+    );
+    if (path.basename(rel) === ".gitignore") {
+      const lines = next.split("\n");
+      next = lines
+        .flatMap((line) => {
+          const twin = line.replace(/(?<![\w-])\.spec-(?=[*?[])/g, ".test-");
+          if (twin === line || lines.includes(twin)) return [line];
+          notes.add(`${twin} next to ${line}`);
+          return [line, twin];
+        })
+        .join("\n");
+    }
+    if (next === text) continue;
+    const what = `names Elves renamed: ${[...notes].join(", ")}`;
+    if (dry) {
+      change("~", file, { note: what });
+      continue;
+    }
+    writeFileSync(file, next);
+    touch(rel);
+    note(`${rel} — ${what}`);
+  }
+  if (!dry) for (const line of oldNameLines(root)) fail(line);
+}
+
+/**
+ * The project's lines with an old name (`oldNames`) the install doesn't rewrite: they go into the commit of the update,
+ * or its CI calls what the package no longer has. A script's name counts where it is called — `.github/` and
+ * turbo.json; elsewhere it is mostly a comment's word, unlike a command, a report and the log's variable. Documents
+ * aren't read.
+ */
+function oldNameLines(root: string): string[] {
+  let files: string[];
+  try {
+    files = git(
+      root,
+      "grep",
+      "-lzIE",
+      "--untracked",
+      "-e",
+      OLD_PREFILTER,
+      "--",
+      ".",
+      ...[...RENAMED_IN, "*.md", "*.mdx", "node_modules/**"].map(
+        (name) => `:(exclude,glob)**/${name}`,
+      ),
+    )
+      .split("\0")
+      .filter(Boolean);
+  } catch {
+    return []; // nothing found, or not git
+  }
+  return files.flatMap((file) => {
+    const calls =
+      file.startsWith(".github/") || /(?:^|\/)turbo\.jsonc?$/.test(file);
+    const lines = new Map<number, Set<string>>();
+    for (const { line, from, to } of oldIn(
+      readFileSync(path.join(root, file), "utf8"),
+    ))
+      if (calls || !isScript(from))
+        lines.set(line, (lines.get(line) ?? new Set()).add(`${from} → ${to}`));
+    return [...lines].map(
+      ([line, names]) =>
+        `${file}:${line}: ${[...names].join(", ")} — renamed in Elves, edit the line in the update's commit`,
+    );
+  });
+}
+
 /**
  * The project's thin flow (#552): the manifest, the shim, the ask rules of a project without auto
- * and `.worktreeinclude` (#840), the package.json scripts, the package version and the `.gitignore` exceptions;
+ * and `.worktreeinclude` (#840), the package.json scripts, the package version and the `.gitignore` exceptions — after
+ * the names a previous release left are the new ones (`oldNames`);
  * `bun install` runs after every package.json edit. auto and language — the project's mode and language; only `install`
  * sets them (a flag or a question in the terminal), `update` and `check` go with the manifest's previous value.
  */
@@ -1765,6 +1875,7 @@ function installProject(
   auto = autoOf(root),
   language = languageOf(root),
 ) {
+  oldNames(root);
   projectManifest(root, auto, language);
   slotShim(root);
   askRules(root, auto);
@@ -1845,7 +1956,7 @@ function changeLines(changes: Change[], root: string, global: boolean) {
 /**
  * behind — falls behind: update will install something new; ignored — the project's git ignores flow files: update
  * will add exceptions; compose — the project's compose file breaks task isolation: update won't fix it; spec — the
- * project has standards or architecture without a `test:spec` script: update won't add it; run — the text names a
+ * project has standards or architecture without a `test:standards` script: update won't add it; run — the text names a
  * command to run; ttl — the machine's line about the prompt cache TTL with the owner's command (`cacheTtlLines`);
  * cleanup — the machine's line about the transcript cleanup with the owner's command (`cleanupLines`).
  */
@@ -1864,6 +1975,8 @@ interface Result {
   spec?: boolean;
   /** Tests register exit handlers `bun test` doesn't call (`exitLines`). */
   exit?: boolean;
+  /** Workflows or code call what Elves renamed (`oldNameLines`). */
+  names?: boolean;
   /** The project manifest is missing in the checkout (#681). */
   manifest?: boolean;
   /** The project manifest isn't in git (#681). */
@@ -2021,10 +2134,11 @@ function bunBuiltins(
 }
 
 /**
- * The project's package.json files: tracked and the untracked git doesn't ignore, outside `node_modules` (a workspace
- * without `.gitignore` would list every installed package); the root one first. Not git — the root one.
+ * The project's files of a name — every package.json: tracked and the untracked git doesn't ignore, outside
+ * `node_modules` (a workspace without `.gitignore` would list every installed package); the root one first. Not git —
+ * the root one.
  */
-function packageFiles(root: string): string[] {
+function projectFiles(root: string, name: string): string[] {
   try {
     const out = git(
       root,
@@ -2034,32 +2148,35 @@ function packageFiles(root: string): string[] {
       "--others",
       "--exclude-standard",
       "--",
-      ":(glob)**/package.json",
+      `:(glob)**/${name}`,
       ":(exclude,glob)**/node_modules/**",
     );
     return [...new Set(out.split("\0").filter(Boolean))].sort(
       (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
     );
   } catch {
-    return existsSync(path.join(root, "package.json")) ? ["package.json"] : [];
+    return existsSync(path.join(root, name)) ? [name] : [];
   }
 }
 
+const packageFiles = (root: string) => projectFiles(root, "package.json");
+
 /**
  * The project's stack (epic #906, design 4): Elves is for projects on Bun, and this check holds it, not the text. A
- * mismatch the project fixes in a task of its own, `update` doesn't: `❌` lines, as the compose file and `test:spec`.
- * `packageManager` of another manager — the project isn't on Bun; a lockfile of another manager — each by its file;
- * both — the answer of `packageManager` of the github skill, Bun or not Bun (the field and the lockfiles are its,
- * tests/standards/scripts/package-manager). `vitest` or `jest` in the dependencies of any package.json of the project
- * (`packageFiles`) — the runner is `bun test`. No field isn't a mismatch: `bun init` doesn't write it, the lockfiles
- * tell. No package.json — no JS stack to hold, no lines. `notBun` — the field and lockfile lines: `install` refuses
- * with them before any change; a runner doesn't stop it — the project is on Bun, its tests move in a task.
- * A package of the table of Bun's built-in tools (`bunBuiltins`) in the dependencies of any package.json — a `❌` line
- * with the package, its replacement and Bun's page (design 1), `install` goes on as with a runner, and no package is an
- * exception (#999). Playwright's runner goes under Bun too (#917), so a package.json with `@playwright/test` in its
- * dependencies is `"type": "module"` — Playwright under Bun loads a CommonJS package's `.ts` specs as JavaScript, and
- * type syntax fails — and its scripts run `playwright test` under `bun --bun` (`playwrightUnderNode`): otherwise `❌` lines, `install` goes on. So it does with a `packageManager` whose
- * Bun is below the one Elves needs (`projectBunLines`, #830).
+ * mismatch the project fixes in a task of its own, `update` doesn't: `❌` lines, as the compose file and
+ * `test:standards`. `packageManager` of another manager — the project isn't on Bun; a lockfile of another manager —
+ * each by its file; both — the answer of `packageManager` of the github skill, Bun or not Bun (the field and the
+ * lockfiles are its, tests/standards/scripts/package-manager). `vitest` or `jest` in the dependencies of any
+ * package.json of the project (`packageFiles`) — the runner is `bun test`. No field isn't a mismatch: `bun init`
+ * doesn't write it, the lockfiles tell. No package.json — no JS stack to hold, no lines. `notBun` — the field and
+ * lockfile lines: `install` refuses with them before any change; a runner doesn't stop it — the project is on Bun, its
+ * tests move in a task. A package of the table of Bun's built-in tools (`bunBuiltins`) in the dependencies of any
+ * package.json — a `❌` line with the package, its replacement and Bun's page (design 1), `install` goes on as with a
+ * runner, and no package is an exception (#999). Playwright's runner goes under Bun too (#917), so a package.json with
+ * `@playwright/test` in its dependencies is `"type": "module"` — Playwright under Bun loads a CommonJS package's `.ts`
+ * specs as JavaScript, and type syntax fails — and its scripts run `playwright test` under `bun --bun`
+ * (`playwrightUnderNode`): otherwise `❌` lines, `install` goes on. So it does with a `packageManager` whose Bun is
+ * below the one Elves needs (`projectBunLines`, #830).
  */
 function bunStack(root: string): {
   lines: string[];
@@ -2145,8 +2262,8 @@ const exitLines = (root: string): string[] =>
 
 /**
  * The project's test runner — `bun test` (epic #906: no Vitest or Jest): a package.json command that calls it, the
- * `test:spec` command over the spec roots and the filter that excludes a root from `test` (`--path-ignore-patterns`
- * repeats, it adds to the ones `test` already has).
+ * `test:standards` command over the spec roots and the filter that excludes a root from `test`
+ * (`--path-ignore-patterns` repeats, it adds to the ones `test` already has).
  */
 const BUN_TEST = {
   re: /^bun test\b/,
@@ -2156,16 +2273,16 @@ const BUN_TEST = {
 
 /**
  * The project's fast checks: with standards or architecture (`specRoots` of the github skill) the root package.json
- * needs a `test:spec` script — without it `github pr premerge` checks the merge with a moved main by typecheck alone
- * or by nothing, and a standard broken by two green PRs reaches main (#442). A mismatch that update doesn't fix — the
- * commands are the project's: a `❌` line with the ready scripts, in the slot wrapper `packageScripts` puts (its
- * `slotWrap`). `test:spec` — `bun test` over the roots the project has, whatever runner its `test` calls; next to it —
- * `test` with the same roots excluded by bun test's filter, added to the command under the wrapper (`unslot`): the roots
- * run once, in `test:spec` (the spec skill, "Wiring into a repository"). `test` doesn't run them (names them already) or
- * there is none — `test:spec` alone; `test` isn't a single `bun test` call — the exclusion in words.
- * With `test:spec` in place, a `test` that is a single `bun test` call and doesn't name a root runs it a second time — an
- * `○` line with the same ready `test` (#487): extra time, not a hole in the check, so neither the exit code nor
- * `missing`. Any other `test` (turbo, a chain) — no line: its text doesn't tell what it runs. An exclusion in the
+ * needs a `test:standards` script — without it `github pr premerge` checks the merge with a moved main by typecheck
+ * alone or by nothing, and a standard broken by two green PRs reaches main (#442). A mismatch that update doesn't fix —
+ * the commands are the project's: a `❌` line with the ready scripts, in the slot wrapper `packageScripts` puts (its
+ * `slotWrap`). `test:standards` — `bun test` over the roots the project has, whatever runner its `test` calls; next to
+ * it — `test` with the same roots excluded by bun test's filter, added to the command under the wrapper (`unslot`): the
+ * roots run once, in `test:standards` (the spec skill, "Wiring into a repository"). `test` doesn't run them (names them
+ * already) or there is none — `test:standards` alone; `test` isn't a single `bun test` call — the exclusion in words.
+ * With `test:standards` in place, a `test` that is a single `bun test` call and doesn't name a root runs it a second
+ * time — an `○` line with the same ready `test` (#487): extra time, not a hole in the check, so neither the exit code
+ * nor `missing`. Any other `test` (turbo, a chain) — no line: its text doesn't tell what it runs. An exclusion in the
  * runner's config isn't seen in the text either — accepted noise: the ready line puts the exclusion in the script.
  */
 function specScript(root: string): { lines: string[]; missing: boolean } {
@@ -2183,7 +2300,7 @@ function specScript(root: string): { lines: string[]; missing: boolean } {
       ? unslot(pkg.scripts.test)
       : undefined;
   const byTest = test !== undefined && BUN_TEST.re.test(test);
-  // the roots test runs too — they would run twice, in test and in test:spec
+  // the roots test runs too — they would run twice, in test and in test:standards
   const twice =
     test === undefined ? [] : roots.filter((dir) => !test.includes(dir));
   // a filter goes to a single runner call only: after `&&` or a pipe it would reach another command
@@ -2191,17 +2308,19 @@ function specScript(root: string): { lines: string[]; missing: boolean } {
     test !== undefined && byTest && twice.length && !/[;&|<>`$()]/.test(test)
       ? `"test": ${JSON.stringify(slotWrap([test, ...twice.map(BUN_TEST.exclude)].join(" ")))}`
       : undefined;
-  if (pkg.scripts?.["test:spec"])
+  // a project not updated yet has the script under its old name
+  const standards = scriptIn(pkg.scripts ?? {}, "test:standards");
+  if (standards)
     return {
       lines: filtered
         ? [
-            `  ○ package.json: test repeats test:spec — runs ${twice.join(", ")} a second time; put in "scripts": ${filtered}`,
+            `  ○ package.json: test repeats ${standards} — runs ${twice.join(", ")} a second time; put in "scripts": ${filtered}`,
           ]
         : [],
       missing: false,
     };
-  const spec = `"test:spec": ${JSON.stringify(slotWrap([BUN_TEST.spec, ...roots].join(" ")))}`;
-  const lead = `  ❌ package.json: no test:spec script — pr premerge doesn't run ${roots.join(", ")} on the merge with a moved main`;
+  const spec = `"test:standards": ${JSON.stringify(slotWrap([BUN_TEST.spec, ...roots].join(" ")))}`;
+  const lead = `  ❌ package.json: no test:standards script — pr premerge doesn't run ${roots.join(", ")} on the merge with a moved main`;
   if (!twice.length)
     return { lines: [`${lead}; add to "scripts": ${spec}`], missing: true };
   if (!filtered)
@@ -2298,7 +2417,7 @@ function workflowOf(text: string): { on?: unknown } | null {
  * workflow (#676) — its gate is the checks the executor
  * runs before a commit and `pr premerge`, the full CI is the release PR's and `main`'s (`BATCHES_DOC`); a run on every
  * task PR repeats what the executor ran and holds its slot. A mismatch update doesn't fix, as the compose file and
- * `test:spec`: a `❌` line per workflow of `.github/workflows/*.y(a)ml` that by `prRun` runs on a PR into a batch
+ * `test:standards`: a `❌` line per workflow of `.github/workflows/*.y(a)ml` that by `prRun` runs on a PR into a batch
  * branch — `yes`, or `unknown` (a paths filter, `types` without `synchronize`): it may run, the line says so. `no` —
  * no line: a branch filter that leaves the batch branch out, push only, `pull_request_target`. A workflow that doesn't
  * parse runs nothing on GitHub either. Not a batch project — CI isn't read.
@@ -2441,7 +2560,7 @@ function check(global: boolean): Result {
   const compose = global
     ? { lines: [], violations: false }
     : composeCheck(root);
-  // standards without test:spec — a mismatch update doesn't add either
+  // standards without test:standards — a mismatch update doesn't add either
   const spec = global ? { lines: [], missing: false } : specScript(root);
   // a batch project's CI that runs on a PR into a batch branch — a mismatch update doesn't fix either
   const batch = global ? { lines: [], missing: false } : batchCi(root);
@@ -2452,6 +2571,8 @@ function check(global: boolean): Result {
   const stack = global ? { lines: [], notBun: [] } : bunStack(root);
   // exit handlers bun test doesn't call — the project's tests, a mismatch update doesn't fix either
   const exit = global ? [] : exitLines(root);
+  // names Elves renamed in the project's workflows and code — the update's commit edits them with what update rewrote
+  const names = global ? [] : oldNameLines(root).map((l) => `  ❌ ${l}`);
   const project = [
     ...stack.lines,
     ...warnings,
@@ -2459,6 +2580,7 @@ function check(global: boolean): Result {
     ...spec.lines,
     ...exit,
     ...batch.lines,
+    ...capped(names),
     ...untracked.lines,
     ...mode,
   ];
@@ -2471,6 +2593,7 @@ function check(global: boolean): Result {
       spec.missing ||
       exit.length ||
       batch.missing ||
+      names.length ||
       untracked.missing
         ? 1
         : 0;
@@ -2480,6 +2603,7 @@ function check(global: boolean): Result {
       compose: compose.violations,
       spec: spec.missing,
       exit: exit.length > 0,
+      names: names.length > 0,
       untracked: untracked.missing,
       run: untracked.missing,
       text: [`Elves ${where}: up to date (${fresh})`, ...project].join("\n"),
@@ -2507,6 +2631,7 @@ function check(global: boolean): Result {
     compose: compose.violations,
     spec: spec.missing,
     exit: exit.length > 0,
+    names: names.length > 0,
     untracked: untracked.missing,
     run: stale.length > 0 || fixable || untracked.missing,
     text: [
@@ -2893,14 +3018,14 @@ function capacityLines(): string[] {
   ];
 }
 
-/** A temporary copy of `spec-red` a path leads into: `elves-red-<pid>-…` (PREFIX of spec-red.ts). */
+/** A temporary copy of `test-red` a path leads into: `elves-red-<pid>-…` (PREFIX of test-red.ts). */
 const RED_COPY = /^.*?\/elves-red-\d+-[^/]+/;
 
 /**
- * Servers of `spec-red` runs whose temporary copy is gone (tests/capabilities/slot/leftovers): a run stops what it started
- * since #1006, but one killed without a chance to, or one of an earlier version, left its servers with their memory and
- * ports. Told by the working directory: the copy is removed — nobody works in it. A line with the command, not a stop: `check` changes nothing. The
- * process table can't be read — no line: it isn't what the check is for.
+ * Servers of `test-red` runs whose temporary copy is gone (tests/capabilities/slot/leftovers): a run stops what it
+ * started since #1006, but one killed without a chance to, or one of an earlier version, left its servers with their
+ * memory and ports. Told by the working directory: the copy is removed — nobody works in it. A line with the command,
+ * not a stop: `check` changes nothing. The process table can't be read — no line: it isn't what the check is for.
  */
 function redCopyLines(): string[] {
   let left;
@@ -2914,16 +3039,17 @@ function redCopyLines(): string[] {
   }
   return left.length
     ? [
-        `  left by spec-red, its copy is already removed: ${named(left)} — stop: kill ${left.map((p) => p.pid).join(" ")}`,
+        `  left by test-red, its copy is already removed: ${named(left)} — stop: kill ${left.map((p) => p.pid).join(" ")}`,
       ]
     : [];
 }
 
 /**
  * The check's result plus the machine's lines, installed or not, behind or not: the capacity (`capacityLines`), the
- * proxy (`proxyLines`), servers of removed spec-red copies (`redCopyLines`), the agent's Bash environment — the hook passes what writing it gave, `check -g` asks
- * `agentShellLines` — and Claude Code's prompt cache TTL (`cacheTtlLines`) and transcript cleanup (`cleanupLines`).
- * The machine's Bun below the one Elves needs (`machineBunLines`) — the only one that changes the code: 1.
+ * proxy (`proxyLines`), servers of removed test-red copies (`redCopyLines`), the agent's Bash environment — the hook
+ * passes what writing it gave, `check -g` asks `agentShellLines` — and Claude Code's prompt cache TTL (`cacheTtlLines`)
+ * and transcript cleanup (`cleanupLines`). The machine's Bun below the one Elves needs (`machineBunLines`) — the only
+ * one that changes the code: 1.
  */
 function withMachine(
   global: boolean,
@@ -3088,11 +3214,15 @@ function hook(failed?: unknown) {
     );
   if (shown.some((r) => r.spec))
     tail.push(
-      "No test:spec script — pr premerge doesn't run standards and architecture on the merge; the ❌ line names the package.json scripts; adding them is a task of its own in the project.",
+      "No test:standards script — pr premerge doesn't run standards and architecture on the merge; the ❌ line names the package.json scripts; adding them is a task of its own in the project.",
     );
   if (shown.some((r) => r.exit))
     tail.push(
       "Tests rely on an exit handler bun test doesn't call — each ❌ line names the place and the replacement; moving it is a task of its own in the project.",
+    );
+  if (shown.some((r) => r.names))
+    tail.push(
+      "The project's own lines call what Elves renamed — each ❌ line names the place, the old and the new name; edit them in the commit of the update.",
     );
   // the machine's settings are the owner's: the agent names the command, as with the merge rule (MERGE_HINT)
   if (machine?.ttl)

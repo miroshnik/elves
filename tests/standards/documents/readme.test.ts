@@ -211,7 +211,7 @@ describe("README называет всё, что ставит флоу, и не 
       "skills/spec",
       "elves install",
       "elves release",
-      "skills/spec/scripts/spec-break",
+      "skills/spec/scripts/test-break",
       "skills/ci-wait/scripts/wait-ci",
       "docs/testing.md",
     ],

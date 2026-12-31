@@ -36,7 +36,7 @@ const REFUSAL =
 const PROBES: Record<string, { args: string[]; code: number; clone?: true }> = {
   github: { args: ["task", "show", "1", "--repo", "octo/repo"], code: 2 },
   est: { args: ["fact", "1", "--repo", "octo/repo"], code: 2 },
-  "spec-run": { args: ["--artifact", "spec-reports"], code: 2 },
+  "ci-last-green": { args: ["--artifact", "test-reports"], code: 2 },
   "wait-ci": {
     args: [
       "pr",
@@ -166,7 +166,7 @@ describe("Скрипт флоу на отказе gh по TLS в песочни�
           "сначала Docker: в песочнице task-env останавливается на нём своей строкой — запуск вне песочницы (SKILL.md task-env, «Docker and the sandbox»), до gh не доходит",
       },
     ],
-    includes: ["github", "est", "spec-run", "wait-ci", "elves"],
+    includes: ["github", "est", "ci-last-green", "wait-ci", "elves"],
   });
 });
 

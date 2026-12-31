@@ -1,16 +1,16 @@
 #!/usr/bin/env bun
 /**
- * spec-claims — checks the entry-point registry against the call log: every entry point (route, page, job, command) is
- * called by at least one capability test. The log is written by the harness's `journal` during the run; logs of shards
- * and runners are gathered from the directory and its subdirectories (a directory per runner). A call not from
- * `tests/capabilities/` doesn't count: claimed behavior is a capability, not a standard or a helper. Ids in the
- * registry don't repeat (a repeat would hide an uncovered entry point behind a covered one), every id of the log is in
- * the registry (otherwise the format diverged or the registry is incomplete).
+ * test-entry-points — checks the entry-point registry against the call log: every entry point (route, page, job,
+ * command) is called by at least one capability test. The log is written by the harness's `journal` during the run;
+ * logs of shards and runners are gathered from the directory and its subdirectories (a directory per runner). A call
+ * not from `tests/capabilities/` doesn't count: claimed behavior is a capability, not a standard or a helper. Ids in
+ * the registry don't repeat (a repeat would hide an uncovered entry point behind a covered one), every id of the log is
+ * in the registry (otherwise the format diverged or the registry is incomplete).
  *
- *   bun spec-claims.ts --entries <entries.json | entries.ts> [--journal .spec-journal] [--exceptions <directory>]
- *                      [--standard tests/standards/entry-points] [--section <name>] [--report .spec-claims.xml]
+ *   bun test-entry-points.ts --entries <entries.json | entries.ts> [--journal .test-journal] [--exceptions <directory>]
+ *                      [--standard tests/standards/entry-points] [--section <name>] [--report .test-entry-points.xml]
  *
- *   bun spec-claims.ts --entries <…> --since <ref> [--journal …] [--exceptions …]
+ *   bun test-entry-points.ts --entries <…> --since <ref> [--journal …] [--exceptions …]
  *
  * `--since <ref>` — before the push (#947, `precommit` calls it): only the entry points the branch adds — in the registry
  * now, not in the registry of the merge-base with the ref, read in a temporary worktree there (dependencies — the
@@ -48,7 +48,7 @@ import { exceptionFiles } from "./harness.ts";
 import type { Exception } from "./harness.ts";
 
 const USAGE =
-  "spec-claims --entries <entries.json | entries.ts> [--journal .spec-journal] [--exceptions tests/standards/entry-points/exceptions] [--standard tests/standards/entry-points] [--section <name>] [--report .spec-claims.xml] [--since <ref> | --ids]";
+  "test-entry-points --entries <entries.json | entries.ts> [--journal .test-journal] [--exceptions tests/standards/entry-points/exceptions] [--standard tests/standards/entry-points] [--section <name>] [--report .test-entry-points.xml] [--since <ref> | --ids]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -58,10 +58,10 @@ the branch adds to the registry of its merge-base with the ref, by the log of a 
 no registry there to compare with. --ids — the registry's ids as a JSON line.
 
 Examples:
-  spec-claims --entries tests/standards/entry-points/entries.ts
-  spec-claims --entries tests/standards/routes/entry-points.entries.ts   # report: tests/standards/routes/entry-points.test.ts
-  spec-claims --entries entries.json --journal .spec-journal --report .spec-claims.xml
-  spec-claims --entries tests/standards/entry-points/entries.ts --since origin/main`;
+  test-entry-points --entries tests/standards/entry-points/entries.ts
+  test-entry-points --entries tests/standards/routes/entry-points.entries.ts   # report: tests/standards/routes/entry-points.test.ts
+  test-entry-points --entries entries.json --journal .test-journal --report .test-entry-points.xml
+  test-entry-points --entries tests/standards/entry-points/entries.ts --since origin/main`;
 const CAPABILITIES = "tests/capabilities/";
 
 interface Case {
@@ -115,7 +115,7 @@ function idsAt(commit: string, entries: string): string[] | string {
   const rel = path.relative(cwd, path.resolve(entries));
   const io = {
     gh: () => {
-      throw new Error("spec-claims: gh isn't needed");
+      throw new Error("test-entry-points: gh isn't needed");
     },
     out: (l: string) => console.log(l),
     err: (l: string) => console.error(l),
@@ -170,7 +170,7 @@ async function checkNew(
 ): Promise<number> {
   const none = (why: string) => (
     console.error(
-      `spec-claims: ${why} — the new entry points aren't known, the whole registry is checked in CI`,
+      `test-entry-points: ${why} — the new entry points aren't known, the whole registry is checked in CI`,
     ),
     3
   );
@@ -191,11 +191,11 @@ async function checkNew(
   for (const id of unclaimed) {
     const from = [...(calls.get(id) ?? [])].sort();
     console.error(
-      `spec-claims: ✗ ${id} is not called by any capability test${from.length ? ` (calls: ${from.join(", ")})` : ""} — add a test that calls it, not a mock; a test of another runner (e2e) calls it — run that test: its log counts`,
+      `test-entry-points: ✗ ${id} is not called by any capability test${from.length ? ` (calls: ${from.join(", ")})` : ""} — add a test that calls it, not a mock; a test of another runner (e2e) calls it — run that test: its log counts`,
     );
   }
   console.error(
-    `spec-claims: new entry points since ${base.slice(0, 7)}: ${added.length}, not called by capability tests: ${unclaimed.length}${unclaimed.length ? ` — ${unclaimed.join(", ")}` : ""}`,
+    `test-entry-points: new entry points since ${base.slice(0, 7)}: ${added.length}, not called by capability tests: ${unclaimed.length}${unclaimed.length ? ` — ${unclaimed.join(", ")}` : ""}`,
   );
   return unclaimed.length ? 1 : 0;
 }
@@ -223,7 +223,7 @@ function junit(file: string, describe: string, cases: Case[]): string {
     .join("\n");
   const failures = cases.filter((c) => c.failure).length;
   return `<?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="spec-claims" tests="${cases.length}" failures="${failures}">
+<testsuites name="test-entry-points" tests="${cases.length}" failures="${failures}">
   <testsuite name="${f}" file="${f}" tests="${cases.length}" failures="${failures}">
     <testsuite name="${esc(describe)}" file="${f}" tests="${cases.length}" failures="${failures}">
 ${body}
@@ -263,18 +263,18 @@ export async function main(argv: string[]): Promise<number> {
       args: argv,
       options: {
         entries: { type: "string" },
-        journal: { type: "string", default: ".spec-journal" },
+        journal: { type: "string", default: ".test-journal" },
         exceptions: { type: "string" },
         standard: { type: "string" },
         section: { type: "string" },
-        report: { type: "string", default: ".spec-claims.xml" },
+        report: { type: "string", default: ".test-entry-points.xml" },
         since: { type: "string" },
         ids: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
     });
   } catch (e) {
-    console.error(`spec-claims: ${(e as Error).message}\n${USAGE}`);
+    console.error(`test-entry-points: ${(e as Error).message}\n${USAGE}`);
     return 2;
   }
   const v = opts.values;
@@ -310,7 +310,7 @@ export async function main(argv: string[]): Promise<number> {
     }
     calls = readJournal(v.journal);
   } catch (e) {
-    console.error(`spec-claims: ${(e as Error).message}`);
+    console.error(`test-entry-points: ${(e as Error).message}`);
     return 2;
   }
 
@@ -384,9 +384,9 @@ export async function main(argv: string[]): Promise<number> {
   const unclaimed = entries.filter((id) => !excepted.has(id) && !claimed(id));
   const failed = cases.filter((c) => c.failure);
   console.error(
-    `spec-claims: entry points: ${entries.length}, not called by capability tests: ${unclaimed.length}, exceptions: ${excepted.size}; report: ${v.report}`,
+    `test-entry-points: entry points: ${entries.length}, not called by capability tests: ${unclaimed.length}, exceptions: ${excepted.size}; report: ${v.report}`,
   );
-  for (const c of failed) console.error(`spec-claims: ✗ ${c.failure}`);
+  for (const c of failed) console.error(`test-entry-points: ✗ ${c.failure}`);
   return failed.length ? 1 : 0;
 }
 

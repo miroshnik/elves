@@ -963,7 +963,8 @@ export function bunLinter(opts: { cwd?: string } = {}): Linter {
 
 /**
  * The standards' lint rules act in `lint`: `[lint]` of `bunfig.toml` is assembled from the fragments in `tests/`
- * (`spec-lint --write`), and no ESLint or oxlint config next to it turns Bun's default rules off. One test per project.
+ * (`lint-rules --write`), and no ESLint or oxlint config next to it turns Bun's default rules off. One test per
+ * project.
  */
 export function lintRules(it: It, opts: { root?: string } = {}): void {
   it(localeNames().spec.harness.lintRules, async () => {
@@ -1235,8 +1236,8 @@ function meta(
  * Entry-point call log: the test environment records a call of an entry point (route, job, command) — with a router or
  * handler wrapper in the test build. The test file is found by the stack; where there's no test stack (e2e: the
  * request arrives at the server) — pass it explicitly (`test.info().file` in Playwright). A record is a JSON line in
- * `.spec-journal/<process>.jsonl` (`SPEC_JOURNAL` — another directory, each runner has its own: `.spec-journal/unit`);
- * `spec-claims` checks it against the registry after all tests and shards have run.
+ * `.test-journal/<process>.jsonl` (`TEST_JOURNAL` — another directory, each runner has its own: `.test-journal/unit`);
+ * `test-entry-points` checks it against the registry after all tests and shards have run.
  */
 export function journal(
   id: string,
@@ -1264,7 +1265,7 @@ export function journal(
 }
 
 const journalDir = (root: string): string =>
-  path.resolve(root, process.env["SPEC_JOURNAL"] ?? ".spec-journal");
+  path.resolve(root, process.env["TEST_JOURNAL"] ?? ".test-journal");
 
 /**
  * The test run a process is in: a worker of `bun test --parallel` (`BUN_TEST_WORKER_ID` under Bun) — its coordinator's,
@@ -1278,7 +1279,7 @@ const runOf = (): number =>
 
 /**
  * Run start — logs of previous runs go away: otherwise a deleted test keeps "calling" an entry point. Called before
- * the tests (bun test preload, Playwright globalSetup); erases `*.jsonl` in its own directory (`SPEC_JOURNAL`), leaves
+ * the tests (bun test preload, Playwright globalSetup); erases `*.jsonl` in its own directory (`TEST_JOURNAL`), leaves
  * subdirectories — other runners' logs — alone. Once per run: under `bun test --parallel` a preload runs before every
  * file in every worker, and only the call that creates the run's mark `.run-<id>` erases — the logs it listed before
  * the mark: a worker that found the mark writes its log after it, and that log stays.

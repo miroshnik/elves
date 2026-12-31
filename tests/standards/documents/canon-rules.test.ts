@@ -173,7 +173,7 @@ const HOLDERS: Record<string, Holder> = {
   "Before a commit — `elves precommit`": script(
     "elves precommit",
     "skills/spec/scripts/precommit.ts",
-    "test:spec",
+    "test:standards",
   ),
   "The tail — `github task finish <N>`": script(
     "github task finish",
@@ -187,9 +187,9 @@ const HOLDERS: Record<string, Holder> = {
     find: "No check — no decision",
   },
   "The check comes first, red": script(
-    "spec-red",
+    "test-red",
     GITHUB,
-    "const specRedScript",
+    "const testRedScript",
   ),
   "Heavy runs wait in the machine queue": installer(
     "slot",

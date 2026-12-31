@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 /**
- * spec-lint — the standards' lint rules in `bunfig.toml`: `[lint]` is assembled from the fragments `eslint.ts` and
+ * lint-rules — the standards' lint rules in `bunfig.toml`: `[lint]` is assembled from the fragments `eslint.ts` and
  * `<section>.eslint.ts` in `tests/` (`lint-config.ts`), so that `bun lint` applies them on top of Bun's
  * default rules. Without flags it only compares, by values — `bun fmt` may lay the section out its way; the same
  * comparison in the project's tests is the harness's `lintRules`.
  *
- *   bun spec-lint.ts [--write] [--root <directory>]
+ *   bun lint-rules.ts [--write] [--root <directory>]
  */
 
 import { writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 
 import { lintProblems, lintSection } from "./lint-config.ts";
 
-const USAGE = "spec-lint [--write] [--root <directory>]";
+const USAGE = "lint-rules [--write] [--root <directory>]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -23,8 +23,8 @@ from them, the rest of the file stays; values are compared, so bun fmt may forma
 they differ or a config next to bunfig.toml overrides it, 2 — a call error.
 
 Examples:
-  spec-lint --write
-  spec-lint`;
+  lint-rules --write
+  lint-rules`;
 
 export async function main(argv: string[]): Promise<number> {
   let v;
@@ -38,7 +38,7 @@ export async function main(argv: string[]): Promise<number> {
       },
     }).values;
   } catch (e) {
-    console.error(`spec-lint: ${(e as Error).message}\n${USAGE}`);
+    console.error(`lint-rules: ${(e as Error).message}\n${USAGE}`);
     return 2;
   }
   if (v.help) {
@@ -50,12 +50,12 @@ export async function main(argv: string[]): Promise<number> {
     if (v.write)
       writeFileSync(path.join(root, "bunfig.toml"), await lintSection(root));
     const problems = await lintProblems(root);
-    for (const p of problems) console.error(`spec-lint: ✗ ${p}`);
+    for (const p of problems) console.error(`lint-rules: ✗ ${p}`);
     if (!problems.length)
-      console.error("spec-lint: [lint] of bunfig.toml matches the fragments");
+      console.error("lint-rules: [lint] of bunfig.toml matches the fragments");
     return problems.length ? 1 : 0;
   } catch (e) {
-    console.error(`spec-lint: ${(e as Error).message}`);
+    console.error(`lint-rules: ${(e as Error).message}`);
     return 2;
   }
 }

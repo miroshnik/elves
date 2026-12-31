@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 /**
- * spec-break — a check by breaking: can the check fail. Applies an edit to the project's source, runs the test command,
+ * test-break — a check by breaking: can the check fail. Applies an edit to the project's source, runs the test command,
  * expects red and always rolls the edit back; prints ✅ (failed) / ❌ (didn't fail) for each break. The agent picks the
  * break for one check — this is a proof, not mutation testing.
  *
- *   bun spec-break.ts --file <file> --find <fragment> --replace <replacement> [--name <name>] [--no-baseline] -- <test command…>
- *   bun spec-break.ts --plan breaks.json [--no-baseline] [-- <test command…>]
- *   bun spec-break.ts --restore
+ *   bun test-break.ts --file <file> --find <fragment> --replace <replacement> [--name <name>] [--no-baseline] -- <test command…>
+ *   bun test-break.ts --plan breaks.json [--no-baseline] [-- <test command…>]
+ *   bun test-break.ts --restore
  *
  * A plan is JSON `[{ name, file, find, replace, cmd? }]`: `cmd` — a string for `sh -c`, without it — the command after
  * `--`. The `find` fragment occurs in the file exactly once. Each break is a separate run: the first red test in a serial
@@ -18,7 +18,7 @@
  *
  * Rollback: after the run; on SIGINT, SIGTERM, SIGHUP the test command is killed together with its processes and the
  * file is restored. For an abort with no chance of rollback (kill -9, a closed session) a journal is written before the
- * break (`.git/spec-break.json`, outside git — `.spec-break.json`), and the next run or `--restore` restores the file
+ * break (`.git/test-break.json`, outside git — `.test-break.json`), and the next run or `--restore` restores the file
  * from it; the file was edited after the abort — the journal doesn't touch it, code 2. Codes: 0 — failed on every break,
  * 1 — there is a ❌, 2 — a call error, a red baseline run, the journal not applied.
  */
@@ -31,9 +31,9 @@ import { parseArgs } from "node:util";
 import { leftLines, runMark, stopLeft } from "../../slot/scripts/leftovers.ts";
 
 const USAGE = [
-  "spec-break --file <file> --find <fragment> --replace <replacement> [--name <name>] [--no-baseline] -- <test command…>",
-  "spec-break --plan breaks.json [--no-baseline] [-- <test command…>]",
-  "spec-break --restore",
+  "test-break --file <file> --find <fragment> --replace <replacement> [--name <name>] [--no-baseline] -- <test command…>",
+  "test-break --plan breaks.json [--no-baseline] [-- <test command…>]",
+  "test-break --restore",
 ].join("\n");
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
@@ -45,8 +45,8 @@ A run killed before the rollback — the next one or --restore puts the file bac
 Code 0 — failed on every break, 1 — some didn't, 2 — a call error, a red baseline, the file not put back.
 
 Examples:
-  spec-break --file src/audit.ts --find "writeAudit(" --replace "void (" -- bun test tests/standards/audit
-  spec-break --plan breaks.json -- bun test`;
+  test-break --file src/audit.ts --find "writeAudit(" --replace "void (" -- bun test tests/standards/audit
+  test-break --plan breaks.json -- bun test`;
 
 interface Break {
   name: string;
@@ -70,12 +70,12 @@ interface Journal {
 class Failure extends Error {}
 
 function journalPath(): string {
-  const r = spawnSync("git", ["rev-parse", "--git-path", "spec-break.json"], {
+  const r = spawnSync("git", ["rev-parse", "--git-path", "test-break.json"], {
     encoding: "utf8",
   });
   return r.status === 0 && r.stdout.trim()
     ? path.resolve(r.stdout.trim())
-    : path.resolve(".spec-break.json");
+    : path.resolve(".test-break.json");
 }
 
 /** Restore the file from the journal of an aborted run; no journal — nothing. The file was edited after the break — leave it. */
@@ -96,7 +96,7 @@ function restoreJournal(journal: string): void {
   writeFileSync(j.file, j.original);
   rmSync(journal);
   console.log(
-    `spec-break: restored ${rel} after an interrupted run (breakage «${j.name}»)`,
+    `test-break: restored ${rel} after an interrupted run (breakage «${j.name}»)`,
   );
 }
 
@@ -139,7 +139,7 @@ function run(cmd: Command): Promise<{ code: number; tail: string }> {
     child = p;
     // on exit, not on close: what the run left may hold its output open
     p.on("exit", () => {
-      for (const l of leftLines("spec-break", stopLeft([mark], p.pid)))
+      for (const l of leftLines("test-break", stopLeft([mark], p.pid)))
         console.log(l);
     });
     const keep = (d: Buffer) => {
@@ -177,7 +177,7 @@ function onSignal(signal: NodeJS.Signals): void {
   const file = applied && path.relative(process.cwd(), applied.j.file);
   undo();
   console.error(
-    `spec-break: interrupted (${signal})${file ? ` — ${file} restored` : ""}`,
+    `test-break: interrupted (${signal})${file ? ` — ${file} restored` : ""}`,
   );
   process.exit(signal === "SIGINT" ? 130 : signal === "SIGHUP" ? 129 : 143);
 }
@@ -203,7 +203,7 @@ export async function main(argv: string[]): Promise<number> {
       },
     });
   } catch (e) {
-    console.error(`spec-break: ${(e as Error).message}\n${USAGE}`);
+    console.error(`test-break: ${(e as Error).message}\n${USAGE}`);
     return 2;
   }
   const v = opts.values;
@@ -295,7 +295,7 @@ export async function main(argv: string[]): Promise<number> {
     return caught === breaks.length ? 0 : 1;
   } catch (e) {
     if (!(e instanceof Failure)) throw e;
-    console.error(`spec-break: ${e.message}`);
+    console.error(`test-break: ${e.message}`);
     return 2;
   }
 }

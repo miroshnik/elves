@@ -69,7 +69,7 @@ describe("A paid invoice is closed without the accountant", () => { … });
   module that imports beyond its own folder isn't read, its decisions aren't
   shown.
 
-## spec-red
+## test-red
 
 - Checked — `spec-diff`'s added tests; a file that doesn't load on the base (it
   imports what the PR adds) is red. The helpers in `tests/` are the PR's, the

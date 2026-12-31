@@ -111,7 +111,7 @@ function boundaries(m: Model): void {
     "tests/architecture/model.ts": `export default ${JSON.stringify(m)};\n`,
     "tests/architecture/boundaries/eslint.ts": `import { boundariesConfig } from ${JSON.stringify(path.join(SCRIPTS, "architecture.ts"))};\nimport model from "../model.ts";\nexport default boundariesConfig(model);\n`,
   });
-  expect(runScript("spec-lint", ["--write"], dir)).toMatchObject({ code: 0 });
+  expect(runScript("lint-rules", ["--write"], dir)).toMatchObject({ code: 0 });
 }
 
 const code = {

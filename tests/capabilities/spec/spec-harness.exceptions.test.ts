@@ -1050,7 +1050,7 @@ describe("Отключение линт-правила в коде — искл�
       "tests/standards/no-console/eslint.ts":
         'export default { files: ["src/**/*.js"], rules: { "no-console": "error" } };\n',
     });
-    expect(runScript("spec-lint", ["--write"], dir).code).toBe(0);
+    expect(runScript("lint-rules", ["--write"], dir).code).toBe(0);
     const linter = bunLinter({ cwd: dir });
     const stale = await linter.lint(
       "// eslint-disable-next-line no-console -- #12 x\nexport const a = 1;\n",

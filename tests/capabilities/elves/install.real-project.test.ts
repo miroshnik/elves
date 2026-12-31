@@ -70,18 +70,18 @@ describe("Флоу работает в проекте, устроенном ка
     expect(diff.stdout).not.toContain(".agents/");
     // тесты идут через slot; ключ из .env.local до них не доходит — иначе «без ключа … не уходит в оплату» красный
     expect(failed(app.run("test"))).toBeNull();
-    expect(failed(app.run("test:spec"))).toBeNull();
+    expect(failed(app.run("test:standards"))).toBeNull();
     expect(failed(app.run("test:e2e"))).toBeNull();
-    expect(failed(app.run("spec:claims"))).toBeNull();
-    // отчёт test:spec — вход spec:doc наравне с юнитами: стандарты в спеке, хотя test их не гоняет
+    expect(failed(app.run("test:entry-points"))).toBeNull();
+    // отчёт test:standards — вход spec:doc наравне с юнитами: стандарты в спеке, хотя test их не гоняет
     expect(failed(app.run("spec:doc"))).toBeNull();
   });
 
-  it("spec-claims и deadCode на фикстуре зелёные и краснеют на её поломке", () => {
+  it("test-entry-points и deadCode на фикстуре зелёные и краснеют на её поломке", () => {
     expect(failed(app.run("test"))).toBeNull();
-    expect(failed(app.run("test:spec"))).toBeNull();
+    expect(failed(app.run("test:standards"))).toBeNull();
     expect(failed(app.run("test:e2e"))).toBeNull();
-    expect(failed(app.run("spec:claims"))).toBeNull();
+    expect(failed(app.run("test:entry-points"))).toBeNull();
     // поломка: маршрут без теста и модуль пакета, который никто не импортирует
     app.write({
       "src/server.ts": app
@@ -93,18 +93,18 @@ describe("Флоу работает в проекте, устроенном ка
       "packages/prices/src/discount.ts":
         "export const discount = (net: number): number => Math.round(net * 0.9);\n",
     });
-    // deadCode — стандарт: краснеет test:spec, test его не гоняет
+    // deadCode — стандарт: краснеет test:standards, test его не гоняет
     expect(failed(app.run("test"))).toBeNull();
-    const spec = app.run("test:spec");
+    const spec = app.run("test:standards");
     expect(spec.code).toBe(1);
     expect(spec.output).toContain(
       "(fail) Нет кода без потребителя > нет файлов без потребителя",
     );
     expect(spec.output).toContain("packages/prices/src/discount.ts");
-    const claims = app.run("spec:claims");
+    const claims = app.run("test:entry-points");
     expect(claims.code).toBe(1);
     expect(claims.output).toContain("not called by capability tests: 1");
-    expect(app.read(".spec-claims.xml")).toMatch(
+    expect(app.read(".test-entry-points.xml")).toMatch(
       /name="DELETE \/orders\/:id вызывается тестом capability"[^>]*>\s*<failure/,
     );
   });

@@ -215,7 +215,7 @@ function project(
   symlinkSync(REPO, path.join(dir, "node_modules/@miroshnik/elves"));
 }
 
-const specLint = (...args: string[]) => runScript("spec-lint", args, dir);
+const lintRun = (...args: string[]) => runScript("lint-rules", args, dir);
 const bunfig = (): string =>
   readFileSync(path.join(dir, "bunfig.toml"), "utf8");
 
@@ -244,13 +244,13 @@ function lint(cwd = dir): Record<string, (string | null)[]> {
 
 /**
  * Правило линта — фрагмент `eslint.ts` в папке своего стандарта: решение, его примеры и механизм в одном месте.
- * `spec-lint --write` собирает фрагменты в раздел `[lint]` файла `bunfig.toml`: рядом с `eslint.config.*` `bun lint`
+ * `lint-rules --write` собирает фрагменты в раздел `[lint]` файла `bunfig.toml`: рядом с `eslint.config.*` `bun lint`
  * применял бы только этот конфиг, без своих правил по умолчанию.
  */
 describe("Правило линта живёт в папке своего стандарта, раздел [lint] в bunfig.toml собирается из дерева", () => {
   it("Правила фрагментов стандартов действуют в `bun lint` поверх правил Bun по умолчанию — без `eslint.config.*`", () => {
     project();
-    expect(specLint("--write").code).toBe(0);
+    expect(lintRun("--write").code).toBe(0);
     expect(lint()).toEqual({
       "src/domain/invoice.js": ["no-console"],
       "src/ui/page.js": ["no-debugger"],
@@ -289,7 +289,7 @@ describe("Правило линта живёт в папке своего ста
     expect(off["нельзя: console.log в домене"]).toStartWith(
       "✗ rule no-console didn't fire",
     );
-    specLint("--write");
+    lintRun("--write");
     const on = await outcomes((it) =>
       examples(it, { linter: bunLinter({ cwd: dir }), ...spec }),
     );
@@ -335,7 +335,7 @@ describe("Правило линта живёт в папке своего ста
       "src/ui/both.js": "alert(1);\na: for (;;) break a;\n",
       "src/ui/src/inner.js": "alert(1);\n",
     });
-    specLint("--write");
+    lintRun("--write");
     expect(lint()["src/ui/both.js"]).toEqual(
       expect.arrayContaining(["spec/no-alert", "spec/no-label"]),
     );
@@ -344,14 +344,14 @@ describe("Правило линта живёт в папке своего ста
     });
   });
 
-  it("`spec-lint --write` не трогает остальное в bunfig.toml, дописывает ключи в свой [lint] проекта и повторно ничего не меняет", () => {
+  it("`lint-rules --write` не трогает остальное в bunfig.toml, дописывает ключи в свой [lint] проекта и повторно ничего не меняет", () => {
     const own =
       '[test]\npreload = ["./a.ts"]\n\n[lint] # свой раздел\nignorePatterns = ["dist/"]\n\n[lint.rules]\neqeqeq = "error"\n';
     project({
       [FRAGMENT]: `export default { files: ["src/**/*.js"], ignores: ["src/ui/**"], settings: { a: { b: "\\"x\\"" } }, rules: { "no-console": [2, { allow: ["warn"] }] } };\n`,
       "bunfig.toml": own,
     });
-    expect(specLint("--write").code).toBe(0);
+    expect(lintRun("--write").code).toBe(0);
     const once = bunfig();
     expect(Bun.TOML.parse(once)).toEqual({
       test: { preload: ["./a.ts"] },
@@ -371,11 +371,11 @@ describe("Правило линта живёт в папке своего ста
       },
     });
     expect(once).toContain("[lint] # свой раздел\n");
-    specLint("--write");
+    lintRun("--write");
     expect(bunfig()).toBe(once);
   });
 
-  it("`bunfig.toml`, собранный `spec-lint --write` и отформатированный `bun fmt`, проходит и `spec-lint`, и `bun fmt --check`; другие опции, лишнее или пропавшее правило — по-прежнему ошибка", () => {
+  it("`bunfig.toml`, собранный `lint-rules --write` и отформатированный `bun fmt`, проходит и `lint-rules`, и `bun fmt --check`; другие опции, лишнее или пропавшее правило — по-прежнему ошибка", () => {
     const fragment = (message: string) =>
       `export default { files: ["src/**/*.js"], rules: { "no-console": "error", "no-restricted-imports": ["error", { patterns: [{ group: ["a/*"], message: "${message}" }, { group: ["b/*"], message: "ещё одна длинная причина запрета импорта" }] }] } };\n`;
     const fmt = (...args: string[]) =>
@@ -387,14 +387,14 @@ describe("Правило линта живёт в папке своего ста
         ),
       );
     project({ [FRAGMENT]: fragment("длинная причина запрета импорта") });
-    specLint("--write");
+    lintRun("--write");
     const written = bunfig();
     expect(fmt()).toBe(0);
     const formatted = bunfig();
     expect(formatted).not.toBe(written);
-    expect(specLint().code).toBe(0);
+    expect(lintRun().code).toBe(0);
     // повторная сборка формат не сбивает
-    expect(specLint("--write").code).toBe(0);
+    expect(lintRun("--write").code).toBe(0);
     expect(bunfig()).toBe(formatted);
     expect(fmt("--check")).toBe(0);
 
@@ -406,7 +406,7 @@ describe("Правило линта живёт в папке своего ста
       formatted.replace(rule, ""),
     ]) {
       writeTree(dir, { "bunfig.toml": text });
-      const r = specLint();
+      const r = lintRun();
       expect({ code: r.code, stderr: r.stderr }).toEqual({
         code: 1,
         stderr: expect.stringContaining("[lint] differs from the fragments"),
@@ -416,7 +416,7 @@ describe("Правило линта живёт в папке своего ста
       "bunfig.toml": formatted,
       [FRAGMENT]: fragment("новая причина"),
     });
-    expect(specLint().code).toBe(1);
+    expect(lintRun().code).toBe(1);
   });
 
   it("тест стандартов сверяет раздел с фрагментами: изменённый фрагмент, чужой конфиг рядом и свой список плагинов без плагина спеки — упавший тест", async () => {
@@ -425,9 +425,9 @@ describe("Правило линта живёт в папке своего ста
       (await outcomes((it) => lintRules(it, { root: dir })))[NAME];
     project();
     expect(await state()).toBe(
-      "✗ bunfig.toml: [lint] differs from the fragments in tests/ — run elves spec-lint --write",
+      "✗ bunfig.toml: [lint] differs from the fragments in tests/ — run elves lint-rules --write",
     );
-    specLint("--write");
+    lintRun("--write");
     expect(await state()).toBe("✓");
     writeTree(dir, {
       "tests/standards/no-alert/eslint.ts": restricted(
@@ -436,12 +436,12 @@ describe("Правило линта живёт в папке своего ста
       ),
     });
     expect(await state()).toStartWith("✗ bunfig.toml: [lint] differs");
-    specLint("--write");
+    lintRun("--write");
     writeTree(dir, { "eslint.config.mjs": "export default [];\n" });
     expect(await state()).toStartWith(
       "✗ eslint.config.mjs: next to it bun lint applies that config without Bun's default rules",
     );
-    expect(specLint().code).toBe(1);
+    expect(lintRun().code).toBe(1);
     writeTree(dir, {
       "bunfig.toml": bunfig()
         .replace("@miroshnik/elves/spec/lint-plugin", "perfectionist")
@@ -469,7 +469,7 @@ describe("Правило линта живёт в папке своего ста
       ["export const rules = {};", "no export default"],
     ] as const) {
       writeTree(dir, { [FRAGMENT]: text });
-      const r = specLint("--write");
+      const r = lintRun("--write");
       expect({ code: r.code, stderr: r.stderr }).toEqual({
         code: 2,
         stderr: expect.stringContaining(`${FRAGMENT}: ${error}`),
@@ -515,7 +515,7 @@ describe("Правило линта живёт в папке своего ста
   it("`checks.md` и `SKILL.md` описывают новый путь: адаптер, сборку раздела и его сверку; прежних имён в документах скилла нет", () => {
     const read = (f: string) =>
       readFileSync(path.join(REPO, "skills/spec", f), "utf8");
-    for (const name of ["bunLinter", "spec-lint", "lintRules", "bunfig.toml"])
+    for (const name of ["bunLinter", "lint-rules", "lintRules", "bunfig.toml"])
       for (const f of ["checks.md", "SKILL.md"])
         expect({ f, name, found: read(f).includes(name) }).toEqual({
           f,

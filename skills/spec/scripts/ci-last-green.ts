@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * spec-run — the newest green run of this repository with an unexpired artifact of a name, for CI shards (the `spec`
- * job's artifact — durations of the last green run): the run id goes to stdout, `gh run download` downloads the artifact
- * from it. Without waiting: a run in progress isn't green yet, the previous green one does. In Actions
+ * ci-last-green — the newest green run of this repository with an unexpired artifact of a name, for CI shards (the
+ * `spec` job's artifact — durations of the last green run): the run id goes to stdout, `gh run download` downloads the
+ * artifact from it. Without waiting: a run in progress isn't green yet, the previous green one does. In Actions
  * (`GITHUB_RUN_ID`) — green by the start of the current run's first attempt: every shard of the run gets one answer
  * whenever it reaches the step, a re-run of failed shards too. None — code 0, stdout empty, the reason in stderr: the
  * shards are split by count.
  *
- *   bun spec-run.ts --artifact <name>
+ *   bun ci-last-green.ts --artifact <name>
  *
  * Codes: 0 — found or none, 2 — a call error (arguments, gh; gh in the Claude Code sandbox — one line with the whole
  * command to run outside it, #868).
@@ -25,7 +25,7 @@ import {
   sandboxRefusal,
 } from "../../github/scripts/command.ts";
 
-const USAGE = "spec-run --artifact <name>";
+const USAGE = "ci-last-green --artifact <name>";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
@@ -35,7 +35,7 @@ In Actions (GITHUB_RUN_ID) — green by the start of this run's first attempt: o
 a call error.
 
 Examples:
-  spec-run --artifact spec-reports`;
+  ci-last-green --artifact test-reports`;
 
 interface Artifact {
   name: string;
@@ -183,7 +183,7 @@ function latest(artifact: string): number {
     }
     if (greenBy(run, at)) {
       console.error(
-        `spec-run: artifact ${artifact}: run ${run.id} succeeded${when} — ${run.html_url}`,
+        `ci-last-green: artifact ${artifact}: run ${run.id} succeeded${when} — ${run.html_url}`,
       );
       process.stdout.write(`${run.id}\n`);
       return 0;
@@ -191,7 +191,9 @@ function latest(artifact: string): number {
     asked.push(stateOf(run, at));
   }
   const why = asked.length ? asked.join(", ") : `no artifact ${artifact}`;
-  console.error(`spec-run: artifact ${artifact}: no green run${when} — ${why}`);
+  console.error(
+    `ci-last-green: artifact ${artifact}: no green run${when} — ${why}`,
+  );
   return 0;
 }
 
@@ -221,7 +223,7 @@ export async function main(argv: string[]): Promise<number> {
         console.error(sandboxLine(e, readyCommand(import.meta.path, argv))),
         2
       );
-    console.error(`spec-run: ${(e as Error).message}`);
+    console.error(`ci-last-green: ${(e as Error).message}`);
     return e instanceof Fail ? e.code : 2;
   }
 }

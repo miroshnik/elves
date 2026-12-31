@@ -167,13 +167,13 @@ describe("Локальный test — быстрый уровень: тесты 
     expect(sample([["bun", "run", "test:slow"]])).toEqual(["x.slow.test.ts"]);
   });
 
-  /** Стандарты — статические проверки, им хватает одного прогона: перед коммитом идут test:spec, затем test (#479). */
-  it("скрипт test не повторяет test:spec: стандарты Elves идут только скриптом test:spec", () => {
+  /** Стандарты — статические проверки, им хватает одного прогона: перед коммитом — test:standards, затем test (#479). */
+  it("скрипт test не повторяет test:standards: стандарты Elves идут только скриптом test:standards", () => {
     const runsStandard = (script: string) =>
       sample([["bun", "run", script]], STANDARD).includes("s.test.ts");
-    expect(["test", "test:slow", "test:spec"].filter(runsStandard)).toEqual([
-      "test:spec",
-    ]);
+    expect(
+      ["test", "test:slow", "test:standards"].filter(runsStandard),
+    ).toEqual(["test:standards"]);
   });
 
   it("CI запускает и быстрый, и медленный уровень", () => {
