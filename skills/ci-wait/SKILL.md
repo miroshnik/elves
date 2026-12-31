@@ -1,6 +1,6 @@
 ---
 name: ci-wait
-description: Waiting for all checks of a PR or commit (CI in GitHub Actions, the host's deploy, an external check) with a script that shows progress and has the outcomes PASS / FAIL / TIMEOUT / ERROR. When — after a push, before merging a PR; after a merge, before reporting "done", if the merge triggers a deploy (`merged <N>` — the script takes the merge SHA itself); whenever you need to wait for CI or a deploy, instead of `sleep` in a loop and manual polling; `issue <N>` — until the red-`main` bug that `github pr premerge` names in its `Next` line is closed.
+description: Waiting for all checks of a PR or commit (CI in GitHub Actions, the host's deploy, an external check) with a script that shows progress and has the outcomes PASS / FAIL / TIMEOUT / ERROR. When — after a push, before merging a PR; after a merge, before reporting "done", if the merge triggers a deploy (`merged <N>` — the script takes the merge SHA itself); whenever you need to wait for CI or a deploy, instead of `sleep` in a loop and manual polling; `run <id>` — one Actions run started by hand, on a schedule or re-run; `issue <N>` — until the red-`main` bug that `github pr premerge` names in its `Next` line is closed.
 allowed-tools: Bash(bash *skills/ci-wait/scripts/wait-ci.sh *) Bash(gh pr checks *) Bash(gh pr view *) Bash(git rev-parse *)
 ---
 
@@ -15,6 +15,7 @@ outcome. Options and what each mode waits for — `wait-ci.sh --help` and
 bash <skill dir>/scripts/wait-ci.sh pr <N>
 bash <skill dir>/scripts/wait-ci.sh merged <N>
 bash <skill dir>/scripts/wait-ci.sh status <sha>
+bash <skill dir>/scripts/wait-ci.sh run <id>
 bash <skill dir>/scripts/wait-ci.sh issue <N>
 ```
 
@@ -31,13 +32,14 @@ command to restart it from the `SessionStart` hook.
 
 ## What to run when
 
-| Moment                                                    | Command                                                                                                                                |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Pushed the PR branch, before merging                      | `pr <N>`. A PR into a dispatcher's batch branch runs no CI — no wait: `github pr premerge` decides                                     |
-| Merged, and the merge triggers a deploy or CI on `main`   | `merged <N>`, in the same turn as `github task actualize`                                                                              |
-| My own commit without a PR                                | `status <sha>` — the full SHA: for a short or nonexistent one the API returns an empty status, and the wait ends in TIMEOUT            |
-| One check of a commit is needed (the deploy among others) | `--context <name>` with `merged` or `status`: a status context or an Actions job; the names are in the state lines of a run without it |
-| `github pr premerge` — `main` is red                      | `issue <N>` with the bug of its `Next:`, then `premerge` again                                                                         |
+| Moment                                                    | Command                                                                                                                                            |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pushed the PR branch, before merging                      | `pr <N>`. A PR into a dispatcher's batch branch runs no CI — no wait: `github pr premerge` decides                                                 |
+| Merged, and the merge triggers a deploy or CI on `main`   | `merged <N>`, in the same turn as `github task actualize`                                                                                          |
+| My own commit without a PR                                | `status <sha>` — the full SHA: for a short or nonexistent one the API returns an empty status, and the wait ends in TIMEOUT                        |
+| One check of a commit is needed (the deploy among others) | `--context <name>` with `merged` or `status`: a status context or an Actions job; the names are in the state lines of a run without it             |
+| An Actions run started by hand, on a schedule or re-run   | `run <id>` — its latest attempt; `gh workflow run` prints the run's URL, the id is at its end, a scheduled one's — `gh run list --workflow <file>` |
+| `github pr premerge` — `main` is red                      | `issue <N>` with the bug of its `Next:`, then `premerge` again                                                                                     |
 
 Don't fetch the SHA of your own merge — `merged` takes it from the PR: with
 parallel merges `git rev-parse origin/main` returns someone else's commit.
@@ -52,13 +54,14 @@ line.
   `github task close`. The state lines named only the host's checks while the
   repository has CI in Actions — suspicious: `gh run list --commit <sha>`.
 - **`1`, FAIL** — came on the first failed check, the others may still be
-  running. Read its logs (`gh run view <id> --log-failed`), fix the cause;
-  a red first build is re-run (`gh run rerun <id> --failed`, my own run only)
-  and waited out, not merged. `workflow not parsed: <path>` — the file's YAML
-  on this SHA; `workflow failed without jobs` — a reference to a nonexistent
-  reusable workflow or a policy ban, the reason is on the run's page. The
-  annotation "recent account payments have failed" — the owner's billing:
-  tell the owner, the merge waits.
+  running (`run <id>` — once the whole run has finished). Read its logs
+  (`gh run view <id> --log-failed`), fix the cause; a red first build is
+  re-run (`gh run rerun <id> --failed`, my own run only) and waited out, not
+  merged. `workflow not parsed: <path>` — the file's YAML on this SHA;
+  `workflow failed without jobs` — a reference to a nonexistent reusable
+  workflow or a policy ban, the reason is on the run's page. The annotation
+  "recent account payments have failed" — the owner's billing: tell the owner,
+  the merge waits.
 - **`2`, TIMEOUT** — neither a success nor a failure; the line names what was
   awaited: `no checks yet`; `waiting: …` — a long job or a stuck runner;
   `waiting: workflow queued: <path>` — no runner took it; `missing required` — a

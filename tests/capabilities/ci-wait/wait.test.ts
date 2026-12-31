@@ -40,6 +40,8 @@ const FAKE_GH = `#!/usr/bin/env bash
 case "$1 $2" in
   "api rate_limit") kind=rate_limit ;;
   api\\ *) case "$2" in
+      */actions/runs/*/jobs*) kind=jobs ;;
+      */actions/runs/*) kind=actions-run ;;
       */actions/runs*) kind=runs ;;
       */actions/workflows*) kind=workflows ;;
       */contents/*) kind=contents ;;
@@ -1130,6 +1132,135 @@ describe("Issue ждут до закрытия — баг на красный ma
 });
 
 /**
+ * Запуск Actions, начатый вручную, по расписанию или заново, ждать было нечем (#1016): `gh run watch` хук запрещает, и
+ * агенты писали свои циклы с `sleep` и `gh run view`. Исход — итог самого запуска, а не первого упавшего job: job с
+ * `continue-on-error` падает, а запуск — success.
+ */
+describe("Запуск Actions ждут по его номеру — до исхода последней попытки", () => {
+  const RUN = 1234567;
+  const URL_OF_RUN = `https://github.com/o/r/actions/runs/${RUN}`;
+  interface RunPoll {
+    /** Итог запуска; null — ещё идёт. */
+    conclusion: string | null;
+    status?: string;
+    attempt?: number;
+    jobs?: CheckRun[];
+  }
+  /** На каждый опрос — запуск и job его последней попытки. */
+  function waitRun(polls: RunPoll[], args: string[] = []) {
+    write(
+      "actions-run",
+      polls.map((p) => ({
+        id: RUN,
+        status: p.status ?? (p.conclusion ? "completed" : "in_progress"),
+        conclusion: p.conclusion,
+        run_attempt: p.attempt ?? 1,
+        html_url: URL_OF_RUN,
+      })),
+    );
+    write(
+      "jobs",
+      polls.map((p) => ({
+        total_count: p.jobs?.length ?? 0,
+        jobs: p.jobs ?? [],
+      })),
+    );
+    return ciWait(["run", String(RUN), ...args]);
+  }
+
+  it("run <id>: запуск завершился success — PASS", () => {
+    const r = waitRun([
+      { conclusion: null, status: "queued" },
+      { conclusion: null, jobs: [ok("build"), run("deploy", "in_progress")] },
+      // job, который ждёт другой (needs), в списке ещё нет — запуск идёт, хотя все его job завершены
+      { conclusion: null, jobs: [ok("build"), ok("deploy")] },
+      // job с continue-on-error упал, а запуск — success
+      {
+        conclusion: "success",
+        jobs: [ok("build"), ok("deploy"), failed("canary")],
+      },
+    ]);
+    expect([r.code, r.result]).toEqual([0, "PASS (3 checks)"]);
+    expect(lines(r.stdout).map((l) => l.replace(/^.* run#/, "run#"))).toEqual([
+      `run#${RUN}: 0/1 done; waiting: run queued`,
+      `run#${RUN}: 1/2 done; waiting: deploy`,
+      `run#${RUN}: 2/3 done; waiting: run in_progress`,
+      `run#${RUN}: 3/3 done`,
+      "RESULT: PASS (3 checks)",
+    ]);
+    // репозиторий — аргументом, как в остальных режимах
+    const other = waitRun(
+      [{ conclusion: "success", jobs: [ok("build")] }],
+      ["--repo", "octo/app", "--interval", "5", "--timeout", "60"],
+    );
+    expect([other.code, other.result]).toEqual([0, "PASS (1 checks)"]);
+    expect(calls()).toContain(`repos/octo/app/actions/runs/${RUN}`);
+  });
+
+  it("run <id>: запуск упал — FAIL с именем упавшего джоба", () => {
+    const jobs = [ok("build"), failed("tests")];
+    const r = waitRun([
+      // упавший job — ещё не исход: остальные идут, и перезапустить можно только завершённый запуск
+      { conclusion: null, jobs: [...jobs, run("deploy", "in_progress")] },
+      { conclusion: "failure", jobs: [...jobs, ok("deploy")] },
+    ]);
+    expect([r.code, r.result]).toEqual([1, "FAIL tests"]);
+    expect(r.stdout).toContain("2/3 done; waiting: deploy; failed: tests");
+    // запуск упал, не начав ни одного job: имени нет — страница запуска, где причина
+    // пропущенный запуск ничего не сделал — тоже не PASS
+    for (const conclusion of ["startup_failure", "skipped"]) {
+      const none = waitRun([{ conclusion }]);
+      expect([none.code, none.result]).toEqual([
+        1,
+        `FAIL run ${conclusion}: ${URL_OF_RUN}`,
+      ]);
+    }
+  });
+
+  it("run <id>: запуск отменён — FAIL", () => {
+    const r = waitRun([
+      { conclusion: "cancelled", jobs: [ok("build"), cancelled("tests")] },
+    ]);
+    expect([r.code, r.result]).toEqual([
+      1,
+      `FAIL run cancelled: ${URL_OF_RUN}, tests`,
+    ]);
+  });
+
+  it("run <id>: запуска с таким номером нет — ERROR", () => {
+    write("actions-run", ["gh: Not Found (HTTP 404)"]);
+    const r = ciWait(["run", String(RUN)]);
+    expect(r.code).toBe(3);
+    expect(r.result).toStartWith(`ERROR run ${RUN} not found`);
+    expect(calls().filter(Boolean)).toHaveLength(1);
+    // не номер — ERROR без запроса
+    const bad = ciWait(["run", "nightly.yml"]);
+    expect([bad.code, bad.result]).toEqual([
+      3,
+      "ERROR run id expected, got: nightly.yml",
+    ]);
+  });
+
+  it("run <id>: после перезапуска ждёт последнюю попытку", () => {
+    const r = waitRun([
+      // сразу после gh run rerun — ещё прежняя попытка: её итог не подтверждён повторным опросом
+      { conclusion: "failure", jobs: [failed("tests")] },
+      {
+        conclusion: null,
+        attempt: 2,
+        status: "queued",
+        jobs: [run("tests", "queued")],
+      },
+      { conclusion: "success", attempt: 2, jobs: [ok("tests")] },
+    ]);
+    expect([r.code, r.result]).toEqual([0, "PASS (1 checks)"]);
+    expect(r.stdout).toContain(
+      `run#${RUN} attempt 2: 0/1 done; waiting: tests`,
+    );
+  });
+});
+
+/**
  * Подмена `printf` для bash через `BASH_ENV`: вывод в конвейер (и в подстановку команды) дописывается сверх буфера
  * конвейера. Читатель, ушедший после первой строки, оставляет пишущего с недописанным выводом — тот получает SIGPIPE
  * всегда, а не только когда планировщик под нагрузкой дал читателю уйти раньше.
@@ -1171,7 +1302,7 @@ function help(args: string[], env: Record<string, string> = {}) {
  */
 describe("Обзор справки wait-ci не зависит от гонки конвейера", () => {
   it("обзор wait-ci печатает строку каждого режима и хвост о справке команды и тогда, когда пишущий в конвейер получает SIGPIPE", () => {
-    const synopses = ["pr", "status", "merged", "issue"].map(
+    const synopses = ["pr", "status", "merged", "run", "issue"].map(
       (m) => `  ${lines(help([m, "--help"]).stdout)[0]}`,
     );
     writeFileSync(path.join(sb.dir, "bash-env.sh"), PIPE_FLOOD);
