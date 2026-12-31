@@ -1319,8 +1319,8 @@ describe("Страницы собираются и отдаются артефа
       /contents:\s*write|git push|spec-publish|ci-last-green --tree/,
     );
     // справочник называет следующий шаг делом проекта и не называет ни ветки, ни скрипта публикации
-    expect(text).toContain(
-      "what happens to them next — a site, a branch, nothing — is the\nproject's own step",
+    expect(text.replace(/\s+/g, " ")).toContain(
+      "what happens to them next — a site, a branch, nothing — is the project's own step",
     );
     expect(text).not.toMatch(
       /spec-publish|`spec` branch|origin\/spec|Publishing the documentation/,
@@ -1332,8 +1332,8 @@ describe("Страницы собираются и отдаются артефа
     expect(skill("SKILL.md").replace(/ +/g, " ")).toContain(
       "| Read a project's spec | the `tests/` tree: `<topic>.md`, `<section>.md` and the test names; as pages — `docs/spec`, which `spec-doc` builds from a run's reports",
     );
-    expect(skill("canon.md")).toContain(
-      "`docs/spec` isn't committed: the spec is read in the `tests/` tree, the\n  pages are built from a run's reports",
+    expect(skill("canon.md").replace(/\s+/g, " ")).toContain(
+      "`docs/spec` isn't committed: the spec is read in the `tests/` tree, the pages are built from a run's reports",
     );
     expect(skill("reference.md")).toContain(
       "## `docs/spec` — built, not committed, not published\n",
