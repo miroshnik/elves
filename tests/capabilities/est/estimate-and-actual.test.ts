@@ -1,10 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -20,31 +23,25 @@ import {
 
 import {
   branchHasIssue,
-  branchIssueNumber,
   branchType,
   computeFact,
   EstError,
   extractKeptLines,
   factCommentBody,
   fmtH,
-  guestTranscripts,
-  hashMatches,
   inRepo,
   loadPins,
-  sidKey,
   mergeIntervals,
   parseMarker,
   parseSessionFile,
   parseSince,
-  pinnedTranscripts,
+  linkedTranscripts,
   plural,
   resolveLinks,
   parsePeriods,
   periodSummary,
   periodTable,
-  selectPeriodSessions,
   selectSessions,
-  sweepOverlapWarning,
   waitKind,
 } from "../../../skills/est/scripts/est.ts";
 import type {
@@ -181,27 +178,19 @@ function claudeFixture(): string {
   return file;
 }
 
-type Recorded = Map<number, Record<string, [number, number][]>>;
-
-function stubRepo(
+/** Репозиторий o/r с сессиями и закреплениями: id сессии → `owner/repo#N`. */
+const stubRepo = (
   sessions: Session[],
-  prs: PR[],
-  closingPr: Record<string, number[]> = {},
-  recorded: Recorded = new Map(),
   pins = new Map<string, string>(),
-): FactRepo {
-  return {
-    full: "o/r",
-    prs: () => new Map(prs.map((p) => [p.number, p])),
-    openPrs: () => ({ at: 0, items: {} }),
-    closers: () => ({ oid: {}, pr: closingPr }),
-    sessions: () => sessions,
-    neutralBranches: () => new Set(["main"]),
-    commitDiff: () => null,
-    recorded: () => recorded,
-    pins: () => pins,
-  };
-}
+): FactRepo => ({
+  full: "o/r",
+  sessions: () => sessions,
+  commitDiff: () => null,
+  pins: () => pins,
+});
+/** То же, все сессии закреплены за задачей #42. */
+const pinned42 = (...sessions: Session[]) =>
+  stubRepo(sessions, new Map(sessions.map((s) => [s.sid, "o/r#42"])));
 
 const pr77 = (): PR => ({
   number: 77,
@@ -225,14 +214,14 @@ const pr77 = (): PR => ({
 });
 
 /**
- * Факт — активные часы: записи, привязанные к задаче, и паузы между ними не длиннее gap (30 мин); общий PR на
- * несколько задач делится поровну.
+ * Факт — активные часы: записи агентов, которые делают задачу, и паузы между ними не длиннее gap (30 мин). Работу к
+ * задаче привязывают два признака (#1013): закрепление сессии (`github task start`) и задание субагента «Задача #N».
  */
 describe("Факт — активные часы работы над задачей по её сессиям", () => {
-  it("записи на ветке задачи и субагента с подсказкой считаются, паузы ≤ gap — время и токены — с долей", () => {
+  it("записи закреплённой сессии и субагента с подсказкой считаются, паузы ≤ gap — время и токены", () => {
     const s = parseSessionFile(claudeFixture());
     const res = computeFact(
-      stubRepo([s], [pr77()]),
+      pinned42(s),
       42,
       [{ ...pr77(), why: "closed the issue" }],
       [],
@@ -242,7 +231,7 @@ describe("Факт — активные часы работы над задач�
     expect(res.cov).toBe("full");
     expect(res.sessions).toBe(1);
     expect(res.prompts).toBe(3);
-    expect(res.details[0]!.rules).toEqual({ branch: 7, subagent: 2 });
+    expect(res.details[0]!.rules).toEqual({ pin: 7, subagent: 2 });
     expect(res.tok).toEqual({
       in: 110,
       out: 55,
@@ -253,122 +242,77 @@ describe("Факт — активные часы работы над задач�
     expect(res).not.toHaveProperty("usd");
     expect(res.diff).toBe(12);
     expect(res.commits).toBe(1);
-    expect(res.shared).toEqual([]);
   });
 
-  it("общий PR на две задачи — доля ½ на записях ветки, субагент с подсказкой — целиком; в результате есть «shared»", () => {
-    const s = parseSessionFile(claudeFixture());
-    const res = computeFact(
-      stubRepo([s], [pr77()], { "77": [43] }),
-      42,
-      [{ ...pr77(), why: "closed the issue" }],
-      [],
+  it("сессия без закрепления, на ветке задачи, в факт задачи не идёт", () => {
+    // ветка, PR с Closes #42, его коммит в выводе git commit, название «#42 …» и «#42» в первом промпте — не привязка
+    const world = factWorld(
+      {},
+      {
+        prs: [
+          {
+            number: 77,
+            head: "feat/42-export",
+            body: "Closes #42",
+            mergedAt: new Date().toISOString(),
+            commits: [
+              {
+                oid: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+                authoredDate: "2026-09-01T10:06:00Z",
+              },
+            ],
+          },
+        ],
+      },
     );
-    // 6 мин ветки × ½ + 1 мин субагента = 0.067 ч; без доли — 7 мин
-    expect(res.h).toBe(0.07);
-    expect(res.h_raw).toBe(0.12);
-    expect(res.shared).toEqual([{ unit: "PR #77", with: [43], k: 2 }]);
+    renameSync(
+      claudeFixture(),
+      path.join(
+        dir,
+        ".claude/projects/-repo/42424242-0000-4000-8000-000000000042.jsonl",
+      ),
+    );
+    rmSync(path.join(dir, "elves", "sessions"), { recursive: true });
+    const r = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--write"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(
+      "actual unavailable: no session is pinned to #42 (github task start) and no subagent's assignment names it",
+    );
+    // PR задачи в комментарии остаётся: что задача дала, видно и без сессий
+    expect(r.comment).toStartWith(
+      "Факт недоступен: сессии не найдены (покрытие none). PR #77;",
+    );
   });
 
-  it("сессия на чужой ветке не привязывается — покрытие none, факт недоступен", () => {
-    const foreign: Session = {
-      sid: "f",
-      cwd: "/repo",
-      n_human: 3,
-      ev: [
-        [ts("12:00"), "fix/7-login", 1, "", -1],
-        [ts("12:05"), "fix/7-login", 0, "", -1],
-        [ts("12:06"), "fix/7-login", 1, "", -1],
-        [ts("12:07"), "fix/7-login", 1, "", -1],
-      ],
-      prlinks: [],
-      commits: [],
-      first_refs: [7],
-      first_urls: [],
-      usage: [],
-      title: "",
-      title_refs: [],
-      title_urls: [],
-      n_subagents: 0,
-      source: "claude",
-      routine: false,
-    };
-    const pr78: PR = {
-      ...pr77(),
-      number: 78,
-      headRefName: "fix/7-login",
-      closing: [7],
-      commits: [],
-      body: "",
-    };
-    const res = computeFact(
-      stubRepo([foreign], [pr77(), pr78]),
-      42,
-      [{ ...pr77(), why: "closed the issue" }],
-      [],
+  it("записанный факт остаётся, когда сессий задачи больше не найти: «недоступен» его не затирает", () => {
+    const was = `Факт: 1.5 ч\n<!-- fact {"v":1,"h":1.5,"cov":"full","sessions":1} -->`;
+    const world = factWorld({ comments: [{ databaseId: 7, body: was }] });
+    rmSync(path.join(dir, ".claude"), { recursive: true });
+    const r = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--write"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(
+      "kept: 1.5 h — sessions 1 → 0 — transcripts gone or the session not pinned to the task",
     );
-    expect(res.h).toBeNull();
-    expect(res.cov).toBe("none");
-    expect(res.tok).toBeNull();
+    expect(r.writes).toEqual([]);
   });
 
   it("пауза длиннее gap не входит во время", () => {
     // пауза кончается не вводом, а ответом модели — сон машины посреди вызова: не время задачи, хоть ввода и не ждали
     const s: Session = {
       sid: "g",
-      cwd: "/repo",
-      n_human: 3,
+      cwds: ["/repo"],
       ev: [
-        [ts("10:00"), "feat/42-x", 1, "", -1],
-        [ts("10:10"), "feat/42-x", 0, "", -1],
-        [ts("12:00"), "feat/42-x", 0, "", -1],
-        [ts("12:05"), "feat/42-x", 0, "", -1],
+        [ts("10:00"), 1, -1, 0],
+        [ts("10:10"), 0, -1, 0],
+        [ts("12:00"), 0, -1, 0],
+        [ts("12:05"), 0, -1, 0],
       ],
-      prlinks: [],
-      commits: [],
-      first_refs: [42],
-      first_urls: [],
+      tasks: [],
       usage: [],
-      title: "",
-      title_refs: [],
-      title_urls: [],
-      n_subagents: 0,
-      source: "claude",
-      routine: false,
     };
-    const res = computeFact(stubRepo([s], []), 42, [], [], 30);
+    const res = computeFact(pinned42(s), 42, [], [], 30);
     expect(res.h).toBe(0.25); // 10 + 5 минут, без двух часов паузы
     expect(res.wall).toBe(2.1);
-  });
-
-  // из нескольких номеров первого промпта не видно, чья это работа (#594)
-  it("первый промпт с несколькими `#N` — сессия по промпту не связана ни с одной задачей", () => {
-    const session = (refs: number[]): Session => ({
-      sid: "m",
-      cwd: "/repo",
-      n_human: 1,
-      ev: [
-        [ts("10:00"), "claude/export-x", 1, "", -1],
-        [ts("10:06"), "claude/export-x", 0, "", -1],
-        [ts("10:12"), "claude/export-x", 0, "", -1],
-      ],
-      prlinks: [],
-      commits: [],
-      first_refs: refs,
-      first_urls: [],
-      usage: [],
-      title: "",
-      title_refs: [],
-      title_urls: [],
-      n_subagents: 0,
-      source: "claude",
-      routine: false,
-    });
-    expect(computeFact(stubRepo([session([42])], []), 42, [], []).h).toBe(0.2);
-    for (const n of [40, 41, 42, 43])
-      expect(
-        computeFact(stubRepo([session([40, 41, 42, 43])], []), n, [], []).h,
-      ).toBeNull();
   });
 });
 
@@ -435,7 +379,8 @@ describe("Факт — всё время задачи, кроме ожидани
     );
     return parseSessionFile(file);
   };
-  const fact = (s: Session) => computeFact(stubRepo([s], []), 42, [], []);
+  const fact = (s: Session, repo = pinned42(s)) =>
+    computeFact(repo, 42, [], []);
   const WAIT_CI = "bash .agents/skills/ci-wait/scripts/wait-ci.sh";
 
   it("интервал перед промптом пользователя в факт не входит, сколько бы он ни длился", () => {
@@ -543,7 +488,8 @@ describe("Факт — всё время задачи, кроме ожидани
       { ...human(0, "сделай все задачи эпика #40"), gitBranch: "main" },
       { ...say(1, "запускаю исполнителя"), gitBranch: "main" },
     ];
-    const res = fact(session(dispatcher, [worker]));
+    const s = session(dispatcher, [worker]);
+    const res = fact(s, stubRepo([s])); // диспетчер не закреплён: задачу называет задание исполнителя
     expect(res.h).toBe(0.25); // 10 + 5 минут: 15 минут ожидания ответа владельца не в счёт
     expect(res.details[0]!.rules).toEqual({ subagent: 4 });
   });
@@ -679,7 +625,7 @@ describe("Фан-аут задачи — число её субагентов в
       sub("10:09", "Задача #43: другое"),
     );
     const res = computeFact(
-      stubRepo([parseSessionFile(file)], [pr77()]),
+      pinned42(parseSessionFile(file)),
       42,
       [{ ...pr77(), why: "closed the issue" }],
       [],
@@ -697,7 +643,6 @@ describe("Фан-аут задачи — число её субагентов в
       "11111111-2222-3333-4444-555555555555",
       "subagents",
     );
-    // ветка субагента — worktree без номера задачи: без подсказки его записи ни ветке, ни окнам не достаются
     const sub = (hhmm: string, task: string) =>
       jsonl([
         {
@@ -727,7 +672,7 @@ describe("Фан-аут задачи — число её субагентов в
       sub("10:09", "Задача #40 (эпик #42): другое"),
     );
     const res = computeFact(
-      stubRepo([parseSessionFile(file)], [pr77()]),
+      pinned42(parseSessionFile(file)),
       42,
       [{ ...pr77(), why: "closed the issue" }],
       [],
@@ -741,11 +686,7 @@ describe("Фан-аут задачи — число её субагентов в
  * Сессия-диспетчер ведёт задачи фоновыми исполнителями — субагентами, по одному на задачу, до трёх сразу, и их записи
  * перемежаются в общем таймлайне сессии. Активное время — интервалы между соседними записями одного агента (сессии
  * или субагента): соседняя запись в общем потоке у исполнителя почти всегда чужая, и его время выпадало (#490).
- * Ветка записи субагента в своём worktree — ветка этого worktree: Claude Code пишет в gitBranch ветку чужого чекаута.
- * Записи самой сессии он же пишет с веткой worktree исполнителя — такая ветка у записи в каталоге сессии нейтральна:
- * иначе время диспетчера уходило задаче исполнителя (#501). Свой worktree субагента — отдельный чекаут: коммит в его
- * выводе и PR с его ветки, который приложение привязало к сессии, — якоря только записей этого worktree, а листинг в
- * каталоге сессии — якорь только по коммиту, сделанному в каталоге сессии (#508).
+ * Запись идёт одной задаче — той, что называет задание её субагента, — и факты исполнителей не пересекаются.
  */
 describe("Параллельные субагенты сессии считаются каждый по своим записям", () => {
   const SID = "44444444-5555-6666-7777-888888888888";
@@ -754,37 +695,27 @@ describe("Параллельные субагенты сессии считаю�
     new Date(at(min, sec) * 1000).toISOString();
   const session = (ev: Session["ev"]): Session => ({
     sid: SID,
-    cwd: "/repo",
-    n_human: 1,
+    cwds: ["/repo"],
     ev,
-    prlinks: [],
-    commits: [],
-    first_refs: [],
-    first_urls: [],
+    tasks: ["42", "43"],
     usage: [],
-    title: "",
-    title_refs: [],
-    title_urls: [],
-    n_subagents: 2,
-    source: "claude",
-    routine: false,
   });
 
   it("субагенты сессии работают параллельно — интервалы каждого считаются по его собственным записям, а не по соседним в общем потоке сессии", () => {
     // исполнители #42 и #43 пишут раз в две минуты со сдвигом на минуту, диспетчер — между ними
     const ev: Session["ev"] = [];
-    for (let m = 0; m <= 20; m += 2) ev.push([at(m), "", 0, "42", -1, 1]);
-    for (let m = 1; m <= 19; m += 2) ev.push([at(m), "", 0, "43", -1, 2]);
-    for (let m = 0; m <= 20; m += 4) ev.push([at(m, 30), "", 0, "", -1, 0]);
+    for (let m = 0; m <= 20; m += 2) ev.push([at(m), 0, -1, 1]);
+    for (let m = 1; m <= 19; m += 2) ev.push([at(m), 0, -1, 2]);
+    for (let m = 0; m <= 20; m += 4) ev.push([at(m, 30), 0, -1, 0]);
     ev.sort((a, b) => a[0] - b[0]);
-    const f42 = computeFact(stubRepo([session(ev)], []), 42, [], []);
-    const f43 = computeFact(stubRepo([session(ev)], []), 43, [], []);
+    const f42 = computeFact(stubRepo([session(ev)]), 42, [], []);
+    const f43 = computeFact(stubRepo([session(ev)]), 43, [], []);
     expect(f42.h).toBe(0.33); // 10:00 → 10:20
     expect(f43.h).toBe(0.3); // 10:01 → 10:19
     expect(f42.details[0]!.hours).toBe(0.33);
-    // вся сессия — одной задаче (закрепление): параллельные интервалы агентов считаются один раз — и в сессии, и в итоге
+    // субагенты без задачи в задании — задаче закрепления: их интервалы считаются один раз — и в сессии, и в итоге
     const pinned = computeFact(
-      stubRepo([session(ev)], [], {}, new Map(), new Map([[SID, "o/r#42"]])),
+      pinned42({ ...session(ev), tasks: ["", ""] }),
       42,
       [],
       [],
@@ -867,721 +798,30 @@ describe("Параллельные субагенты сессии считаю�
   }
 
   it("факт задачи исполнителя диспетчера равен активному времени его транскрипта", () => {
-    const res = computeFact(stubRepo([dispatcher()], []), 42, [], []);
+    const res = computeFact(stubRepo([dispatcher()]), 42, [], []);
     expect(res.h).toBe(0.7); // 10:01 → 10:43: все паузы исполнителя не длиннее gap
     expect(res.details[0]!.hours).toBe(0.7);
     expect(res.details[0]!.rules).toEqual({ subagent: MINE.length });
   });
 
-  it("факты параллельных исполнителей одной сессии не пересекаются: интервалы в маркере — по агенту сессии", () => {
+  it("факты параллельных исполнителей одной сессии не пересекаются: запись идёт одной задаче", () => {
     const s = dispatcher();
-    const f43 = computeFact(stubRepo([s], []), 43, [], []);
-    expect(Object.keys(f43.iv!)).toEqual(["44444444:agent-2"]);
-    const f42 = computeFact(
-      stubRepo([s], [], {}, new Map([[43, f43.iv!]])),
-      42,
-      [],
-      [],
+    // диспетчер закреплён за своей задачей #7 — её факт без записей исполнителей
+    const repo = stubRepo([s], new Map([[SID, "o/r#7"]]));
+    const rules = [42, 43, 7].map(
+      (n) => computeFact(repo, n, [], []).details[0]!.rules,
     );
-    expect(f42.h).toBe(0.7);
-    expect(f42.overlap).toEqual([]);
-    // время того же исполнителя в чужом факте — двойной счёт: пересечение названо
-    const twice = computeFact(
-      stubRepo(
-        [s],
-        [],
-        {},
-        new Map([[7, { "44444444:agent-1": [[at(0), at(50)]] }]]),
-      ),
-      42,
-      [],
-      [],
-    );
-    expect(twice.overlap).toEqual([{ issue: 7, h: 0.7 }]);
-  });
-
-  it("ветка записи субагента в worktree — ветка его worktree, а не gitBranch записи", () => {
-    const repo = path.join(dir, "repo");
-    mkdirSync(repo);
-    const { git, commit } = gitRepo(repo);
-    commit({ "a.txt": "a\n" });
-    const wt = path.join(repo, ".claude", "worktrees", "agent-1");
-    git("worktree", "add", "-q", "-b", "fix/42-export", wt);
-    const file = path.join(dir, SID + ".jsonl");
-    const rec = (
-      type: string,
-      min: number,
-      cwd: string,
-      branch: string,
-      content: string,
-    ) => ({
-      type,
-      timestamp: iso(min),
-      cwd,
-      gitBranch: branch,
-      message: { role: type, content },
-    });
-    writeFileSync(
-      file,
-      jsonl([
-        {
-          ...rec("user", 0, repo, "main", "посмотри тесты"),
-          origin: { kind: "human" },
-        },
-        rec("assistant", 1, repo, "main", "запускаю субагентов"),
-      ]),
-    );
-    mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
-    // задание без номера задачи: привязка записей — только по ветке; gitBranch — ветка чужой задачи
-    const sub = (cwd: string) =>
-      jsonl([
-        rec("user", 2, cwd, "docs/7-other", "проверь тесты"),
-        rec("assistant", 3, cwd, "docs/7-other", "ok"),
-        rec("assistant", 5, cwd, "docs/7-other", "готово"),
-      ]);
-    writeFileSync(path.join(dir, SID, "subagents", "agent-1.jsonl"), sub(wt));
-    writeFileSync(
-      path.join(dir, SID, "subagents", "agent-2.jsonl"),
-      sub(path.join(repo, ".claude", "worktrees", "agent-2")),
-    ); // worktree уже убран
-    const s = parseSessionFile(file);
-    const branchesOf = (agent: number) => [
-      ...new Set(s.ev.filter((e) => (e[5] ?? 0) === agent).map((e) => e[1])),
-    ];
-    expect(branchesOf(0)).toEqual(["main"]);
-    expect(branchesOf(1)).toEqual(["fix/42-export"]);
-    expect(branchesOf(2)).toEqual([""]); // ветки нет — нейтральная, а не чужая
-    const f42 = computeFact(stubRepo([s], []), 42, [], []);
-    expect(f42.h).toBe(0.05); // 10:02 → 10:05 субагента в worktree задачи
-    expect(f42.details[0]!.branches).toEqual({ "fix/42-export": 0.05 });
-    expect(computeFact(stubRepo([s], []), 7, [], []).h).toBeNull();
-  });
-
-  /** Сессия в repo и её субагенты: agent-1 — в живом worktree на ветке задачи, agent-2 — в уже убранном. */
-  function withWorktrees(
-    top: (repo: string) => unknown[],
-    subs: (repo: string, wt: string, gone: string) => unknown[][],
-  ): Session {
-    const repo = path.join(dir, "repo");
-    mkdirSync(repo);
-    const { git, commit } = gitRepo(repo);
-    commit({ "a.txt": "a\n" });
-    const wt = path.join(repo, ".claude", "worktrees", "agent-1");
-    git("worktree", "add", "-q", "-b", "fix/42-export", wt);
-    const file = path.join(dir, SID + ".jsonl");
-    writeFileSync(file, jsonl(top(repo)));
-    mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
-    for (const [k, recs] of subs(
-      repo,
-      wt,
-      path.join(repo, ".claude", "worktrees", "agent-2"),
-    ).entries())
-      writeFileSync(
-        path.join(dir, SID, "subagents", `agent-${k + 1}.jsonl`),
-        jsonl(recs),
-      );
-    return parseSessionFile(file);
-  }
-  const rec = (
-    type: string,
-    min: number,
-    cwd: string,
-    branch: string,
-    content: unknown,
-  ) => ({
-    type,
-    timestamp: iso(min),
-    cwd,
-    gitBranch: branch,
-    message: { role: type, content },
-  });
-
-  it("запись сессии с gitBranch ветки worktree её субагента не привязывается к задаче этой ветки", () => {
-    const s = withWorktrees(
-      (repo) => [
-        {
-          ...rec(
-            "user",
-            0,
-            repo,
-            "claude/dispatcher",
-            "сделай все задачи эпика #40",
-          ),
-          origin: { kind: "human" },
-        },
-        // gitBranch записей диспетчера — ветки worktree его исполнителей: живого и уже убранного
-        rec("assistant", 4, repo, "fix/42-export", "жду исполнителей"),
-        rec("assistant", 6, repo, "docs/43-other", "жду исполнителей"),
-        rec("assistant", 8, repo, "claude/dispatcher", "жду исполнителей"),
-      ],
-      (repo, wt, gone) => [
-        [
-          rec(
-            "user",
-            1,
-            wt,
-            "claude/dispatcher",
-            "Задача #42 в o/r: ты исполнитель",
-          ),
-          rec("assistant", 3, wt, "claude/dispatcher", "ok"),
-          rec("assistant", 5, wt, "docs/43-other", "ok"),
-        ],
-        [
-          rec(
-            "user",
-            2,
-            gone,
-            "fix/42-export",
-            "Задача #43 в o/r: ты исполнитель",
-          ),
-          rec("assistant", 3, gone, "fix/42-export", [
-            {
-              type: "tool_use",
-              id: "tu1",
-              input: {
-                command: "bun github.ts task status 43 --branch docs/43-other",
-              },
-            },
-          ]),
-          // ветку своего worktree исполнитель назвал в своём выводе — от убранного worktree остался только он
-          {
-            ...rec("user", 3, gone, "fix/42-export", [
-              {
-                type: "tool_result",
-                tool_use_id: "tu1",
-                content: "+ branch worktree-agent-2 → docs/43-other",
-              },
-            ]),
-            toolUseResult: {
-              stdout: "+ branch worktree-agent-2 → docs/43-other",
-              stderr: "",
-            },
-          },
-          rec("assistant", 7, gone, "fix/42-export", "ok"),
-          // продолжен после того, как его worktree убран: пишет в каталоге сессии с gitBranch соседнего исполнителя
-          rec("assistant", 9, repo, "fix/42-export", "ok"),
-        ],
-      ],
-    );
-    const branchesOf = (agent: number) => [
-      ...new Set(s.ev.filter((e) => (e[5] ?? 0) === agent).map((e) => e[1])),
-    ];
-    expect(branchesOf(0)).toEqual(["claude/dispatcher", ""]);
-    expect(branchesOf(2)).toEqual([""]);
-    const f42 = computeFact(stubRepo([s], []), 42, [], []);
-    expect(f42.details[0]!.rules).toEqual({ subagent: 3 });
-    expect(f42.details[0]!.branches).toEqual({ "fix/42-export": 0.07 }); // 10:01 → 10:05 исполнителя в своём worktree
-    const f43 = computeFact(stubRepo([s], []), 43, [], []);
-    expect(f43.details[0]!.rules).toEqual({ subagent: 5 });
-  });
-
-  it("без перегиба: ветка самой сессии остаётся её веткой, хотя тот же gitBranch пишут и записи её субагента в worktree", () => {
-    const s = withWorktrees(
-      (repo) => [
-        {
-          ...rec("user", 0, repo, "feat/41-import", "#41 сделай импорт"),
-          origin: { kind: "human" },
-        },
-        rec("assistant", 2, repo, "feat/41-import", "запускаю субагента"),
-        rec("assistant", 6, repo, "feat/41-import", "готово"),
-      ],
-      (_repo, wt) => [
-        [
-          rec("user", 1, wt, "feat/41-import", "Задача #41: проверь тесты"),
-          rec("assistant", 4, wt, "feat/41-import", "ok"),
-        ],
-      ],
-    );
-    expect([...new Set(s.ev.filter((e) => !e[5]).map((e) => e[1]))]).toEqual([
-      "feat/41-import",
-    ]);
-    expect(
-      computeFact(stubRepo([s], []), 41, [], []).details[0]!.rules,
-    ).toEqual({ branch: 3, subagent: 2 });
-  });
-
-  const bash = (
-    min: number,
-    cwd: string,
-    branch: string,
-    id: string,
-    command: string,
-    out: string,
-  ) => [
-    rec("assistant", min, cwd, branch, [
-      { type: "tool_use", id, input: { command } },
-    ]),
-    rec("user", min, cwd, branch, [
-      { type: "tool_result", tool_use_id: id, content: out },
-    ]),
-  ];
-  const OID42 = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0";
-  const pr42 = (): PR => ({
-    ...pr77(),
-    headRefName: "fix/42-export",
-    commits: [{ oid: OID42, at: at(5) }],
-  });
-  const pr43 = (): PR => ({
-    ...pr77(),
-    number: 78,
-    headRefName: "docs/43-other",
-    closing: [43],
-    body: "Closes #43",
-    commits: [{ oid: "b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1", at: at(9) }],
-  });
-  const ours = (p: PR) => [{ ...p, why: "closed the issue" }];
-  // gitBranch записей диспетчера — ветка worktree исполнителя #42: такие записи без ветки
-  const waiting = (repo: string, mins: number[]) =>
-    mins.map((m) =>
-      rec("assistant", m, repo, "fix/42-export", "жду исполнителей"),
-    );
-  const dispatcherTop = (repo: string, extra: unknown[] = []) => [
-    {
-      ...rec(
-        "user",
-        0,
-        repo,
-        "claude/dispatcher",
-        "сделай все задачи эпика #40",
-      ),
-      origin: { kind: "human" },
-    },
-    ...waiting(repo, [2, 4, 6, 8]),
-    ...extra,
-  ];
-  const executor42 = (wt: string, extra: unknown[] = []) => [
-    rec("user", 1, wt, "claude/dispatcher", "Задача #42 в o/r: ты исполнитель"),
-    rec("assistant", 3, wt, "claude/dispatcher", "работаю"),
-    ...bash(
-      5,
-      wt,
-      "claude/dispatcher",
-      "c42",
-      'git commit -m "fix: экспорт"',
-      "[fix/42-export a1b2c3d] fix: экспорт",
-    ),
-    ...extra,
-  ];
-
-  it("коммит субагента в своём worktree не привязывает соседние по времени записи сессии к задаче этого коммита", () => {
-    const s = withWorktrees(
-      (repo) =>
-        dispatcherTop(repo, [
-          rec("assistant", 8, repo, "claude/dispatcher", "жду исполнителей"),
-        ]),
-      (repo, wt, wt2) => {
-        gitRepo(repo, { init: false }).git(
-          "worktree",
-          "add",
-          "-q",
-          "-b",
-          "worktree-agent-2",
-          wt2,
-        );
-        return [
-          executor42(wt),
-          // субагент без задачи в задании: его время дают окна его коммитов — на ветке его worktree
-          [
-            rec("user", 6, wt2, "fix/42-export", "проверь тесты и закоммить"),
-            rec("assistant", 7, wt2, "fix/42-export", "работаю"),
-            ...bash(
-              9,
-              wt2,
-              "fix/42-export",
-              "c43",
-              'git commit -m "docs: другое"',
-              "[docs/43-other b2c3d4e] docs: другое",
-            ),
-          ],
-        ];
-      },
-    );
-    const repo = stubRepo([s], [pr42(), pr43()]);
-    const f42 = computeFact(repo, 42, ours(pr42()), []);
-    expect(f42.details[0]!.rules).toEqual({ subagent: 4 }); // записи диспетчера 10:02 и 10:04 — не в окне коммита исполнителя
-    expect(Object.keys(f42.iv!)).toEqual(["44444444:agent-1"]);
-    const f43 = computeFact(repo, 43, ours(pr43()), []);
-    expect(f43.details[0]!.rules).toEqual({ anchor: 4 }); // 10:06–10:09 субагента; диспетчер в 10:06 и 10:08 — нет
-    expect(Object.keys(f43.iv!)).toEqual(["44444444:agent-2"]);
-    expect(f43.h).toBe(0.05);
-  });
-
-  it("хеш в листинге из каталога сессии не якорь, если коммит сделал субагент в своём worktree", () => {
-    const s = withWorktrees(
-      // диспетчер смотрит на соседей: в листинге — коммит исполнителя
-      (repo) =>
-        dispatcherTop(
-          repo,
-          bash(
-            6,
-            repo,
-            "fix/42-export",
-            "l0",
-            "git worktree list",
-            `${repo}  0a0b0c0 [claude/dispatcher]\n${repo}/.claude/worktrees/agent-1  a1b2c3d [fix/42-export]`,
-          ),
-        ),
-      // листинг в том же worktree — якорь по его коммиту
-      (_repo, wt) => [
-        executor42(
-          wt,
-          bash(
-            7,
-            wt,
-            "claude/dispatcher",
-            "l1",
-            "git log --oneline -1",
-            "a1b2c3d fix: экспорт",
-          ),
-        ),
-      ],
-    );
-    expect(s.commits).toEqual([
-      [at(5), "a1b2c3d", 1],
-      [at(7), "a1b2c3d", 1],
-    ]);
-    expect(
-      computeFact(stubRepo([s], [pr42()]), 42, ours(pr42()), []).details[0]!
-        .rules,
-    ).toEqual({ subagent: 6 });
-  });
-
-  it("PR с ветки worktree субагента, привязанный к сессии, не привязывает соседние по времени записи сессии к своей задаче", () => {
-    const link = (min: number, pr: number) => ({
-      type: "pr-link",
-      timestamp: iso(min),
-      prNumber: pr,
-      prRepository: "o/r",
-    });
-    const s = withWorktrees(
-      // приложение привязывает к диспетчеру PR, которые исполнители открыли со своих веток
-      (repo) => [
-        ...dispatcherTop(repo).slice(0, 3),
-        link(5, 77),
-        rec("assistant", 6, repo, "docs/43-other", "жду"),
-        rec("assistant", 8, repo, "docs/43-other", "жду"),
-        link(9, 78),
-        rec("assistant", 10, repo, "docs/43-other", "жду"),
-      ],
-      (_repo, wt, gone) => [
-        [
-          rec(
-            "user",
-            1,
-            wt,
-            "claude/dispatcher",
-            "Задача #42 в o/r: ты исполнитель",
-          ),
-          rec("assistant", 3, wt, "claude/dispatcher", "ok"),
-          rec("assistant", 5, wt, "claude/dispatcher", "ok"),
-          rec("assistant", 7, wt, "claude/dispatcher", "ok"),
-        ],
-        [
-          rec(
-            "user",
-            2,
-            gone,
-            "fix/42-export",
-            "Задача #43 в o/r: ты исполнитель",
-          ),
-          // ветку своего уже убранного worktree исполнитель назвал в своём выводе
-          ...bash(
-            3,
-            gone,
-            "fix/42-export",
-            "st",
-            "bun github.ts task status 43 --branch docs/43-other",
-            "+ branch worktree-agent-2 → docs/43-other",
-          ),
-          rec("assistant", 7, gone, "fix/42-export", "ok"),
-          rec("assistant", 9, gone, "fix/42-export", "ok"),
-        ],
-      ],
-    );
-    expect(s.wt_branches).toEqual([["fix/42-export"], ["docs/43-other"]]);
-    const repo = stubRepo([s], [pr42(), pr43()]);
-    expect(computeFact(repo, 42, ours(pr42()), []).details[0]!.rules).toEqual({
-      subagent: 4,
-    });
-    expect(computeFact(repo, 43, ours(pr43()), []).details[0]!.rules).toEqual({
-      subagent: 5,
-    });
-  });
-
-  it("без перегиба: окно PR с ветки worktree субагента — записи этого worktree до PR и после него, пока ветка та же", () => {
-    // субагент без задачи в задании в уже убранном worktree (записи без ветки) и диспетчер на своей ветке вперемежку
-    const sub = (min: number) => [at(min), "", 0, "", -1, 1, 1];
-    const top = (min: number, human = 0) => [
-      at(min),
-      "claude/dispatcher",
-      human,
-      "",
-      -1,
-      0,
-    ];
-    const s: Session = {
-      ...session([top(0, 1), sub(1), sub(3), top(4), sub(6), top(7), sub(8)]),
-      prlinks: [[at(5), 77, "o/r"]],
-      wt_branches: [["fix/42-export"]],
-    };
-    const res = computeFact(stubRepo([s], [pr42()]), 42, ours(pr42()), []);
-    expect(res.details[0]!.rules).toEqual({ anchor: 4 }); // 10:01–10:08 субагента, хвост после PR — тоже; диспетчер — нет
-    expect(Object.keys(res.iv!)).toEqual(["44444444:1"]);
+    expect(rules).toEqual([{ subagent: 13 }, { subagent: 22 }, { pin: 11 }]);
+    expect(s.ev).toHaveLength(13 + 22 + 11);
   });
 });
 
 /**
- * Одна сессия может вести несколько задач подряд: её переименовывают под каждую следующую. Записи на ветке без
- * номера задачи (её назвал инструмент worktree) достаются задаче из названия сессии на момент записи: первое
- * название действует с начала сессии, каждое следующее — с переименования. Одна запись — одной задаче.
+ * `github task start` закрепляет задачу за сессией: файл `<каталог конфигурации>/sessions/<id сессии>` со строкой
+ * `owner/repo#N`. Это прямой факт «сессия вела эту задачу»; признаки в транскрипте — хеши, ветки, `#N` в названии и
+ * первом промпте — ошибались и ушли (#1013).
  */
-describe("Сессия, которая ведёт задачи подряд, делит время между ними", () => {
-  const SID = "33333333-4444-5555-6666-777777777777";
-  const at = (hhmm: string) => `2026-09-01T${hhmm}:00Z`;
-  const work = (hhmm: string, gitBranch: string) => ({
-    type: "assistant",
-    timestamp: at(hhmm),
-    cwd: "/repo",
-    gitBranch,
-    message: { content: [{ type: "text", text: "…" }] },
-  });
-  const prompt = (hhmm: string, gitBranch: string, text: string) => ({
-    type: "user",
-    timestamp: at(hhmm),
-    cwd: "/repo",
-    gitBranch,
-    origin: { kind: "human" },
-    message: { role: "user", content: text },
-  });
-  // так пишет переименование Claude Code: без времени — оно берётся у следующей записи
-  const rename = (customTitle: string) => ({
-    type: "custom-title",
-    customTitle,
-    sessionId: SID,
-  });
-  const prLink = (hhmm: string, prNumber: number) => ({
-    type: "pr-link",
-    timestamp: at(hhmm),
-    prNumber,
-  });
-  const WT = "claude/festive-kilby-1a2b3c"; // ветка worktree без номера задачи
-
-  function session(): Session {
-    const file = path.join(dir, SID + ".jsonl");
-    writeFileSync(
-      file,
-      jsonl([
-        rename("#41 Экспорт"),
-        prompt("10:00", WT, "сделай #41, потом #42 и #43"),
-        work("10:06", WT),
-        work("10:12", WT),
-        rename("#42 Импорт"),
-        prompt("10:18", WT, "теперь импорт"),
-        work("10:24", WT),
-        work("10:30", "fix/41-export"),
-        work("10:33", "fix/41-export"),
-        prLink("10:36", 101),
-        work("10:36", "fix/42-import"),
-        work("10:42", "fix/42-import"),
-        prLink("10:48", 102),
-        work("10:48", "fix/42-import"),
-        rename("#43 Отчёт"),
-        prompt("10:54", "fix/43-report", "теперь отчёт"),
-        work("11:00", "fix/43-report"),
-        prLink("11:06", 103),
-        work("11:06", "fix/43-report"),
-      ]),
-    );
-    return parseSessionFile(file);
-  }
-  const pr = (number: number, headRefName: string, issue: number): PR => ({
-    ...pr77(),
-    number,
-    headRefName,
-    closing: [issue],
-    commits: [],
-    body: `Closes #${issue}`,
-  });
-  const prs = [
-    pr(101, "fix/41-export", 41),
-    pr(102, "fix/42-import", 42),
-    pr(103, "fix/43-report", 43),
-  ];
-  const fact = (s: Session, n: number, recorded?: Recorded) =>
-    computeFact(
-      stubRepo([s], prs, {}, recorded),
-      n,
-      [{ ...prs.find((p) => p.closing[0] === n)!, why: "closed the issue" }],
-      [],
-    );
-
-  it("записи безномерной ветки достаются задаче из названия на момент записи, а не из последнего; ни одна не засчитана двум задачам", () => {
-    const s = session();
-    const [f41, f42, f43] = [fact(s, 41), fact(s, 42), fact(s, 43)] as const;
-    expect(f41.h).toBe(0.25); // 10:00–10:12 на ветке worktree под «#41» + 10:30–10:33 на своей ветке
-    expect(f41.details[0]!.rules).toEqual({ title: 3, branch: 2 });
-    expect(f42.h).toBe(0.3); // 10:18–10:24 на ветке worktree под «#42» + 10:36–10:48 на своей ветке
-    expect(f42.details[0]!.rules).toEqual({ title: 2, branch: 3 });
-    expect(f43.h).toBe(0.2); // только своя ветка: под «#43» на ветке worktree уже не работали
-    expect(f43.details[0]!.rules).toEqual({ branch: 3 });
-    const all = [f41, f42, f43].flatMap((f) => f.intervals);
-    const len = (iv: [number, number][]) =>
-      iv.reduce((a, [x, y]) => a + y - x, 0);
-    expect(len(mergeIntervals(all))).toBe(len(all));
-  });
-
-  // Claude Code повторяет pr-link привязанного к сессии PR и после мержа — это статус приложения, не работа над PR
-  it("pr-link смёрженного PR прошлой задачи, повторённый после мержа, не обрывает время следующей задачи", () => {
-    const file = path.join(dir, SID + ".jsonl");
-    writeFileSync(
-      file,
-      jsonl([
-        rename("#41 Экспорт"),
-        prompt("10:00", "fix/41-export", "сделай #41"),
-        work("10:06", "fix/41-export"),
-        prLink("10:10", 101),
-        work("10:12", "fix/41-export"),
-        rename("#44 Исследование"),
-        prompt("10:18", "HEAD", "теперь #44"),
-        prLink("10:20", 101),
-        work("10:24", "HEAD"),
-        prLink("10:26", 101),
-        work("10:30", "HEAD"),
-      ]),
-    );
-    const merged = { ...prs[0]!, mergedAt: ts("10:14") };
-    const f44 = computeFact(
-      stubRepo([parseSessionFile(file)], [merged]),
-      44,
-      [],
-      [],
-    );
-    expect(f44.h).toBe(0.2); // 10:18–10:30 под «#44»
-    expect(f44.details[0]!.rules).toEqual({ title: 3 }); // промпт и две записи работы; pr-link — не запись работы
-  });
-
-  it("окно своего PR не тянется назад через переименование: записи на HEAD под прошлым названием остаются прошлой задаче", () => {
-    const file = path.join(dir, SID + ".jsonl");
-    writeFileSync(
-      file,
-      jsonl([
-        rename("#41 Экспорт"),
-        prompt("10:00", "HEAD", "сделай #41"),
-        work("10:06", "HEAD"),
-        work("10:12", "HEAD"),
-        rename("#45 Отчёт"),
-        prompt("10:18", "HEAD", "теперь #45"),
-        work("10:24", "fix/45-report"),
-        prLink("10:30", 105),
-        work("10:30", "fix/45-report"),
-      ]),
-    );
-    const p105 = pr(105, "fix/45-report", 45);
-    const f45 = computeFact(
-      stubRepo([parseSessionFile(file)], [p105]),
-      45,
-      [{ ...p105, why: "closed the issue" }],
-      [],
-    );
-    expect(f45.h).toBe(0.2); // 10:18–10:30; 10:00–10:12 — время #41
-  });
-
-  it("маркер факта хранит интервалы по сессиям — по ним следующий расчёт видит, что уже засчитано", () => {
-    const body = factCommentBody(fact(session(), 42), [], 0);
-    expect(parseMarker(body, "fact").iv).toEqual({
-      "33333333": [
-        [ts("10:18"), ts("10:24")],
-        [ts("10:36"), ts("10:48")],
-      ],
-    });
-  });
-
-  it("запись, уже засчитанная в записанном факте другой задачи той же сессии, по названию повторно не засчитывается — комментарий называет ту задачу", () => {
-    // факт #42 записан до исправления и забрал записи 10:00–10:12, сделанные под «#41»
-    const recorded: Recorded = new Map([
-      [42, { "33333333": [[ts("10:00"), ts("10:12")]] }],
-    ]);
-    const f41 = fact(session(), 41, recorded);
-    expect(f41.h).toBe(0.05); // осталась своя ветка, 10:30–10:33
-    expect(f41.taken).toEqual([{ issue: 42, h: 0.2 }]);
-    expect(factCommentBody(f41, [], 0)).toContain(
-      "Не засчитано повторно: 0.2 ч уже в факте #42.",
-    );
-  });
-
-  it("повтор той же записи названия не начинает новый период — переход на другую ветку без номера по-прежнему закрывает окно", () => {
-    // Claude Code повторяет запись custom-title по ходу сессии, не только при переименовании
-    const file = path.join(dir, SID + ".jsonl");
-    const OTHER = "claude/brave-noether-9z8y7x";
-    writeFileSync(
-      file,
-      jsonl([
-        rename("#41 Экспорт"),
-        prompt("10:00", WT, "сделай #41"),
-        work("10:06", WT),
-        rename("#41 Экспорт"),
-        work("10:12", WT),
-        work("10:18", OTHER),
-        rename("#41 Экспорт"),
-        work("10:24", OTHER),
-        work("10:30", OTHER),
-      ]),
-    );
-    const f41 = fact(parseSessionFile(file), 41);
-    expect(f41.h).toBe(0.3); // 10:00–10:18: окно закрыла первая запись на другой ветке
-  });
-
-  it("запись на своей ветке остаётся своей и при пересечении с записанным фактом другой задачи — только предупреждение", () => {
-    const recorded: Recorded = new Map([
-      [43, { "33333333": [[ts("10:30"), ts("10:33")]] }],
-    ]);
-    const f41 = fact(session(), 41, recorded);
-    expect(f41.h).toBe(0.25);
-    expect(f41.overlap).toEqual([{ issue: 43, h: 0.05 }]);
-    expect(factCommentBody(f41, [], 0)).toContain(
-      "Пересечение с фактом #43: 0.05 ч — пересчитать #43.",
-    );
-  });
-});
-
-/**
- * `est fact --sweep` сверяет сумму часов задач с объединением их интервалов. Параллельные сессии законно идут
- * одновременно, поэтому объединение — внутри сессии (ключ — как `iv` в маркере «Факт»), а не по всем интервалам
- * подряд: иначе фан-аут в параллельные сессии давал бы ложный «двойной счёт» в каждом свипе.
- */
-describe("Свип ищет двойной счёт внутри сессии, а не между параллельными сессиями", () => {
-  const iv = (a: string, b: string): [number, number][] => [[ts(a), ts(b)]];
-  type Counted = Parameters<typeof sweepOverlapWarning>[0];
-
-  it("свип не предупреждает о двойном счёте, когда пересекаются интервалы разных сессий", () => {
-    const facts: Counted = [
-      { h: 1, iv: { aaaaaaaa: iv("10:00", "11:00") } },
-      { h: 1, iv: { bbbbbbbb: iv("10:00", "11:00") } },
-    ];
-    expect(sweepOverlapWarning(facts)).toBeNull();
-  });
-
-  it("свип предупреждает о двойном счёте, когда интервалы одной сессии вошли в факты двух задач", () => {
-    const facts: Counted = [
-      { h: 1, iv: { aaaaaaaa: iv("10:00", "11:00") } },
-      {
-        h: 1,
-        iv: { aaaaaaaa: iv("10:30", "11:00"), bbbbbbbb: iv("12:00", "12:30") },
-      },
-    ];
-    expect(sweepOverlapWarning(facts)).toBe(
-      "WARNING: intervals of one session in the actuals of different tasks: sum 2 h against the union by session 1.5 h — double counting ≈ 0.5 h",
-    );
-  });
-});
-
-/**
- * `github task status` «В работе» закрепляет задачу за сессией: файл `<каталог конфигурации>/sessions/<id сессии>` со
- * строкой `owner/repo#N`. Это прямой факт «сессия вела эту задачу» — сильнее признаков в транскрипте (хешей, веток,
- * `#N` в названии и первом промпте), на которых привязка ошибалась. Сессия без закрепления (до него, сессия эпика)
- * привязывается признаками, как раньше.
- */
-describe("Закреплённая сессия целиком — задаче из закрепления, признаки — запасной путь для сессий без него", () => {
+describe("Закреплённая сессия целиком — задаче из закрепления", () => {
   const SID = "66666666-7777-8888-9999-aaaaaaaaaaaa";
   const at = (hhmm: string) => `2026-09-01T${hhmm}:00Z`;
   const WT = "claude/calm-hopper-1a2b3c";
@@ -1601,15 +841,6 @@ describe("Закреплённая сессия целиком — задаче 
     origin: { kind: "human" },
     message: { role: "user", content: text },
   });
-  const FOREIGN = "b1b2b3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0";
-  const pr78: PR = {
-    ...pr77(),
-    number: 78,
-    headRefName: B7,
-    closing: [7],
-    body: "Closes #7",
-    commits: [{ oid: FOREIGN, at: ts("10:05") }],
-  };
   const pinTo = (task: string) => new Map([[SID, task]]);
 
   // сессия вела #42 (закрепление), а в её выводах — название и первый промпт #7, коммит, PR, ветка и субагент задачи #7
@@ -1666,18 +897,8 @@ describe("Закреплённая сессия целиком — задаче 
     );
     return parseSessionFile(file);
   }
-  const fact = (
-    s: Session,
-    n: number,
-    pins?: Map<string, string>,
-    recorded?: Recorded,
-  ) =>
-    computeFact(
-      stubRepo([s], [pr78], {}, recorded, pins),
-      n,
-      n === 7 ? [{ ...pr78, why: "closed the issue" }] : [],
-      [],
-    );
+  const fact = (s: Session, n: number, pins: Map<string, string>) =>
+    computeFact(stubRepo([s], pins), n, [], []);
 
   it("сессия с файлом закрепления целиком относится к задаче из файла, даже если в её выводах хеши и ветки чужих задач", () => {
     const f42 = fact(session(), 42, pinTo("o/r#42"));
@@ -1721,28 +942,41 @@ describe("Закреплённая сессия целиком — задаче 
       ]),
     );
     const s = parseSessionFile(file);
-    const f42 = computeFact(
-      stubRepo([s], [], {}, new Map(), pinTo("o/r#42")),
-      42,
-      [],
-      [],
-    );
+    const f42 = fact(s, 42, pinTo("o/r#42"));
     expect(f42.h).toBe(0.67); // 10:00–10:40 — без исполнителя
     expect(f42.agents).toBe(0);
-    const f51 = computeFact(
-      stubRepo([s], [], {}, new Map(), pinTo("o/r#42")),
-      51,
-      [],
-      [],
-    );
+    const f51 = fact(s, 51, pinTo("o/r#42"));
     expect(f51.h).toBe(0.33); // 10:05–10:25
     expect(f51.agents).toBe(1);
     expect(f51.details[0]!.rules).toEqual({ subagent: 3 });
     // задача, которой в сессии нет ни исполнителя, ни закрепления, — не её
-    expect(
-      computeFact(stubRepo([s], [], {}, new Map(), pinTo("o/r#42")), 60, [], [])
-        .cov,
-    ).toBe("none");
+    expect(fact(s, 60, pinTo("o/r#42")).cov).toBe("none");
+  });
+
+  it("закреплённая сессия и субагент с «Задача #N в owner/repo» идут факту задачи, как раньше", () => {
+    const file = path.join(dir, SID + ".jsonl");
+    writeFileSync(
+      file,
+      jsonl([prompt("10:00", "HEAD", "сделай задачу"), work("10:10", "HEAD")]),
+    );
+    mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
+    const agent = (k: number, from: string, to: string, text: string) =>
+      writeFileSync(
+        path.join(dir, SID, "subagents", `agent-${k}.jsonl`),
+        jsonl([
+          { ...prompt(from, "HEAD", text), origin: undefined },
+          work(to, "HEAD"),
+        ]),
+      );
+    agent(1, "10:20", "10:30", "Задача #42 в o/r (эпик #40): проверь тесты");
+    agent(2, "10:40", "10:50", "найди все вызовы экспорта"); // без задачи — задача сессии
+    const s = parseSessionFile(file);
+    const pinned = fact(s, 42, pinTo("o/r#42"));
+    expect(pinned.h).toBe(0.5); // 10:00–10:10, 10:20–10:30, 10:40–10:50
+    expect(pinned.agents).toBe(2);
+    expect(pinned.details[0]!.rules).toEqual({ pin: 4, subagent: 2 });
+    // тот же исполнитель у диспетчера без закрепления — факту только его записи
+    expect(fact(s, 42, new Map()).details[0]!.rules).toEqual({ subagent: 2 });
   });
 
   it("закреплённая сессия не достаётся другой задаче по `#N` в названии или в первом промпте", () => {
@@ -1757,14 +991,8 @@ describe("Закреплённая сессия целиком — задаче 
       ]),
     );
     const s = parseSessionFile(file);
-    expect(
-      computeFact(stubRepo([s], [], {}, new Map(), pinTo("o/r#42")), 43, [], [])
-        .cov,
-    ).toBe("none");
-    expect(
-      computeFact(stubRepo([s], [], {}, new Map(), pinTo("O/R#42")), 42, [], [])
-        .h,
-    ).toBe(0.33); // регистр owner/repo не важен
+    expect(fact(s, 43, pinTo("o/r#42")).cov).toBe("none");
+    expect(fact(s, 42, pinTo("O/R#42")).h).toBe(0.33); // регистр owner/repo не важен
   });
 
   it("закрепление за задачей другого репозитория уводит сессию и от задачи с тем же номером в этом", () => {
@@ -1777,37 +1005,8 @@ describe("Закреплённая сессия целиком — задаче 
         work("10:10", "feat/42-export"),
       ]),
     );
-    const res = computeFact(
-      stubRepo(
-        [parseSessionFile(file)],
-        [pr77()],
-        {},
-        new Map(),
-        pinTo("o/x#42"),
-      ),
-      42,
-      [{ ...pr77(), why: "closed the issue" }],
-      [],
-    );
+    const res = fact(parseSessionFile(file), 42, pinTo("o/x#42"));
     expect(res.cov).toBe("none");
-  });
-
-  it("сессия без файла закрепления привязывается признаками, как раньше", () => {
-    const f7 = fact(session(), 7);
-    expect(f7.h).toBe(0.33);
-    expect(f7.details[0]!.rules.закрепление).toBeUndefined();
-    expect(f7.cov).toBe("full");
-    expect(fact(session(), 42).cov).toBe("none");
-  });
-
-  it("время закреплённой сессии, записанное признаками в факт другой задачи, остаётся ей — пересечение велит пересчитать тот факт", () => {
-    const recorded: Recorded = new Map([
-      [7, { [sidKey(SID)]: [[ts("10:00"), ts("10:20")]] }],
-    ]);
-    const f42 = fact(session(), 42, pinTo("o/r#42"), recorded);
-    expect(f42.h).toBe(0.33);
-    expect(f42.taken).toEqual([]);
-    expect(f42.overlap).toEqual([{ issue: 7, h: 0.33 }]);
   });
 
   it("закрепления читаются из каталога: имя файла — id сессии, строка — задача `owner/repo#N`; прочее пропускается", () => {
@@ -1838,449 +1037,169 @@ describe("Закреплённая сессия целиком — задаче 
       [OTHER, "o/x#1"],
     ]);
     expect(
-      pinnedTranscripts("o/r", pins, projects).map((f) =>
+      linkedTranscripts("o/r", pins, projects).map((f) =>
         path.relative(projects, f),
       ),
     ).toEqual([`-Users-u-elsewhere/${SID}.jsonl`]);
   });
 
-  it("закреплённая сессия не отбрасывается как рутина и вне каталогов репозитория; незакреплённая рутина — отбрасывается", () => {
-    const routine = (sid: string): Session => ({
-      sid,
-      cwd: "/elsewhere",
-      n_human: 1,
-      ev: [
-        [ts("10:00"), "HEAD", 1, "", -1],
-        [ts("10:10"), "HEAD", 0, "", -1],
-      ],
-      prlinks: [],
-      commits: [],
-      first_refs: [],
-      first_urls: [],
+  it("сессия репозитория — из его каталогов или закреплённая за его задачей в любом; пустая и чужая — нет", () => {
+    const session = (cwd: string, ev: Session["ev"]): Session => ({
+      sid: cwd,
+      cwds: [cwd],
+      ev,
+      tasks: [],
       usage: [],
-      title: "",
-      title_refs: [],
-      title_urls: [],
-      n_subagents: 0,
-      source: "claude",
-      routine: true,
     });
-    const parsed = { "/p/a.jsonl": routine("a"), "/p/b.jsonl": routine("b") };
+    const ev: Session["ev"] = [[ts("10:00"), 1, -1, 0]];
+    const parsed = {
+      "/p/own.jsonl": session("/repo", ev),
+      "/p/pinned.jsonl": session("/elsewhere", ev),
+      "/p/other.jsonl": session("/other", ev),
+      "/p/empty.jsonl": session("/repo", []),
+    };
     expect(
-      selectSessions(parsed, ["/repo"], new Set(), new Set(["/p/a.jsonl"])),
-    ).toEqual([routine("a")]);
+      selectSessions(parsed, ["/repo"], new Set(["/p/pinned.jsonl"])).map(
+        (x) => x.sid,
+      ),
+    ).toEqual(["/repo", "/elsewhere"]);
   });
 });
 
 /**
- * Хеш коммита в выводе инструмента привязывает сессию к PR этого коммита. Но канон велит смотреть на соседей
- * (`git worktree list`, `git branch -a`, `git fetch`), и их вывод перечисляет чужие коммиты — свежие, рядом по
- * времени. Хеш из такого листинга — якорь, только если этот коммит сделала сама сессия: он есть и в выводе её
- * `git commit`, `git push` или скрипта.
+ * Номера задач у репозиториев свои, а сессия одного репозитория работает и над задачей другого: диспетчер o/b запускает
+ * её исполнителя субагентом, задание называет задачу и её репозиторий («Задача #57 в o/b: …» — `queue` скилла github,
+ * #824). Упоминание репозитория в транскрипте — PR, ветка, имя — задачи не называет (#1013).
  */
-describe("Хеш в листинге git — якорь, только если коммит сделала сама сессия", () => {
-  const SID = "55555555-6666-7777-8888-999999999999";
-  const at = (hhmm: string) => `2026-09-01T${hhmm}:00Z`;
-  const B = "fix/10-login";
-  let n = 0;
-  const bash = (hhmm: string, command: string, out: string, gitBranch = B) => {
-    const id = `tu${++n}`;
-    return [
-      {
-        type: "assistant",
-        timestamp: at(hhmm),
-        cwd: "/repo",
-        gitBranch,
-        message: {
-          content: [{ type: "tool_use", id, name: "Bash", input: { command } }],
-        },
-      },
-      {
-        type: "user",
-        timestamp: at(hhmm),
-        cwd: "/repo",
-        gitBranch,
-        message: {
-          content: [{ type: "tool_result", tool_use_id: id, content: out }],
-        },
-      },
-    ];
-  };
-  const work = (hhmm: string, gitBranch = "HEAD") => ({
-    type: "assistant",
-    timestamp: at(hhmm),
-    cwd: "/repo",
-    gitBranch,
-    message: { content: [{ type: "text", text: "…" }] },
-  });
-  const OWN = "e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3";
-  const FOREIGN = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0";
-  const pr20: PR = {
-    ...pr77(),
-    number: 20,
-    headRefName: B,
-    closing: [10],
-    body: "Closes #10",
-    mergedAt: ts("10:10"),
-    commits: [{ oid: OWN, at: ts("10:06") }],
-  };
-  const pr21: PR = {
-    ...pr77(),
-    number: 21,
-    headRefName: "fix/12-signup",
-    closing: [12],
-    body: "Closes #12",
-    commits: [{ oid: FOREIGN, at: ts("10:15") }],
-  };
-
-  function parse(records: unknown[]): Session {
-    const file = path.join(dir, SID + ".jsonl");
-    writeFileSync(file, jsonl(records));
-    return parseSessionFile(file);
-  }
-
-  // так было: `est fact 12` засчитал время сессии #10, а у #10 чужой якорь оборвал окно названия
-  it("сессия «#10 …», в выводе которой только листинг с хешем PR задачи #12, отдаёт время #10, а не #12", () => {
-    const s = parse([
-      { type: "custom-title", customTitle: "#10 Логин", sessionId: SID },
-      {
-        type: "user",
-        timestamp: at("10:00"),
-        cwd: "/repo",
-        gitBranch: B,
-        origin: { kind: "human" },
-        message: { role: "user", content: "#10 почини логин" },
-      },
-      ...bash(
-        "10:06",
-        'git commit -m "fix: логин"',
-        `[${B} e4f5a6b] fix: логин`,
-      ),
-      { type: "pr-link", timestamp: at("10:08"), prNumber: 20 },
-      work("10:14"),
-      work("10:17"),
-      // после мержа — соседи по канону; wt-12 только что закоммитил PR задачи #12
-      ...bash(
-        "10:20",
-        "git worktree list",
-        "/repo          0a0b0c0 (detached HEAD)\n/wt-12         a1b2c3d [fix/12-signup]",
-        "HEAD",
-      ),
-      work("10:25"),
-      work("10:30"),
-    ]);
-    const repo = stubRepo([s], [pr20, pr21]);
-    const f12 = computeFact(
-      repo,
-      12,
-      [{ ...pr21, why: "closed the issue" }],
-      [],
-    );
-    expect(f12.h).toBeNull();
-    expect(f12.cov).toBe("none");
-    const f10 = computeFact(
-      repo,
-      10,
-      [{ ...pr20, why: "closed the issue" }],
-      [],
-    );
-    expect(f10.h).toBe(0.5); // 10:00–10:30: чужой хеш не обрывает окно названия
-  });
-
-  it("листинг git и чтение через gh дают якорем только коммит из вывода самой сессии; скрипт рядом и gh pr view — как git commit", () => {
-    const s = parse([
-      ...bash(
-        "10:06",
-        "bun scripts/ship.ts",
-        `проверки ок\n[${B} e4f5a6b] fix: логин`,
-      ),
-      ...bash(
-        "10:20",
-        "git log --oneline -3",
-        "e4f5a6b fix: логин\n0a0b0c0 Merge pull request #19\n9f8e7d6 feat: регистрация",
-      ),
-      ...bash(
-        "10:21",
-        "git fetch --prune 2>&1 && git -C ../wt-12 branch -v | head -5",
-        "   b2c3d4e..a1b2c3d  fix/12-signup -> origin/fix/12-signup\n* fix/12-signup a1b2c3d fix: регистрация",
-      ),
-      ...bash(
-        "10:22",
-        `gh issue view 12 --json title --jq .title; gh api graphql -f query='query{repository(owner:"o",name:"r"){pullRequest(number:21){commits(last:1){nodes{commit{oid}}}}}}'`,
-        '{"oid":"a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"}',
-      ),
-      // скрипт мог закоммитить сам, не напечатав хеш: его коммит виден только в git log той же команды
-      ...bash(
-        "10:25",
-        "bun scripts/amend.ts && git log -1 --oneline",
-        "c0ffee1 fix: правка ревью",
-      ),
-      // SKILL.md советует напечатать коммиты своего PR перед est fact — это якорь
-      ...bash(
-        "10:26",
-        "gh pr view 20 --json commits --jq '.commits[].oid'",
-        "b0b0b0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7",
-      ),
-    ]);
-    expect(s.commits).toEqual([
-      [ts("10:06"), "e4f5a6b"],
-      [ts("10:20"), "e4f5a6b"],
-      [ts("10:25"), "c0ffee1"],
-      [ts("10:26"), "b0b0b0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7"],
-    ]);
-  });
-
-  // так было (#142): ключевые слова цикла делали всю проверку соседей «скриптом», и хеш wt-12 оставался якорем
-  it("проверка соседей одной командой с циклом for по задачам — листинг: хеш соседнего worktree не якорь", () => {
-    const s = parse([
-      ...bash(
-        "10:20",
-        `cd /repo && git fetch -q --prune origin; gh pr list --state open --json number,title,headRefName --jq '.[] | "pr \\(.number) \\(.headRefName)"'; git branch -a --list "*/1[0-9]-*" | sed 's/^/br /'; git worktree list | sed 's/^/wt /'; for n in 11 12 13; do gh issue view $n --json number,labels,body --jq '.number'; done`,
-        "wt /wt-12         a1b2c3d [fix/12-signup]",
-      ),
-      ...bash(
-        "10:21",
-        "git branch --format='%(refname:short)' | while read b; do if git merge-base --is-ancestor $b origin/main; then echo \"влита $b\"; else git log -1 --oneline $b; fi; done",
-        "a1b2c3d fix: регистрация",
-      ),
-    ]);
-    expect(s.commits).toEqual([]);
-  });
-
-  // сторож от перекоррекции: цикл и условие не делают листингом команду внутри них
-  it("цикл или условие с git commit внутри — не листинг: хеш коммита — якорь", () => {
-    const s = parse([
-      ...bash(
-        "10:06",
-        `for f in a b; do git add $f && git commit -m "fix: $f"; done`,
-        `[${B} e4f5a6b] fix: a`,
-      ),
-      ...bash(
-        "10:08",
-        "if git diff --quiet; then git log -1 --oneline; else git commit -am 'fix: ревью'; fi",
-        `[${B} c0ffee1] fix: ревью`,
-      ),
-    ]);
-    expect(s.commits).toEqual([
-      [ts("10:06"), "e4f5a6b"],
-      [ts("10:08"), "c0ffee1"],
-    ]);
-  });
-});
-
-/**
- * Разговор в сессии одного репозитория перерастает в задачу другого: задачу заводят там же, сессию переименовывают
- * «#N …», коммит и PR — в другом репозитории. Такая сессия — гость: её транскрипт лежит в каталоге чужого
- * репозитория, а номера задач у репозиториев свои. Поэтому гостя привязывают только признаки, в которых есть
- * репозиторий задачи: её PR и коммиты, точная ветка её PR, URL её issue; номер в названии — лишь вместе с ними.
- */
-describe("Сессия из каталога другого репозитория даёт факт задаче только по признакам её репозитория", () => {
+describe("Сессия из каталога другого репозитория даёт факт задаче только по заданию субагента с её репозиторием", () => {
   const SID = "44444444-5555-6666-7777-888888888888";
   const at = (hhmm: string) => `2026-09-01T${hhmm}:00Z`;
-  // сессия открыта в каталоге репозитория o/r, её ветка — своя, с тем же номером 57
-  const B = "feat/57-legacy";
-  const work = (hhmm: string, out = "…", gitBranch = B) => ({
-    type: "user",
+  const work = (hhmm: string) => ({
+    type: "assistant",
     timestamp: at(hhmm),
     cwd: "/b",
-    gitBranch,
-    message: {
-      content: [{ type: "tool_result", tool_use_id: "t", content: out }],
-    },
+    message: { content: [{ type: "text", text: "…" }] },
   });
-  const prompt = (hhmm: string, text: string, gitBranch = B) => ({
+  const prompt = (hhmm: string, text: string) => ({
     type: "user",
     timestamp: at(hhmm),
     cwd: "/b",
-    gitBranch,
     origin: { kind: "human" },
     message: { role: "user", content: text },
   });
-  const rename = (customTitle: string) => ({
-    type: "custom-title",
-    customTitle,
-    sessionId: SID,
-  });
-  const prLink = (hhmm: string, prNumber: number, prRepository: string) => ({
-    type: "pr-link",
-    timestamp: at(hhmm),
-    prNumber,
-    prRepository,
-    prUrl: `https://github.com/${prRepository}/pull/${prNumber}`,
-  });
-  const OID = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0";
-  // PR #7 задачи #57 репозитория o/a
-  const pr7: PR = {
-    ...pr77(),
-    number: 7,
-    headRefName: "docs/57-rules",
-    closing: [57],
-    body: "Closes #57",
-    commits: [{ oid: OID, at: ts("10:10") }],
-    mergedAt: ts("11:00"),
-  };
-
-  function session(lines: unknown[]): Session {
-    const file = path.join(dir, SID + ".jsonl");
-    writeFileSync(file, jsonl(lines));
-    return parseSessionFile(file);
-  }
-  const discussion = [
-    rename("Обсуждение правил"),
-    prompt("09:00", "обсудим правила"),
-    work("09:10"),
-    work("09:15"),
-  ];
-  const task = [
-    rename("#57 Правила · новое"),
-    prompt("10:00", "заведи задачу и сделай"),
-    work("10:10", `[docs/57-rules ${OID.slice(0, 7)}] правила`),
-    prLink("10:20", 7, "o/a"),
-    work("10:25"),
-  ];
-  const inA = (s: Session) => ({
-    ...stubRepo([{ ...s, guest: true }], [pr7]),
-    full: "o/a",
-  });
-
-  it("сессия из каталога другого репозитория с PR и коммитом задачи даёт ей факт — с переименования под задачу, ветка того репозитория не в счёт", () => {
-    const res = computeFact(
-      inA(session([...discussion, ...task])),
-      57,
-      [{ ...pr7, why: "closed the issue" }],
-      [],
-    );
-    expect(res.h).toBe(0.42); // 10:00–10:25; обсуждение 09:00–09:15 на ветке feat/57-legacy — не задача o/a#57
-    expect(res.cov).toBe("full");
-    expect(res.details[0]!.rules.ветка).toBeUndefined();
-  });
-
-  it("та же сессия не даёт факта задаче своего репозитория с тем же номером — период с PR другого репозитория не её", () => {
-    // сессия на main репозитория o/r: период «#57» — с PR o/a#7, задача o/r#57 его не получает
-    const s = session([
-      prompt("09:00", "обсудим правила", "main"),
-      work("09:10", "…", "main"),
-      rename("#57 Правила · новое"),
-      prompt("10:00", "заведи задачу и сделай", "main"),
-      work("10:10", "…", "main"),
-      prLink("10:20", 7, "o/a"),
-      work("10:25", "…", "main"),
-    ]);
-    const res = computeFact(stubRepo([s], []), 57, [], []);
-    expect(res.h).toBeNull();
-    expect(res.cov).toBe("none");
-  });
-
-  it("номер в названии сессии другого репозитория без признака репозитория задачи — не привязка", () => {
-    // на main: привязать могло бы только название
-    const s = session([
-      rename("#57 Правила"),
-      prompt("10:00", "сделай #57", "main"),
-      work("10:10", "…", "main"),
-      work("10:20", "…", "main"),
-    ]);
-    const res = computeFact(
-      inA(s),
-      57,
-      [{ ...pr7, why: "closed the issue" }],
-      [],
-    );
-    expect(res.h).toBeNull();
-    expect(res.cov).toBe("none");
-  });
-
-  it("pr-link PR другого репозитория с тем же номером — не якорь", () => {
-    // своя сессия o/r, PR #7 есть и у o/r (задача #9), но ссылка — на PR #7 репозитория o/a
-    const own: PR = {
-      ...pr77(),
-      number: 7,
-      headRefName: "fix/9-x",
-      closing: [9],
-      body: "Closes #9",
-      commits: [],
-    };
-    const s = session([
-      prompt("10:00", "посмотри", "main"),
-      work("10:10", "…", "main"),
-      prLink("10:20", 7, "o/a"),
-      work("10:25", "…", "main"),
-    ]);
-    const res = computeFact(
-      stubRepo([s], [own]),
-      9,
-      [{ ...own, why: "closed the issue" }],
-      [],
-    );
-    expect(res.h).toBeNull();
-  });
-
-  it("сессия другого репозитория — кандидат, только если в её транскрипте есть имя репозитория задачи", () => {
-    const projects = path.join(dir, "projects");
-    const put = (rel: string, text: string) => {
-      mkdirSync(path.dirname(path.join(projects, rel)), { recursive: true });
-      writeFileSync(path.join(projects, rel), text);
-    };
-    put("-work-b/s1.jsonl", '{"type":"pr-link","prRepository":"o/a"}\n');
-    put("-work-b/s2.jsonl", '{"text":"работа в foo/abc и o/ab"}\n');
-    put("-work-b/s3.jsonl", '{"text":"без упоминаний"}\n');
-    put(
-      "-work-b/s3/subagents/agent-1.jsonl",
-      '{"text":"git -C ~/work/a push https://github.com/o/a.git"}\n',
-    );
-    put("-work-a/s4.jsonl", '{"prRepository":"o/a"}\n');
-    const found = guestTranscripts(
-      "o/a",
-      ["/work/a"],
-      ["/work/b"],
-      projects,
-    ).map((f) => path.relative(projects, f));
-    expect(found).toEqual(["-work-b/s1.jsonl", "-work-b/s3.jsonl"]);
-  });
-
-  /**
-   * Диспетчер репозитория o/b запускает исполнителей субагентами: задание называет задачу и её репозиторий
-   * («Задача #57 в o/b: …» — `queue` скилла github), а у o/a своя #57 (#824). Ветка исполнителя — worktree без номера.
-   */
-  const dispatcher = [
-    prompt("10:00", "сделай все задачи эпика #50", "main"),
-    work("10:02", "…", "main"),
-  ];
+  /** Диспетчер в каталоге /b, закреплённый за o/b#50, и его исполнитель с заданием `assignment`. */
   function withExecutor(assignment: string): Session {
     mkdirSync(path.join(dir, SID, "subagents"), { recursive: true });
-    const WT = "claude/agent-1a2b3c";
     writeFileSync(
       path.join(dir, SID, "subagents", "agent-1.jsonl"),
       jsonl([
-        { ...prompt("10:05", assignment, WT), origin: undefined },
-        work("10:15", "…", WT),
-        work("10:25", "…", WT),
+        { ...prompt("10:05", assignment), origin: undefined },
+        work("10:15"),
+        work("10:25"),
       ]),
     );
-    return session(dispatcher);
+    const file = path.join(dir, SID + ".jsonl");
+    writeFileSync(
+      file,
+      jsonl([prompt("10:00", "сделай все задачи эпика #50"), work("10:02")]),
+    );
+    return parseSessionFile(file);
   }
-  const pinnedToB = () => new Map([[SID, "o/b#50"]]);
+  const pinnedToB = new Map([[SID, "o/b#50"]]);
+  /** Факт задачи #57 репозитория `full`; сессия — с закреплением `pins`. */
+  const fact57 = (s: Session, full: string, pins = pinnedToB) =>
+    computeFact({ ...stubRepo([s], pins), full }, 57, [], []);
+
+  it("транскрипт другого проекта с упоминанием репозитория в факт не идёт", () => {
+    // сессия каталога /b называет o/a#57 всем, что было признаком: названием, промптом, PR и коммитом
+    const projects = path.join(dir, ".claude", "projects", "-b");
+    mkdirSync(projects, { recursive: true });
+    writeFileSync(
+      path.join(projects, `${SID}.jsonl`),
+      jsonl([
+        { type: "custom-title", customTitle: "#42 Экспорт", sessionId: SID },
+        prompt("10:00", "сделай https://github.com/o/r/issues/42"),
+        work("10:10"),
+        {
+          type: "pr-link",
+          timestamp: at("10:20"),
+          prNumber: 77,
+          prRepository: "o/r",
+          prUrl: "https://github.com/o/r/pull/77",
+        },
+        prompt("10:21", "git push https://github.com/o/r.git"),
+        prompt("10:25", "дальше"),
+      ]),
+    );
+    const world = factWorld(
+      {},
+      {
+        prs: [
+          {
+            number: 77,
+            head: "feat/42-export",
+            body: "Closes #42",
+            mergedAt: new Date().toISOString(),
+          },
+        ],
+      },
+    );
+    const r = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--json"]);
+    expect(r.code).toBe(0);
+    // только закреплённая сессия задачи из мира теста — её три промпта
+    expect(JSON.parse(r.stdout)).toMatchObject({ sessions: 1, prompts: 3 });
+  });
+
+  it("диспетчер другого репозитория, выдавший нашу задачу, находится в любом каталоге: исполнитель — её факту, сводке периода — нет", () => {
+    const projects = path.join(dir, ".claude", "projects", "-b");
+    mkdirSync(path.join(projects, SID, "subagents"), { recursive: true });
+    const now = Date.now();
+    const live = (min: number, record: object) => ({
+      ...record,
+      timestamp: new Date(now - 86_400_000 + min * 60_000).toISOString(),
+    });
+    writeFileSync(
+      path.join(projects, `${SID}.jsonl`),
+      jsonl([live(0, prompt("10:00", "сделай задачу соседнего репозитория"))]),
+    );
+    const executor = (k: number, assignment: string) =>
+      writeFileSync(
+        path.join(projects, SID, "subagents", `agent-${k}.jsonl`),
+        jsonl([
+          live(1, { ...prompt("10:01", assignment), origin: undefined }),
+          live(13, work("10:13")),
+        ]),
+      );
+    executor(1, "Задача #42 в o/r: ты исполнитель сессии-диспетчера.");
+    executor(2, "Задача #42: проверь тесты"); // номер без репозитория — задача каталога /b, а не наша
+    const world = factWorld();
+    const handouts = path.join(dir, "elves", "dispatchers");
+    mkdirSync(handouts, { recursive: true });
+    writeFileSync(
+      path.join(handouts, `${SID}.tasks`),
+      "o/b#50 /b/.claude/worktrees/agent-0\no/r#42 /b/.claude/worktrees/agent-1\n",
+    );
+    const fact = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--json"]);
+    expect(JSON.parse(fact.stdout)).toMatchObject({ sessions: 2, agents: 1 });
+    // в сводке — сессии самого репозитория: #42 и #43
+    const period = withFakeGh(world, [
+      "period",
+      ...["--since", "7d", "--repo", "o/r"],
+    ]);
+    expect(period.stdout).toMatch(/^sessions +2$/m);
+  });
 
   it("Субагент, чьё задание называет задачу с тем же номером в другом репозитории, не попадает в факт нашей задачи", () => {
     const s = withExecutor(
       "Задача #57 в o/b: ты исполнитель сессии-диспетчера.",
     );
-    // гость, закреплённый за задачей своего репозитория, — как сессия, что отдала нашей задаче чужого исполнителя
-    expect(computeFact({ ...inA(s), pins: pinnedToB }, 57, [], []).cov).toBe(
-      "none",
-    );
-    // та же сессия из каталога o/a — тоже не наша задача
-    expect(
-      computeFact({ ...stubRepo([s], []), full: "o/a" }, 57, [], []).cov,
-    ).toBe("none");
-    // задание гостя без репозитория — номер задачи его репозитория
-    expect(
-      computeFact(
-        { ...inA(withExecutor("Задача #57: проверь тесты")), pins: pinnedToB },
-        57,
-        [],
-        [],
-      ).cov,
-    ).toBe("none");
+    expect(fact57(s, "o/a").cov).toBe("none");
+    // та же сессия без закрепления, из каталога o/a, — тоже не наша задача
+    expect(fact57(s, "o/a", new Map()).cov).toBe("none");
+    // задание без репозитория — номер задачи репозитория закрепления
+    const plain = withExecutor("Задача #57: проверь тесты");
+    expect(fact57(plain, "o/a").cov).toBe("none");
+    expect(fact57(plain, "o/b").details[0]!.rules).toEqual({ subagent: 3 });
   });
 
   it("Субагент, чьё задание называет нашу задачу с нашим репозиторием, попадает в её факт и из каталога другого репозитория", () => {
@@ -2290,103 +1209,13 @@ describe("Сессия из каталога другого репозитори
       "Task #57 «Rules» in o/a (epic #50): you are an executor of the dispatcher session",
     ]) {
       const s = withExecutor(assignment);
-      const res = computeFact(inA(s), 57, [], []);
-      expect(res.h).toBe(0.33); // 10:05–10:25 — исполнитель; записи диспетчера — не задача
-      expect(res.details[0]!.rules).toEqual({ subagent: 3 });
-      // закреплённый за задачей своего репозитория диспетчер отдаёт нашей задаче её исполнителя
-      expect(computeFact({ ...inA(s), pins: pinnedToB }, 57, [], []).h).toBe(
-        0.33,
-      );
+      // диспетчер, закреплённый за задачей своего репозитория, отдаёт нашей задаче её исполнителя; без закрепления — тоже
+      for (const pins of [pinnedToB, new Map<string, string>()]) {
+        const res = fact57(s, "o/a", pins);
+        expect(res.h).toBe(0.33); // 10:05–10:25 — исполнитель; записи диспетчера — не задача
+        expect(res.details[0]!.rules).toEqual({ subagent: 3 });
+      }
     }
-  });
-});
-
-/**
- * Сессия приложения Claude без выбранной папки работает во временной папке приложения (`…/Claude/scratch-workspaces/…`),
- * потом переходит в репозиторий задачи (`change_directory`), а транскрипт остаётся в каталоге временной папки, пока
- * приложение не перенесёт его в каталог репозитория — уже после закрытия задачи. Такая сессия — гость любого
- * репозитория реестра: кандидат по имени репозитория задачи в транскрипте, привязка — его признаками.
- */
-describe("Сессия из временной папки приложения — гость любого репозитория реестра", () => {
-  const SID = "55555555-6666-7777-8888-999999999999";
-  const SCRATCH_CWD =
-    "/Users/u/Library/Application Support/Claude/scratch-workspaces/0a1b/2c3d/scratch-2026-09-01-abc123";
-  const SCRATCH = SCRATCH_CWD.replace(/[^A-Za-z0-9]/g, "-");
-  const at = (hhmm: string) => `2026-09-01T${hhmm}:00Z`;
-  const prompt = (hhmm: string, text: string) => ({
-    type: "user",
-    timestamp: at(hhmm),
-    cwd: SCRATCH_CWD,
-    gitBranch: "",
-    origin: { kind: "human" },
-    message: { role: "user", content: text },
-  });
-  const work = (hhmm: string) => ({
-    type: "user",
-    timestamp: at(hhmm),
-    cwd: SCRATCH_CWD,
-    gitBranch: "",
-    message: {
-      content: [{ type: "tool_result", tool_use_id: "t", content: "…" }],
-    },
-  });
-  const projects = () => path.join(dir, "projects");
-  const put = (rel: string, text: string) => {
-    mkdirSync(path.dirname(path.join(projects(), rel)), { recursive: true });
-    writeFileSync(path.join(projects(), rel), text);
-  };
-  const candidates = () =>
-    guestTranscripts("o/a", ["/work/a"], ["/work/b"], projects());
-
-  it("сессия из временной папки приложения с именем репозитория задачи — кандидат-гость", () => {
-    put(
-      `${SCRATCH}/s1.jsonl`,
-      '{"text":"#57 — задача репозитория o/a (https://github.com/o/a/issues/57)"}\n',
-    );
-    put(`${SCRATCH}/s2.jsonl`, '{"text":"без упоминаний"}\n');
-    put(`${SCRATCH}/s2/subagents/agent-1.jsonl`, '{"prRepository":"o/a"}\n');
-    expect(candidates().map((f) => path.relative(projects(), f))).toEqual([
-      `${SCRATCH}/s1.jsonl`,
-      `${SCRATCH}/s2.jsonl`,
-    ]);
-  });
-
-  it("сессия из временной папки без имени репозитория задачи — не кандидат", () => {
-    put(`${SCRATCH}/s1.jsonl`, '{"text":"работа в foo/abc и o/ab"}\n');
-    put(`${SCRATCH}/s2.jsonl`, '{"text":"без упоминаний"}\n');
-    expect(candidates()).toEqual([]);
-  });
-
-  it("задача без PR из такой сессии получает факт по названию и URL issue", () => {
-    const title = {
-      type: "custom-title",
-      customTitle: "#57 Замер · неделя без очереди",
-      sessionId: SID,
-    };
-    put(
-      `${SCRATCH}/${SID}.jsonl`,
-      jsonl([
-        title,
-        prompt(
-          "10:00",
-          "#57 — задача репозитория o/a (https://github.com/o/a/issues/57): замерь",
-        ),
-        work("10:10"),
-        work("10:20"),
-      ]),
-    );
-    const sessions = candidates().map((f) => ({
-      ...parseSessionFile(f),
-      guest: true,
-    }));
-    const res = computeFact(
-      { ...stubRepo(sessions, []), full: "o/a" },
-      57,
-      [],
-      [],
-    );
-    expect(res.h).toBe(0.33); // 10:00–10:20
-    expect(res.details[0]!.rules.title).toBe(3);
   });
 });
 
@@ -2466,7 +1295,7 @@ describe("PR достаётся задаче, которую он делает, 
   });
 });
 
-/** Номер привязывает работу к задаче, тип нужен истории оценок — аналоги ищутся среди задач того же типа. */
+/** По номеру в ветке к задаче привязывается PR, тип — поле `type` маркера факта. */
 describe("Ветка `<type>/<issue>-<slug>` даёт номер и тип задачи", () => {
   it("в канонической ветке номер задачи — первое число после типа, число в слаге номером не считается", () => {
     expect(branchHasIssue("feat/42-invoice-export", 42)).toBe(true);
@@ -2487,32 +1316,21 @@ describe("Ветка `<type>/<issue>-<slug>` даёт номер и тип за�
   });
 
   it("конвенция <type>/N-slug даёт номер и тип, префикс области допустим", () => {
-    expect(branchIssueNumber("backend/fix/263-login-loop")).toBe(263);
     expect(branchType("backend/fix/263-login-loop")).toBe("fix");
-    expect(branchIssueNumber("issues/15")).toBe(15);
-    expect(branchIssueNumber("release/2026-09")).toBeNull();
     expect(branchType("claude/interesting-kilby-df89ea")).toBeNull();
   });
 });
 
-/**
- * Из транскрипта берутся привязки к задаче — название сессии, промпты, ветка, хеши коммитов, PR — и расход
- * токенов.
- */
-describe("Транскрипт Claude Code даёт привязки к задаче и расход токенов", () => {
-  it("название сессии, первый промпт, промпты, хеши из вывода инструментов, pr-link, usage раз на ответ, подсказка субагента", () => {
+/** Из транскрипта берутся записи агентов, расход токенов и задачи, которые называют задания субагентов. */
+describe("Транскрипт Claude Code даёт задачи субагентов и расход токенов", () => {
+  it("промпты человека, usage раз на ответ, каталоги и задача субагента — из записей сессии и её субагентов", () => {
     const s = parseSessionFile(claudeFixture());
-    expect(s.source).toBe("claude");
-    expect(s.title_refs).toEqual([42]);
-    expect(s.first_refs).toEqual([42]);
-    expect(s.n_human).toBe(3); // служебная вставка и промпт субагента — не человек
-    expect(s.prlinks).toEqual([[ts("10:10"), 77]]);
-    expect(s.commits.map((c) => c[1])).toEqual(["a1b2c3d"]);
+    expect(s.ev.filter(([, input]) => input === 1)).toHaveLength(3); // служебная вставка и промпт субагента — не человек
     expect(s.usage).toHaveLength(2);
     expect(s.usage[0]).toEqual(["msg_top_0001", 100, 50, 1000, 0, 5000]);
-    expect(s.ev.filter((e) => e[3] === "42")).toHaveLength(2);
-    expect(s.n_subagents).toBe(1);
-    expect(s.routine).toBe(false);
+    expect(s.cwds).toEqual(["/repo"]);
+    expect(s.tasks).toEqual(["42"]);
+    expect(s.ev.filter(([, , , agent]) => agent === 1)).toHaveLength(2);
   });
 
   // Claude Code пишет ответ субагента несколькими записями одного message.id, пока идёт поток: вход и кэш у них
@@ -2568,7 +1386,7 @@ describe("Транскрипт Claude Code даёт привязки к зада
     );
     const s = parseSessionFile(file);
     expect(s.usage).toEqual([["msg_sub_0660", 10, 486, 0, 0, 1000]]);
-    expect(computeFact(stubRepo([s], []), 42, [], []).tok).toEqual({
+    expect(computeFact(stubRepo([s]), 42, [], []).tok).toEqual({
       in: 10,
       out: 486,
       cw: 0,
@@ -2577,7 +1395,7 @@ describe("Транскрипт Claude Code даёт привязки к зада
     });
   });
 
-  /** Подсказка задачи у записей субагента по его заданию; ветка субагента — worktree без номера задачи. */
+  /** Задача субагента по его заданию. */
   const subHints = (task: string) => {
     const sid = "22222222-3333-4444-5555-666666666666";
     const file = path.join(dir, sid + ".jsonl");
@@ -2616,31 +1434,24 @@ describe("Транскрипт Claude Code даёт привязки к зада
         },
       ]),
     );
-    return parseSessionFile(file)
-      .ev.filter((e) => e[5] > 0)
-      .map((e) => e[3]);
+    return parseSessionFile(file).tasks[0];
   };
 
   it("задание субагенту «Задача #42 (эпик #40). …» даёт подсказку 42: номер после «эпик» — не задача", () => {
-    expect(subHints("Задача #42 (эпик #40). Перенеси спеку в тесты")).toEqual([
+    expect(subHints("Задача #42 (эпик #40). Перенеси спеку в тесты")).toBe(
       "42",
-      "42",
-    ]);
+    );
   });
 
   it("задание субагенту «Task #N» привязывает его работу к задаче", () => {
-    expect(subHints("Task #42 (epic #40). Move the spec into tests")).toEqual([
+    expect(subHints("Task #42 (epic #40). Move the spec into tests")).toBe(
       "42",
-      "42",
-    ]);
-    expect(subHints("Task #40 (epic #42): other")).toEqual(["40", "40"]);
+    );
+    expect(subHints("Task #40 (epic #42): other")).toBe("40");
   });
 
   it("задание, начинающееся с «#42 (эпик #40)», даёт подсказку 42", () => {
-    expect(subHints("#42 (эпик #40): перенеси спеку в тесты")).toEqual([
-      "42",
-      "42",
-    ]);
+    expect(subHints("#42 (эпик #40): перенеси спеку в тесты")).toBe("42");
   });
 
   it("ссылка на issue и «(эпик #40)» в задании — подсказка по ссылке, с репозиторием", () => {
@@ -2648,7 +1459,7 @@ describe("Транскрипт Claude Code даёт привязки к зада
       subHints(
         "Задача https://github.com/o/r/issues/42 (эпик #40): перенеси спеку",
       ),
-    ).toEqual(["o/r#42", "o/r#42"]);
+    ).toBe("o/r#42");
   });
 
   it("Задание исполнителя диспетчера на любом языке словаря даёт подсказку с репозиторием задачи", () => {
@@ -2675,15 +1486,15 @@ describe("Транскрипт Claude Code даёт привязки к зада
             epic,
           }),
         ),
-      ]).toEqual([t, ["o/r#42", "o/r#42"]]);
+      ]).toEqual([t, "o/r#42"]);
     }
   });
 
-  it("два номера без слов «Задача» и «эпик» и не в начале — подсказки нет, записи субагента идут по ветке и окнам", () => {
-    expect(subHints("посмотри #42 и #39, потом ответь")).toEqual(["", ""]);
+  it("два номера без слов «Задача» и «эпик» и не в начале — подсказки нет, записи субагента идут задаче закрепления", () => {
+    expect(subHints("посмотри #42 и #39, потом ответь")).toBe("");
   });
 
-  it("вставки <system-reminder> перед текстом промпта вырезаются: промпт человеческий, номер задачи — из текста, а не из вставки; одна вставка — не промпт", () => {
+  it("вставки <system-reminder> перед текстом промпта вырезаются: промпт человеческий; одна вставка — не промпт", () => {
     // так пишет Claude Code desktop (Code tab): картинка, затем текст, начинающийся со вставки приложения
     const reminder = (s: string) =>
       `<system-reminder>\n${s}\n</system-reminder>`;
@@ -2725,9 +1536,8 @@ describe("Транскрипт Claude Code даёт привязки к зада
         },
       ]),
     );
-    const s = parseSessionFile(file);
-    expect(s.n_human).toBe(2);
-    expect(s.first_refs).toEqual([42]);
+    const inputs = parseSessionFile(file).ev.map(([, input]) => input);
+    expect(inputs).toEqual([1, 2, 1]);
   });
 
   // Сессия приложения без проекта, перенесённая в репозиторий и дальше в worktree: каталог первой записи — не
@@ -2761,6 +1571,62 @@ describe("Транскрипт Claude Code даёт привязки к зада
     expect(inRepo(parseSessionFile(moved), ["/repo"])).toBe(true);
     expect(inRepo(parseSessionFile(outside), ["/repo"])).toBe(false);
   });
+
+  /** Пик памяти процесса, МБ: разбор транскрипта `file` фактом и сводкой периода (parseSessionFile) и отчётом usage. */
+  function peakMb(file: string): number {
+    const code = `
+      const est = await import(process.argv[1]);
+      const s = est.parseSessionFile(process.argv[2]);
+      const u = est.scanUsage(process.argv[2]);
+      console.log(JSON.stringify([s.ev.length, u.uses.length, process.resourceUsage().maxRSS / 1024]));
+    `;
+    const r = spawnSync("bun", ["--no-env-file", "-e", code, EST, file], {
+      encoding: "utf8",
+    });
+    expect(r.stderr).toBe("");
+    const [records, uses, mb] = JSON.parse(r.stdout);
+    expect([records, uses]).toEqual([3, 1]); // файл прочитан до конца: записи — и после объёмного вывода
+    return mb;
+  }
+
+  it("большой транскрипт est читает построчно: память не растёт вместе с размером файла", () => {
+    const at = (min: number) => ({
+      timestamp: `2026-09-01T10:0${min}:00Z`,
+      cwd: "/repo",
+    });
+    const ask = { type: "user", ...at(0), message: { content: "#42" } };
+    const call = {
+      type: "assistant",
+      ...at(1),
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            id: "t1",
+            name: "Bash",
+            input: { command: "bun skills/est/scripts/est.ts usage" },
+          },
+        ],
+      },
+    };
+    const done = {
+      type: "assistant",
+      ...at(2),
+      message: { content: [{ type: "text", text: "готово" }] },
+    };
+    // между записями — `mb` мегабайт вывода без времени: такие строки пишет долгая сессия
+    const transcript = (name: string, mb: number) => {
+      const file = path.join(dir, name);
+      writeFileSync(file, jsonl([ask, call]));
+      const line = jsonl([{ type: "progress", data: "x".repeat(2 ** 20) }]);
+      for (let k = 0; k < mb; k++) appendFileSync(file, line);
+      appendFileSync(file, jsonl([done]));
+      return file;
+    };
+    const small = peakMb(transcript("small.jsonl", 1));
+    const big = peakMb(transcript("big.jsonl", 256));
+    expect(big - small).toBeLessThan(128); // целиком файл занял бы не меньше своих 256 МБ
+  });
 });
 
 /**
@@ -2776,7 +1642,7 @@ describe("Факт — из локальных транскриптов Claude C
 
   it("`est fact` не ищет сессии Codex", () => {
     const world = factWorld();
-    // сессия Codex в каталоге репозитория с тремя промптами о #42 — прежде её привязал бы номер в первом промпте
+    // сессия Codex в каталоге репозитория с тремя промптами о #42
     const rollout = path.join(
       dir,
       ".codex",
@@ -2914,7 +1780,7 @@ describe("Комментарий «Факт» обновляется на мес
     ]);
     expect(r.code).toBe(0);
     expect(r.comment).toStartWith(
-      "Факт: 0.17 ч активных в Claude Code. 1 сессия, 3 промпта, стена 0.5 ч, покрытие partial. PR нет;",
+      "Факт: 0.17 ч активных в Claude Code. 1 сессия, 3 промпта, стена 0.5 ч, покрытие full. PR нет;",
     );
     expect(r.comment).not.toMatch(/оценк|×\d/i);
     expect(r.stdout).not.toMatch(/estimate/i);
@@ -2924,7 +1790,7 @@ describe("Комментарий «Факт» обновляется на мес
   it("текст с часами, PR и диффом; маркер разбирается обратно; строка человека сохранена", () => {
     const s = parseSessionFile(claudeFixture());
     const res = computeFact(
-      stubRepo([s], [pr77()]),
+      pinned42(s),
       42,
       [{ ...pr77(), why: "closed the issue" }],
       [],
@@ -2948,7 +1814,7 @@ describe("Комментарий «Факт» обновляется на мес
   it("в проекте на en — комментарий «Actual: …» по-английски, маркер тот же", () => {
     const s = parseSessionFile(claudeFixture());
     const res = computeFact(
-      stubRepo([s], [pr77()]),
+      pinned42(s),
       42,
       [{ ...pr77(), why: "closed the issue" }],
       [],
@@ -2975,7 +1841,7 @@ describe("Комментарий «Факт» обновляется на мес
 
   it("без сессий — «Факт недоступен» и покрытие none в маркере", () => {
     const res = computeFact(
-      stubRepo([], [pr77()]),
+      stubRepo([]),
       42,
       [{ ...pr77(), why: "closed the issue" }],
       [],
@@ -3048,7 +1914,7 @@ describe("Факт — часы, токены и накладные, без ст
       expect(text).not.toMatch(/claude-nova-1/);
     const marker = parseMarker(r.comment!, "fact");
     expect(marker).toMatchObject({
-      cov: "partial",
+      cov: "full",
       tok: { in: 10, out: 10, cw: 0, cr: 0, total: 20 },
       rewrites: 0,
       rewrite_tok: 0,
@@ -3134,8 +2000,7 @@ if (args[1] === "graphql") {
     const r = byProject((p) => "P" + p === v.id);
     const nodes = (r?.issues ?? []).map((i) => ({ id: "PI_" + i.number, type: "ISSUE", content: issueOf(i), fieldValues: fieldValues(i) }));
     print({ data: { node: { items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } });
-  } else if (query.includes("pullRequests(states:[OPEN]")) print({ data: { repository: { pullRequests: { nodes: [] } } } });
-  else if (query.includes("issues(states:[CLOSED]")) print({ data: { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } });
+  }
   // все issue репозитория с комментариями — строки задач без доски
   else if (query.includes("issues(first:")) print({ data: { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: repo.issues.map(issueOf) } } } });
   else if (query.includes("pullRequests(first:")) {
@@ -3143,7 +2008,7 @@ if (args[1] === "graphql") {
     const pr = (p) => ({ number: p.number, title: "PR " + p.number, state: "MERGED", headRefName: p.head ?? "b" + p.number, baseRefName: "main", body: p.body ?? "", mergedAt: p.mergedAt,
       updatedAt: p.mergedAt, additions: 0, deletions: 0, changedFiles: 0, mergeCommit: null, closingIssuesReferences: { nodes: [] },
       commits: { totalCount: (p.commits ?? []).length, nodes: (p.commits ?? []).map((commit) => ({ commit })) }, files: { nodes: [] } });
-    print({ data: { repository: { defaultBranchRef: { name: "main" }, pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: (repo.prs ?? []).map(pr) } } } });
+    print({ data: { repository: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: (repo.prs ?? []).map(pr) } } } });
   } else if (query.includes("issue(number:$n)")) {
     const i = repo.issues.find((x) => x.number === v.n);
     print({ data: { repository: { issue: { ...issueOf(i), url: "", closedByPullRequestsReferences: { nodes: [] }, timelineItems: { nodes: [] }, closedEvents: { nodes: [] },
@@ -3239,23 +2104,27 @@ function withFakeGh(
 }
 
 /**
- * Мир фейкового gh для факта: закрытые #42 (вчера) и #43 (позавчера) репозитория o/r — каждая со своей сессией (три
- * промпта — не рутина) на своей ветке в каталоге /repo; `issue` — поля обеих задач, `repo` — поля репозитория.
+ * Мир фейкового gh для факта: закрытые #42 (вчера) и #43 (позавчера) репозитория o/r — каждая со своей закреплённой
+ * сессией (три промпта) в каталоге /repo; `issue` — поля обеих задач, `repo` — поля репозитория.
  */
 function factWorld(
   issue: Record<string, unknown> = {},
   repo: Record<string, unknown> = {},
 ) {
   const proj = path.join(dir, ".claude", "projects", "-repo");
+  const pins = path.join(dir, "elves", "sessions");
   mkdirSync(proj, { recursive: true });
+  mkdirSync(pins, { recursive: true });
   const ago = (days: number, min = 0) =>
     new Date(Date.now() - days * 86_400_000 + min * 60_000).toISOString();
   for (const [n, branch, days] of [
     [42, "feat/42-export", 1],
     [43, "feat/43-import", 2],
   ] as const) {
+    const sid = `${n}000000-0000-4000-8000-000000000000`;
+    writeFileSync(path.join(pins, sid), `o/r#${n}\n`);
     writeFileSync(
-      path.join(proj, `${n}000000-0000-4000-8000-000000000000.jsonl`),
+      path.join(proj, `${sid}.jsonl`),
       jsonl([
         ...[-60, -50, -40].map((min, k) => ({
           type: "user",
@@ -3379,10 +2248,11 @@ describe("Доска est — та же, что у github: правило выб�
 
   it("est: у репозитория только закрытый привязанный проект — доски нет, факт — комментарий, строки — из issue репозитория", () => {
     // в закрытом проекте элементы задач есть: доской его счёл бы только est со своим правилом
-    const r = withFakeGh(
-      factWorld({}, { projects: [{ number: 1, title: "r", closed: true }] }),
-      ["fact", "42", "--repo", "o/r", "--write"],
+    const world = factWorld(
+      {},
+      { projects: [{ number: 1, title: "r", closed: true }] },
     );
+    const r = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--write"]);
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
     expect(r.comment).toStartWith("Факт: ");
@@ -3393,8 +2263,12 @@ describe("Доска est — та же, что у github: правило выб�
       "no project fields: the repository has no board — the actual is the comment",
     );
     expect(callsWith(r, "fields(first:50)")).toEqual([]);
-    expect(callsWith(r, "items(first:100")).toEqual([]);
-    expect(callsWith(r, "issues(first:100").length).toBeGreaterThan(0);
+    // строки задач нужны своду
+    const sweep = withFakeGh(world, ["fact", "--sweep", "--repo", "o/r"]);
+    expect(sweep.code).toBe(0);
+    for (const run of [r, sweep])
+      expect(callsWith(run, "items(first:100")).toEqual([]);
+    expect(callsWith(sweep, "issues(first:100").length).toBeGreaterThan(0);
   });
 
   it("est: два привязанных проекта — доска та же, что у github: открытый, названный именем репозитория", () => {
@@ -3435,9 +2309,9 @@ describe("Доска est — та же, что у github: правило выб�
   });
 });
 
-/** Время — объединение интервалов активности; хеш коммита в выводе инструментов бывает коротким или полным. */
-describe("Время — без двойного счёта, коммит узнаётся и по короткому хешу", () => {
-  it("пересекающиеся интервалы сливаются, короткий хеш — префикс полного", () => {
+/** Время — объединение интервалов активности: параллельные агенты работают одновременно. */
+describe("Время — без двойного счёта", () => {
+  it("пересекающиеся интервалы сливаются", () => {
     expect(
       mergeIntervals([
         [10, 20],
@@ -3450,9 +2324,6 @@ describe("Время — без двойного счёта, коммит узн
       [10, 30],
       [40, 50],
     ]);
-    expect(hashMatches("a1b2c3d", ["a1b2c3d4e5f6"])).toBe(true);
-    expect(hashMatches("a1b2c3d4e5f6", ["a1b2c3d"])).toBe(true);
-    expect(hashMatches("ffffff1", ["a1b2c3d"])).toBe(false);
   });
 });
 
@@ -3603,13 +2474,7 @@ describe("Факт — ходы и контекст задачи", () => {
     }
     return parseSessionFile(file);
   }
-  const fact = (s: Session, closing: Record<string, number[]> = {}) =>
-    computeFact(
-      stubRepo([s], [pr77()], closing),
-      42,
-      [{ ...pr77(), why: "closed the issue" }],
-      [],
-    );
+  const fact = (s: Session) => computeFact(pinned42(s), 42, [], []);
 
   it("ход — один ответ модели: повтор usage того же message.id и ответы субагента другой задачи не считаются", () => {
     const file = claudeFixture(); // верхний уровень: один ответ, записанный дважды; субагент задачи — один ответ
@@ -3661,13 +2526,6 @@ describe("Факт — ходы и контекст задачи", () => {
       preamble: 100_010,
       ctx_end: 500_010,
     });
-  });
-
-  it("общий PR на две задачи делит токены, но не ходы — ход целый у каждой", () => {
-    const res = fact(parseSessionFile(claudeFixture()), { "77": [43] });
-    expect(res.shared).toEqual([{ unit: "PR #77", with: [43], k: 2 }]);
-    expect(res.steps).toBe(2);
-    expect(res.tok.total).toBeLessThan(6165);
   });
 
   it("строка «Ходы: …» в комментарии «Факт» и поля в маркере; без ответов модели строки нет", () => {
@@ -3863,45 +2721,35 @@ describe("Сводка периода — все сессии репозитор
   const haiku = (mid: string): unknown[] => [mid, 0, 100_000, 0, 0, 0];
   const sess = (
     sid: string,
-    ev: unknown[][],
+    ev: Session["ev"],
     usage: unknown[][],
     o: Partial<Session> = {},
   ): Session => ({
     sid,
-    cwd: "/repo",
-    n_human: 3,
+    cwds: ["/repo"],
     ev,
-    prlinks: [],
-    commits: [],
-    first_refs: [],
-    first_urls: [],
+    tasks: [],
     usage,
-    title: "",
-    title_refs: [],
-    title_urls: [],
-    n_subagents: 0,
-    source: "claude",
-    routine: false,
     ...o,
   });
   // задача #42: промпт и ответ — 10 мин, ответ субагента, ожидание следующего промпта (не в счёт), промпт и ответ — 10 мин
   const task = sess(
     "s1",
     [
-      [ts("10:00"), "feat/42-x", 1, "", -1, 0],
-      [ts("10:10"), "feat/42-x", 0, "", 0, 0],
-      [ts("10:20"), "feat/42-x", 0, "42", 1, 1],
-      [ts("11:30"), "feat/42-x", 1, "", -1, 0],
-      [ts("11:40"), "feat/42-x", 0, "", 2, 0],
+      [ts("10:00"), 1, -1, 0],
+      [ts("10:10"), 0, 0, 0],
+      [ts("10:20"), 0, 1, 1],
+      [ts("11:30"), 1, -1, 0],
+      [ts("11:40"), 0, 2, 0],
     ],
     [opus("m1"), haiku("m2"), opus("m3")],
   );
-  // сессия без задачи на main — её нет ни в одном факте; 20 мин, из них 15 — одновременно с #42
+  // сессия без задачи — её нет ни в одном факте; 20 мин, из них 15 — одновременно с #42
   const loose = sess(
     "s2",
     [
-      [ts("10:05"), "main", 1, "", -1, 0],
-      [ts("10:25"), "main", 0, "", 0, 0],
+      [ts("10:05"), 1, -1, 0],
+      [ts("10:25"), 0, 0, 0],
     ],
     [opus("m4")],
   );
@@ -3909,9 +2757,9 @@ describe("Сводка периода — все сессии репозитор
   const outside = sess(
     "s3",
     [
-      [ts("08:00"), "main", 1, "", -1, 0],
-      [ts("08:10"), "main", 0, "", 0, 0],
-      [ts("12:00"), "main", 0, "", 1, 0],
+      [ts("08:00"), 1, -1, 0],
+      [ts("08:10"), 0, 0, 0],
+      [ts("12:00"), 0, 1, 0],
     ],
     [opus("m5"), opus("m6")],
   );
@@ -3944,20 +2792,6 @@ describe("Сводка периода — все сессии репозитор
       agents: 1,
       prompts: 3,
     });
-  });
-
-  it("в сводку идут все сессии каталогов репозитория — и короткие без коммитов, и закреплённые за его задачами; гость другого репозитория — нет", () => {
-    const parsed = {
-      "/t/r.jsonl": sess("r", loose.ev, [], { n_human: 1, routine: true }),
-      "/t/p.jsonl": sess("p", loose.ev, [], { cwd: "/elsewhere" }),
-      "/t/g.jsonl": sess("g", loose.ev, [], { cwd: "/other" }),
-      "/t/e.jsonl": sess("e", [], []),
-    };
-    expect(
-      selectPeriodSessions(parsed, ["/repo"], new Set(["/t/p.jsonl"])).map(
-        (s) => s.sid,
-      ),
-    ).toEqual(["r", "p"]);
   });
 
   /** Строка таблицы по началу подписи — ячейки, разделённые двумя и более пробелами. */
@@ -4286,11 +3120,14 @@ describe("Сводка периода — все сессии репозитор
   });
 
   // ход: [время, uidx, агент]; записи до хода — результат инструмента или промпт, с ними уходит запрос модели
-  const rec = (hms: string, uidx = -1, agent = 0, input = 0) => [
+  const rec = (
+    hms: string,
+    uidx = -1,
+    agent = 0,
+    input = 0,
+  ): Session["ev"][number] => [
     Date.parse(`2026-09-01T${hms}Z`) / 1000,
-    "main",
     input,
-    "",
     uidx,
     agent,
   ];
@@ -4319,7 +3156,7 @@ describe("Сводка периода — все сессии репозитор
         rec("10:04:00", 3, 1),
         rec("10:20:00", -1, 1),
         rec("10:20:10", 4, 1), // субагент — свой поток
-      ].sort((a, b) => (a[0] as number) - (b[0] as number)),
+      ].sort((a, b) => a[0] - b[0]),
       [
         write("a1", 200_000),
         write("a2", 1000),
