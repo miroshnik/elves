@@ -35,8 +35,9 @@
  *
  * The proxy is in its own network only. A task stack's service names the proxy's network by a label (`proxyLabels`).
  *
- * Docker runs outside the Claude Code sandbox (the sandbox denies its socket): the agent runs this script as an
- * unsandboxed call — an `excludedCommands` entry for it doesn't take it out (SKILL.md, «Docker and the sandbox»).
+ * Docker runs outside the Claude Code sandbox (the sandbox denies its socket), and an `excludedCommands` entry for this
+ * script doesn't take it out: a call refused in the sandbox names itself whole to run outside it (`hint`; SKILL.md,
+ * «Docker and the sandbox»).
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
@@ -248,6 +249,14 @@ function why(r: ReturnType<typeof spawnSync>) {
   ).trim();
 }
 
+/** An argument for the shell: as is without the shell's special characters, otherwise in single quotes. */
+const quoted = (arg: string) =>
+  /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
+
+/** This very call ready for the shell — the script's or the package's `elves task-env …`, whichever was run. */
+const thisCall = () =>
+  ["bun", "--no-env-file", ...process.argv.slice(1)].map(quoted).join(" ");
+
 /** A hint for a docker failure: what to do about it. */
 function hint(reason: string, env: NodeJS.ProcessEnv) {
   if (/already allocated|address already in use|bind/i.test(reason))
@@ -259,7 +268,7 @@ function hint(reason: string, env: NodeJS.ProcessEnv) {
   )
     return " — Docker isn't running: start it (Docker Desktop on macOS)";
   if (/docker\.sock|not permitted|permission denied/i.test(reason))
-    return " — an agent's sandbox? Docker doesn't work in it: run this command outside the sandbox (SKILL.md, «Docker and the sandbox»)";
+    return ` — an agent's sandbox? Docker doesn't work in it (SKILL.md, «Docker and the sandbox»): run the whole command outside it, a separate call with dangerouslyDisableSandbox: ${thisCall()}`;
   if (/address pools/i.test(reason))
     return " — Docker is out of network subnets: take down stacks nobody needs or widen default-address-pools (SKILL.md, «Network subnets»)";
   return "";
