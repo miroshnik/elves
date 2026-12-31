@@ -25,9 +25,6 @@ into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
 - **A merge in auto mode is a separate call.** As `github task finish`
   prints it, without `cd`, `|` or `;`: otherwise the owner's
   `Bash(gh pr merge *)` rule doesn't match and the classifier rejects it.
-- **gh fails in the sandbox.** On TLS (`x509: OSStatus -26276`): the flow's
-  scripts on `gh` then print the whole command — I run it, or a script that
-  calls Docker, at once as a separate call with `dangerouslyDisableSandbox`.
 - **Another task is a background executor.** On "yes" to «queue #N?» it is
   the `elves:executor` agent with the prompt `github task queue` printed, not
   a session card (`spawn_task`, `start_session`); the executor isn't stopped,

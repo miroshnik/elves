@@ -1,5 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
@@ -7,6 +13,7 @@ import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { codeOnly, invariant } from "../../../skills/spec/scripts/harness.ts";
 import { clis } from "../../lib/cli.ts";
 import type { Cli } from "../../lib/cli.ts";
+import { flowDocs } from "../../lib/documents.ts";
 import { elvesPackage } from "../../lib/elves.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir } from "../../lib/spec.ts";
@@ -160,5 +167,76 @@ describe("Скрипт флоу на отказе gh по TLS в песочни�
       },
     ],
     includes: ["github", "est", "spec-run", "wait-ci", "elves"],
+  });
+});
+
+/**
+ * Совет запускать команду вне песочницы заранее: слова о запуске вне неё и сам параметр вызова. Перенос строки
+ * документа — пробел.
+ */
+const ADVICE =
+  /\b(?:outside (?:the|its) (?:[\w-]+ ){0,2}sandbox|unsandboxed|dangerouslyDisableSandbox)\b|вне песочницы/i;
+
+/** Тексты, которые читает агент: документы флоу, агенты плагина и таблицы языков — из них промпты и задания task queue. */
+const TEXTS = [
+  ...flowDocs(),
+  ...[
+    ["agents", ".md"],
+    ["skills/github/locales", ".json"],
+  ].flatMap(([dir, ext]) =>
+    readdirSync(path.join(ROOT, dir!))
+      .filter((f) => f.endsWith(ext!))
+      .map((f) => ({
+        file: `${dir}/${f}`,
+        text: readFileSync(path.join(ROOT, dir!, f), "utf8"),
+      })),
+  ),
+];
+
+describe("канон, SKILL.md флоу и задание исполнителя не велят запускать команды вне песочницы заранее", () => {
+  invariant(it, {
+    registry: "тексты флоу для агента",
+    rule: "совет о песочнице",
+    items: TEXTS,
+    key: (t) => t.file,
+    name: (t) => `\`${t.file}\` не велит запускать команды вне песочницы`,
+    check: (t) => {
+      const m = ADVICE.exec(t.text.replace(/\s+/g, " "));
+      if (m)
+        throw new Error(
+          `${t.file}: «${m[0]}» — команду для запуска вне песочницы печатает скрипт на отказе, прозы об этом нет (tests/standards/scripts/gh-sandbox)`,
+        );
+    },
+    violator: [
+      {
+        name: "документ велит запускать команду вне песочницы заранее",
+        item: {
+          file: "agents/executor.md",
+          text: "run it first, outside the Bash\nsandbox, and do what it prints",
+        },
+      },
+      {
+        name: "задание велит запускать команду вне песочницы заранее",
+        item: {
+          file: "skills/github/locales/ru.json",
+          text: "позови первым, вне песочницы (gh в ней не работает)",
+        },
+      },
+    ],
+    outside: [
+      {
+        item: "skills/task-env/SKILL.md",
+        reason:
+          "раздел «Docker and the sandbox»: прямые вызовы Docker и адреса задачи скрипт не видит, их выводит из песочницы настройка владельца",
+      },
+    ],
+    includes: [
+      "AGENTS.md",
+      "claude/CLAUDE.md",
+      "agents/executor.md",
+      "skills/github/SKILL.md",
+      "skills/github/locales/ru.json",
+      "skills/github/locales/en.json",
+    ],
   });
 });

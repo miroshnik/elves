@@ -2937,7 +2937,7 @@ describe("task actualize делает механику актуализации 
     // номер задачи — после слова «Задача»: est привязывает работу субагента к задаче, эпик после «эпик» — нет
     expect(lines.at(-2)).toBe(LEAD);
     expect(lines.at(-1)).toMatch(
-      /^Задание целиком — тексты открытых задач эпика, файлы PR, .* печатает `bun --no-env-file \S+\/skills\/github\/scripts\/github\.ts task actualize 46 --assignment --repo miroshnik\/elves`: позови первым, вне песочницы/,
+      /^Задание целиком — тексты открытых задач эпика, файлы PR, .* печатает `bun --no-env-file \S+\/skills\/github\/scripts\/github\.ts task actualize 46 --assignment --repo miroshnik\/elves`: позови первым; задачи и PR сам не собирай/,
     );
     // механике нечего править — ни мутаций, ни комментария к эпику
     expect(f.mutations).toEqual([]);
@@ -3410,7 +3410,7 @@ describe("task actualize делает механику актуализации 
     expect(r.code).toBe(0);
     // применяет правки одна команда, gh субагенту не нужен: тексты задач — в задании, дифф — git log
     expect(r.out).toMatch(
-      /и примени `bun --no-env-file \S+github\.ts task actualize 46 --apply <файл> --repo miroshnik\/elves`, вне песочницы/,
+      /и примени `bun --no-env-file \S+github\.ts task actualize 46 --apply <файл> --repo miroshnik\/elves` — он сверяет каждую правку/,
     );
     expect(r.out).toContain(
       "«report» — текст после «Актуализация после #46, итог:», в нём «#new1», «#new2» — номера новых задач. Пример:",
@@ -5893,7 +5893,7 @@ describe("task queue собирает задачи диспетчера в ве�
       "Ответ диспетчеру — одной строкой: `влито #<PR>`",
     );
     expect(lines.join("\n")).toMatch(
-      /после мержа ждать нечего, но до ответа сними стеки задачи \(`bun --no-env-file \S+skills\/task-env\/scripts\/task-env\.ts down 47`, вне песочницы: Docker\)/,
+      /после мержа ждать нечего, но до ответа сними стеки задачи \(`bun --no-env-file \S+skills\/task-env\/scripts\/task-env\.ts down 47`\)/,
     );
     // сессия-исполнитель приложения — то же: ветка от пачки, PR в неё, без деплоя
     const session = task(
