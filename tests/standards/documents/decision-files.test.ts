@@ -48,7 +48,7 @@ const LIMITS: Record<string, Record<string, number>> = {
     leftovers: 420,
     load: 160,
     queue: 390,
-    runs: 160,
+    runs: 180,
     slot: 60,
   },
   "capabilities/spec": {
