@@ -38,8 +38,6 @@ import {
   machineManifest,
   npmPackage,
   pluginHooks,
-  previousHooks,
-  previousMachine,
   pluginRoot,
   REPO,
   runPluginHook,
@@ -269,7 +267,6 @@ describe("В проект — тонкий флоу: версия пакета, 
 
   /**
    * Канон Claude Code берёт из `~/.claude/rules` (#957): блок со ссылкой на него в AGENTS.md нужен был другим агентам.
-   * Блок прежней версии убирает `update` (capability `elves#update`).
    */
   it("`elves install` в проекте не пишет в `AGENTS.md` блок со ссылкой на канон машины: файл проекта — как был, без него — не появляется", () => {
     expect(install().code).toBe(0);
@@ -376,16 +373,6 @@ describe("Отказ в записи посреди установки — по�
     expect(r.stderr).toContain("~/.claude/skills/elves");
     expect(r.stderr).toContain("bunx @miroshnik/elves install -g");
     expect(r.stderr).not.toMatch(/\n\s+at /);
-  });
-
-  it("отказ оставляет машину прошлой раскладки рабочей: плагин, правила и ссылки скиллов — как были", () => {
-    expect(install(["-g"]).code).toBe(0);
-    previousMachine(home);
-    unprivilegedOwns(tmp);
-    chmodSync(skillsDir(), 0o555);
-    const before = snapshot(home);
-    expect(update().code).toBe(2);
-    expect(snapshot(home)).toEqual(before);
   });
 
   it("обрыв посреди копии: манифест уже в каталоге плагина, файлов флоу нет — повтор признаёт каталог своим и доводит установку", () => {
@@ -665,17 +652,15 @@ describe("Проверки проекта идут очередью машины
   /**
    * Веток Yarn 2+, npm и pnpm у установщика нет (эпик #906, #910): тесты установки в такой проект — обёртка Yarn 2+
    * строкой у slot пакета через bunx (#608), её проверка настоящим Yarn, команды установки других менеджеров — ушли вместе
-   * с кодом. Проект с наследством Yarn 2+ — забытый `.yarnrc.yml` и обёртка прошлой установки (`PACKAGE_BUNX slot`) —
-   * получает шим slot.sh, как любой проект на Bun; свой скрипт пакета через bunx (`spec:doc`) — проекта, его установка
-   * не трогает. Проект, который объявляет Yarn в `packageManager`, — не на Bun: `install` в него отказывает (#907).
+   * с кодом. Проект с забытым `.yarnrc.yml` получает шим slot.sh, как любой проект на Bun; свой скрипт пакета через bunx
+   * (`spec:doc`) — проекта, его установка не трогает. Проект, который объявляет Yarn в `packageManager`, — не на Bun: `install` в него отказывает (#907).
    */
   it("Тесты установки в проект на Yarn 2+ и под npm или pnpm удалены вместе с кодом, который они держали", () => {
     const specDoc = `${PACKAGE_BUNX} spec-doc .spec-report.xml`;
-    const yarnSlot = `${PACKAGE_BUNX} slot 'eslint .'`;
     writeTree(proj, {
       ".yarnrc.yml": "nodeLinker: node-modules\n",
       "package.json": JSON.stringify({
-        scripts: { test: "bun test", lint: yarnSlot, "spec:doc": specDoc },
+        scripts: { test: "bun test", lint: "eslint .", "spec:doc": specDoc },
       }),
     });
     install();
@@ -683,36 +668,6 @@ describe("Проверки проекта идут очередью машины
       test: slot("bun test"),
       lint: slot("eslint ."),
       "spec:doc": specDoc,
-    });
-    expect(elves(sb, ["check"]).code).toBe(0);
-  });
-
-  it("check называет обёртку прошлой установки несоответствием, update переписывает её", () => {
-    writeTree(proj, {
-      "package.json": JSON.stringify({
-        scripts: { lint: "eslint .", test: "bun test" },
-      }),
-    });
-    install();
-    writeTree(proj, {
-      "package.json": JSON.stringify({
-        scripts: {
-          lint: scripts().lint,
-          test: `${PACKAGE_BUNX} slot 'bun test'`,
-        },
-      }),
-    });
-    const c = elves(sb, ["check"]);
-    expect(c.code).toBe(1);
-    expect(c.stdout).toMatch(
-      /~ package\.json — [^\n]*previous install — knip doesn't see the command[^\n]*\btest\b/,
-    );
-    expect(c.stdout).not.toMatch(/~ package\.json — [^\n]*\blint\b/);
-    const u = elves(sb, ["update"]);
-    expect(u.code).toBe(0);
-    expect(scripts()).toEqual({
-      lint: slot("eslint ."),
-      test: slot("bun test"),
     });
     expect(elves(sb, ["check"]).code).toBe(0);
   });
@@ -1256,41 +1211,19 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
   });
 
   /**
-   * Плагин не загружен — нет каталога или `plugin.json` в нём — нет и хуков, и скиллов `elves:<имя>`; ссылки скиллов и
-   * хуки прошлой версии, оставшиеся рядом с плагином, сработали бы дважды. `check -g` называет и то и другое
-   * отставанием, а `update -g` доводит (capability `elves#update`).
+   * Плагин не загружен — нет каталога или `plugin.json` в нём — нет и хуков, и скиллов `elves:<имя>`: `check -g`
+   * называет это отставанием, а `update -g` доводит (capability `elves#update`).
    */
-  it("Проверка машины называет незагруженный плагин и оставшиеся прежние хуки", () => {
+  // spec-existing #1014: из теста ушли только прежние хуки и ссылки скиллов — перехода с них больше нет
+  it("Проверка машины называет незагруженный плагин", () => {
     mkdirSync(path.join(home, ".claude"));
     expect(install(["-g"]).code).toBe(0);
-    const old = previousHooks(
-      home,
-      BYPASSES.map((b) => b.rule),
-    );
-    writeTree(home, {
-      ".claude/settings.json": JSON.stringify({
-        hooks: {
-          SessionStart: [old.SessionStart],
-          PreToolUse: [old.PreToolUse],
-        },
-      }),
-    });
-    symlinkSync(
-      "../../.agents/skills/spec",
-      path.join(home, ".claude/skills/spec"),
-    );
     rmSync(path.join(home, ".claude/skills/elves"), { recursive: true });
     const before = snapshot(home);
     const r = elves(sb, ["check", "-g"]);
     expect(r.code).toBe(1);
     expect(r.stdout).toContain(
       "  + ~/.claude/skills/elves — the Elves plugin: the skills elves:<name>, the SessionStart hook (the flow check and the agent's Bash environment), the PreToolUse guard and the executor agent\n",
-    );
-    expect(r.stdout).toContain(
-      "  - ~/.claude/skills/spec — a skill link of a previous version: the Elves plugin gives elves:spec\n",
-    );
-    expect(r.stdout).toContain(
-      "  ~ ~/.claude/settings.json — the SessionStart and PreToolUse hooks of a previous version: the Elves plugin runs them from its hooks/hooks.json, otherwise they run twice\n",
     );
     expect(r.stdout).toContain("Update: bunx @miroshnik/elves update -g");
     expect(snapshot(home)).toEqual(before);
@@ -1319,20 +1252,17 @@ describe("На машину (-g) — канон, скиллы и хук: тон�
 
 /**
  * Скилл `dashboard` убран (#834): его вкладку «Сессии» повторяют боковая панель и уведомления приложения, «Оценку и
- * факт» — `est period`. Машина прошлой версии держит его каталог и ссылку Claude Code — обновление убирает их, как любой
+ * факт» — `est period`. Машина прошлой версии держит его в каталоге плагина — обновление убирает его, как любой
  * скилл, которого в Elves больше нет; скрипты флоу его не зовут и не упоминают.
  */
 describe("Скилла dashboard во флоу нет: установка его не ставит, обновление машины убирает", () => {
-  const dashboard = () => [
-    path.join(home, ".agents/skills/dashboard"),
-    path.join(home, ".claude/skills/elves/skills/dashboard"),
-    path.join(home, ".claude/skills/dashboard"),
-  ];
+  const dashboard = () =>
+    path.join(home, ".claude/skills/elves/skills/dashboard");
 
   it("Установка на машину не ставит скилл `dashboard`", () => {
     mkdirSync(path.join(home, ".claude"));
     expect(install(["-g"]).code).toBe(0);
-    expect(dashboard().filter((p) => !gone(p))).toEqual([]);
+    expect(gone(dashboard())).toBe(true);
   });
 
   it("Обновление машины убирает скилл `dashboard`, поставленный прошлой версией", () => {
@@ -1343,17 +1273,9 @@ describe("Скилла dashboard во флоу нет: установка его
       "skills/dashboard/scripts/dashboard.ts": "export {};\n",
     });
     expect(elves(sb, ["install", "-g"], { bin: prev.bin }).code).toBe(0);
-    previousMachine(home, [...SKILLS, "dashboard"]);
-    // ссылка Claude Code прошлой версии — до плагина каждый скилл ставился своей ссылкой
-    symlinkSync(
-      "../../.agents/skills/dashboard",
-      path.join(home, ".claude/skills/dashboard"),
-    );
-    expect(readlinkSync(path.join(home, ".agents/skills/dashboard"))).toBe(
-      "../elves/skills/dashboard",
-    );
+    expect(gone(dashboard())).toBe(false);
     expect(elves(sb, ["update", "-g"]).code).toBe(0);
-    expect(dashboard().filter((p) => !gone(p))).toEqual([]);
+    expect(gone(dashboard())).toBe(true);
     const check = elves(sb, ["check", "-g"]);
     expect(check.code).toBe(0);
     expect(check.stdout + check.stderr).not.toContain("dashboard");
@@ -1466,9 +1388,6 @@ describe("Команда elves — из bin плагина: шима в ~/.local
         `elves ${mark} — the rules and skills`,
       ),
     });
-  /** Шим, как его писала прошлая версия `install -g`: строка-метка и bunx релиза машины. */
-  const OLD_SHIM =
-    '#!/bin/sh\n# Elves: the machine\'s elves command — release v2026.10.05; set by `bunx @miroshnik/elves install -g`, update -g rewrites it\nexec bunx --silent @miroshnik/elves@2026.1005.0 "$@"\n';
   const NO_COMMAND_LINES =
     /elves command|someone else's elves|comes first on PATH|\.local\/bin/;
 
@@ -1497,18 +1416,6 @@ describe("Команда elves — из bin плагина: шима в ~/.local
       clone.bin,
       read(clone.bin).replace("elves клона —", "elves клона с правкой —"),
     );
-    expect(agentBash("elves --help").stdout).toStartWith(
-      "elves клона с правкой — the rules and skills of the Elves flow",
-    );
-    // установка из Bash агента видит `bin/` плагина в PATH: его `elves` — не команда прошлой версии, остаётся
-    const again = elves(sb, ["install", "-g", "--link"], {
-      bin: clone.bin,
-      env: agentPath(),
-    });
-    expect({
-      code: again.code,
-      removed: again.stdout.includes("removed"),
-    }).toEqual({ code: 0, removed: false });
     expect(agentBash("elves --help").stdout).toStartWith(
       "elves клона с правкой — the rules and skills of the Elves flow",
     );
@@ -1553,60 +1460,6 @@ describe("Команда elves — из bin плагина: шима в ~/.local
       elves(sb, ["install", "-g"], { bin: release.bin, env: withLocal() }).code,
     ).toBe(0);
     expect(gone(path.join(home, ".local"))).toBe(true);
-  });
-
-  /**
-   * Шим прошлой версии стоит в `PATH` раньше `bin/` плагина и звал бы релиз, для которого написан: `check -g` называет
-   * его отставанием, `update -g` убирает. Своим установка считает то же, что писала: шим со строкой-меткой и ссылку на
-   * `bin/elves.ts` вне `node_modules`; скрипт пользователя и ссылка глобального пакета — чужие.
-   */
-  it("шим и ссылку `elves` прошлой установки убирает `update -g`, чужой `elves` не трогает", () => {
-    mkdirSync(path.join(home, ".claude"));
-    const other = path.join(home, "bin");
-    const command = path.join(local(), "elves");
-    const path2 = { PATH: `${other}:${local()}:${sb.bin}` };
-    expect(install(["-g"], proj, path2).code).toBe(0);
-    // чужие: скрипт пользователя и ссылка глобального пакета Bun
-    const mine = "#!/bin/sh\necho мой elves\n";
-    const global = path.join(
-      home,
-      ".bun/install/global/node_modules/@miroshnik/elves/bin/elves.ts",
-    );
-    writeTree(home, {
-      "bin/elves": mine,
-      [path.relative(home, global)]: "// глобальный пакет\n",
-      ".local/bin/elves": OLD_SHIM,
-    });
-    chmodSync(command, 0o755);
-    const before = snapshot(home);
-    const behind = elves(sb, ["check", "-g"], { env: path2 });
-    expect(behind.code).toBe(1);
-    expect(behind.stdout).toContain(
-      "  - ~/.local/bin/elves — the elves command of a previous version: the agent's elves is the plugin's bin/elves, in a terminal — bunx @miroshnik/elves <command>\n",
-    );
-    expect(behind.stdout).toContain("Update: bunx @miroshnik/elves update -g");
-    expect(behind.stdout).not.toContain("~/bin/elves");
-    expect(snapshot(home)).toEqual(before);
-    const u = elves(sb, ["update", "-g"], { env: path2 });
-    expect(u.code).toBe(0);
-    expect(u.stdout).toContain(
-      "~/.local/bin/elves — removed: the elves command of a previous version: the agent's elves is the plugin's bin/elves, in a terminal — bunx @miroshnik/elves <command>\n",
-    );
-    expect(gone(command)).toBe(true);
-    expect(read(path.join(other, "elves"))).toBe(mine);
-    expect(elves(sb, ["check", "-g"], { env: path2 }).code).toBe(0);
-    // ссылка прошлой установки с --link — на bin/elves.ts клона; ссылка глобального пакета — чужая
-    const clone = elvesPackage(path.join(tmp, "clone"));
-    symlinkSync(clone.bin, command);
-    rmSync(path.join(other, "elves"));
-    symlinkSync(global, path.join(other, "elves"));
-    expect(
-      elves(sb, ["install", "-g", "--link"], { bin: clone.bin, env: path2 })
-        .code,
-    ).toBe(0);
-    expect(gone(command)).toBe(true);
-    expect(readlinkSync(path.join(other, "elves"))).toBe(global);
-    expect(existsSync(clone.bin)).toBe(true);
   });
 
   it("`elves check -g` не печатает строк о команде в `PATH`: ни «нет команды», ни «чужой elves», ни «нет каталога»", () => {

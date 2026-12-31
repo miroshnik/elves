@@ -12,8 +12,7 @@ export const PACKAGE_RUN = "bun --no-env-file node_modules/.bin/elves";
 /**
  * The package of the project's version through bunx — where `node_modules/.bin/elves` isn't there: a CI job without
  * the project's dependencies (#597); bunx runs the bin by its shebang, under Bun without env files (#592). Needs `jq`
- * (`PACKAGE_TOOLS`). The first run fetches the package of that version into Bun's cache. The installer knows it in a
- * wrapper of a previous install too — the slot of a project on Yarn 2+ (#608, until #910).
+ * (`PACKAGE_TOOLS`). The first run fetches the package of that version into Bun's cache.
  */
 export const PACKAGE_BUNX = `bunx @miroshnik/elves@"$(jq -r '.devDependencies["@miroshnik/elves"]' package.json)"`;
 

@@ -255,51 +255,6 @@ export const machineManifest = (home: string) =>
 /** Скиллы Elves. */
 export const SKILLS = ["ci-wait", "est", "github", "slot", "spec", "task-env"];
 
-/**
- * Машина после `install -g` — в раскладку релизов до #957: копия (с `--link` — ссылка на клон) — `~/.agents/elves`,
- * плагин — ссылка на неё (с `--link` — на клон), правила — в неё же, ссылки скиллов — `~/.agents/skills/<имя>`, манифест —
- * `~/.agents/elves.json`.
- */
-export function previousMachine(home: string, skills = SKILLS) {
-  const plugin = pluginRoot(home);
-  const canon = path.join(home, ".agents/elves");
-  const clone = lstatSync(plugin).isSymbolicLink()
-    ? realpathSync(plugin)
-    : undefined;
-  mkdirSync(path.join(home, ".agents/skills"), { recursive: true });
-  const fields = clone
-    ? { sha: "0".repeat(40), clone }
-    : JSON.parse(readFileSync(machineManifest(home), "utf8"));
-  writeFileSync(
-    path.join(home, ".agents/elves.json"),
-    JSON.stringify({ source: "miroshnik/elves", ...fields, skills }, null, 2) +
-      "\n",
-  );
-  if (clone) symlinkSync(clone, canon);
-  else {
-    rmSync(path.join(plugin, ".agents"), { recursive: true });
-    cpSync(plugin, canon, { recursive: true });
-    rmSync(plugin, { recursive: true });
-    symlinkSync("../../.agents/elves", plugin);
-  }
-  for (const name of skills)
-    symlinkSync(
-      clone ? path.join(clone, "skills", name) : `../elves/skills/${name}`,
-      path.join(home, ".agents/skills", name),
-    );
-  const rules = path.join(home, ".claude/rules");
-  for (const f of readdirSync(rules)) {
-    const rel = path
-      .relative(
-        clone ?? plugin,
-        path.resolve(rules, readlinkSync(path.join(rules, f))),
-      )
-      .replace(/^.*skills\/elves\//, "");
-    rmSync(path.join(rules, f));
-    symlinkSync(`../../.agents/elves/${rel}`, path.join(rules, f));
-  }
-}
-
 /** Обработчик хука плагина из его `hooks/hooks.json`. */
 export interface PluginHook {
   type: string;
@@ -340,36 +295,6 @@ export function runPluginHook(
   });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
-}
-
-/**
- * Хуки, которые прошлая версия `install -g` писала в `~/.claude/settings.json` до плагина (#860): `SessionStart` —
- * проверка флоу через bunx, `PreToolUse` — обработчик скрипта github машины на каждое правило списка обходов.
- */
-export function previousHooks(home: string, rules: string[]) {
-  const guard = `bun --no-env-file '${path.join(home, ".agents/skills/github/scripts/github.ts")}' hook guard`;
-  return {
-    SessionStart: {
-      matcher: "startup|resume|clear",
-      hooks: [
-        {
-          type: "command",
-          command:
-            'bunx --silent github:miroshnik/elves check --hook 2>&1 || echo "elves check unavailable (exit $?): work by the current flow and say so"',
-          timeout: 60,
-        },
-      ],
-    },
-    PreToolUse: {
-      matcher: "Bash",
-      hooks: rules.map((rule) => ({
-        type: "command",
-        if: rule,
-        command: guard,
-        timeout: 10,
-      })),
-    },
-  };
 }
 
 /**
