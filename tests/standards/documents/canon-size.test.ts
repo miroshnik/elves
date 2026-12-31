@@ -5,6 +5,7 @@ import { describe, expect, it } from "bun:test";
 
 import { pathRules } from "../../../bin/elves.ts";
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
+import { wordsOf } from "../../lib/documents.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
@@ -70,10 +71,6 @@ const REFERENCES: Doc[] = [
   text: read(file),
   limit: REFERENCE_LIMITS[file] ?? 0,
 }));
-
-/** Слова файла — всё, что между пробелами, как `wc -w`: в контекст попадает весь файл, блоки кода и frontmatter тоже. */
-const wordsOf = (text: string): number =>
-  text.split(/\s+/).filter(Boolean).length;
 
 const frontmatter = (md: string): string | undefined =>
   /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md)?.[1];
