@@ -1,27 +1,27 @@
 # Specification — decisions
 
-The rule in full; the core keeps a paragraph of it. Read it before writing a
-test, a check, an exception or a standard. Wiring a mechanism — `checks.md`,
-CI — `ci.md`, which script when — `SKILL.md`.
+Read this before you write a test, a check, an exception or a standard. Wiring
+is in `checks.md`, CI in `ci.md`, which script to call when in `SKILL.md`.
 
-A project's spec is **decisions with a deterministic check**, functional and
-non-functional: what the system does, what it's made of, which rules the code
-obeys and which qualities it holds. A check is how the system should work,
-code is how it does work: whatever the code is, that's how the system works,
-so code can't be the source of what should be. The source of what should be is
-a decision and its trace (an issue, a commit with a reason); code only shows
-which decision was made, and a test "from code" is written only when the trace
-exists. There are no separate specifications: a decision exists only while a
-mechanism checks it — a test, a lint rule, a check over the architecture
-model. **No check — no decision; no decision — no code:** behavior without a
-check may be changed without agreement, but removing what people use — only
-by a decision in an issue; a standard without a check doesn't apply; code that
-no decision claims is dead and is deleted.
+A project's spec is its **decisions with a deterministic check**, functional and
+non-functional: what the system does, what it is made of, which rules the code
+obeys and which qualities it has. A check says how the system should work. Code
+says only how it does work, so code can't be the source of what should be. That
+source is a decision and its trace: an issue, or a commit with a reason. From
+code you can only learn which decision was made, and a test "from code" is
+written only when the trace exists.
 
-- **A decision is a topic with sections, its home — the topic's folder.** A
-  topic is the subject decisions are about, a section — one statement about
-  it, as files in the topic folder, not a subfolder (a subfolder is a
-  monorepo package, below). One anatomy for all kinds:
+There are no separate specifications. A decision exists only while a mechanism
+checks it: a test, a lint rule, a check over the model. **No check means no
+decision, and no decision means no code.** Behavior without a check may be
+changed without agreement, though what people use is removed only by a decision
+in an issue. A standard without a check doesn't apply. Code that no decision
+claims is dead and is deleted.
+
+- **A decision is a section of a topic, and the topic's folder is its home.** A
+  topic is the subject that decisions are about. A section is one statement
+  about it. A section is files in the topic's folder, not a subfolder (that is a
+  monorepo package, below). All kinds have one anatomy:
   ```
   tests/<root>/<topic>/
     <topic>.md                     why the subject; the first paragraph — the table of contents
@@ -30,30 +30,32 @@ no decision claims is dead and is deleted.
     <package>/<section>.test.ts    monorepo (below)
     exceptions/<section>/<element>.json
   ```
-  - `<topic>.md` — the subject in one phrase in its first paragraph, then for
-    whom and why; `<section>.md` — the section's reason and rejected
-    alternatives, a file of its own, not a heading in `<topic>.md`: parallel
-    tasks don't meet in one file. Test files have no JSDoc headers;
-  - `<section>.test.ts` — the section's statements: its part of the page
-    follows the order of the `describe`s; `<section>.e2e.ts` comes right
-    after it (the units open the part), then `<section>.<part>.*`;
-  - a topic of one section has the same anatomy — `<topic>.md` and a section
-    with a name of its own;
-  - the mechanism — in the same folder: a lint rules fragment, an ast-grep
-    `rule.yml`; the project's tool configs only collect them from the tree — a
-    rule has one home;
-  - `exceptions/<section>/` — exceptions for elements without a file of their
-    own, one file per element (below).
-- **Monorepo — a package subfolder inside the topic folder:**
-  `tests/<root>/<topic>/<package>/`. A package has a runner of its own (aliases,
-  environment, plugins), which takes `tests/*/*/<package>/`; a test right in the
-  topic folder is repository-wide, the root runner's. One topic — one page: a
-  section's story starts with the root's `<section>.test.ts`, then the
-  packages' by name, then the other files. `<topic>.md`, `<section>.md` and
-  `exceptions/` — at the topic root. Runners are launched from the repository
-  root: the harness counts paths from there.
-- **Three roots of `tests/` — by the reader's question;** the tool kind isn't
-  encoded in the structure:
+  - `<topic>.md` names the subject in one phrase in its first paragraph, then
+    says for whom it is and why. `<section>.md` gives the reason of the section
+    and the rejected alternatives. It is a file, not a heading in `<topic>.md`,
+    so that parallel tasks don't edit the same file. Test files have no JSDoc
+    header.
+  - `<section>.test.ts` has the statements. On the page they follow the order of
+    the `describe`s: first this file, then `<section>.e2e.ts`, then
+    `<section>.<part>.*`.
+  - A topic with one section has the same anatomy: `<topic>.md` and a section
+    with a name of its own.
+  - The mechanism is in the same folder: a fragment of lint rules, an ast-grep
+    `rule.yml`. The tool configs of the project only collect them from the tree,
+    so a rule has one home.
+  - `exceptions/<section>/` has the exceptions for elements without a file of
+    their own, one file per element, see below.
+- **In a monorepo a package is a subfolder of the topic:**
+  `tests/<root>/<topic>/<package>/`. A package has its own runner with aliases,
+  environment and plugins, and the runner takes `tests/*/*/<package>/`. A test
+  directly in the topic's folder is about the whole repository and belongs to
+  the root's runner. A topic is still one page: a section starts with the root's
+  `<section>.test.ts`, then come the packages by name, then the other files.
+  `<topic>.md`, `<section>.md` and `exceptions/` stay at the root of the topic.
+  Start the runners from the repository root, because the harness counts paths
+  from there.
+- **`tests/` has three roots, by the question of the reader.** The kind of tool
+  isn't visible in the structure:
   ```
   tests/
     capabilities/<topic>/  what the system does: behavior — unit, integration, e2e
@@ -66,156 +68,154 @@ no decision claims is dead and is deleted.
                            cross-cutting invariants and qualities
     lib/                   factories, database, helpers — not the spec, not in the docs
   ```
-  **One fact — one home:** a general rule ("every mutation writes an audit
-  record") goes in `standards/`, the behavior of the audit log itself — in its
-  own capability; the other capabilities say nothing about it.
-- **The topic rule — one for every project:** the agent picks a topic by the
-  question the reader looks for it with; a project's topics are this rule
+  **One fact has one home.** The general rule "every mutation writes an audit
+  record" is in `standards/`, the behavior of the audit log itself is in its
+  capability, and the other capabilities say nothing about it.
+- **How to choose a topic is the same in every project:** take the question with
+  which a reader would look for it. The topics of a project are this rule
   applied, not a list.
-  - `capabilities/` — "what can the system do in this area?": a topic is an
-    area of the product in the user's words, what they open or call as one whole —
-    an interface section, an API resource, a CLI program or skill, a
-    background job; a hint is the common prefix of the entry points
-    (`/invoices/*`; the subcommands of one CLI command). A section — a
-    scenario in the area: an operation, a screen, a command.
-  - `standards/` — "which rules does what I'm writing now obey?": a topic is
-    the kind of code element the rule applies to — forms, routes, migrations,
-    CI workflows, scripts, tests, documents; deterministically — the registry its
-    check walks ("registry + invariant"). A section — one rule for that kind.
-  - `architecture/` — the same for the model: a topic is the kind of model
-    element its check walks (modules, containers, external systems).
+  - `capabilities/` answers "what can the system do in this area?" A topic is an
+    area of the product in the user's words, something they open or call as a
+    whole: a part of the interface, an API resource, a CLI program or skill, a
+    background job. A hint is the common prefix of the entry points
+    (`/invoices/*`, the subcommands of one CLI command). A section is a scenario
+    in the area: an operation, a screen, a command.
+  - `standards/` answers "which rules does what I'm writing now obey?" A topic
+    is the kind of code element that the rule is about: forms, routes,
+    migrations, CI workflows, scripts, tests, documents. It is the registry that
+    the check walks ("registry + invariant"). A section is one rule for that
+    kind.
+  - `architecture/` does the same for the model: a topic is the kind of element
+    that the check walks (modules, containers, external systems).
 
-  A new decision is a section of an existing topic whose subject covers it; a
-  new topic — only when no topic has that subject. The label comes with a new
-  topic, a section has none (the "Task tracking" section in `AGENTS.md`). A
-  topic is whole: the first paragraph of `<topic>.md` names its subject in one
-  phrase, and a section outside it belongs to another topic. A rule over
-  several kinds of elements — in the topic of the registry its check walks. A
-  quality (security, speed, accessibility) isn't a topic: "every route checks
-  permissions" is a section of the routes topic, the quality is a word in its
-  story. Names — in English, in the reader's words: a topic of a kind of
-  element — the plural (`forms`, `routes`, `workflows`), of a product area —
-  its user's name; a section — a short name of its statement, its own, not the
-  topic's; a section moved from a former decision keeps that decision's name.
+  A new decision is a section of the existing topic whose subject covers it.
+  Create a topic only when none has that subject. Its label comes with it, a
+  section has none (the "Task tracking" section in `AGENTS.md`). A section that
+  doesn't fit the subject named in `<topic>.md` belongs to another topic. A rule
+  about several kinds of elements goes to the topic of the registry that its
+  check walks. A quality such as security, speed or accessibility isn't a topic:
+  "every route checks permissions" is a section of the topic about routes. Names
+  are English, in the reader's words. A topic of a kind of element is a plural
+  (`forms`, `routes`, `workflows`), a topic of a product area has the name that
+  its users say. A section has a short name of its statement, not the topic's
+  name; one moved from a former decision keeps that decision's name.
 
-- **Decisions are functional and non-functional — both have a check.** What the
-  system does is a capability; what it is made of — the architecture model;
-  which rules the code obeys — a standard. A quality — performance, security,
-  accessibility, reliability — is the same kind of decision, not a wish in
-  prose: a cross-cutting one ("every page passes axe") is a standard, a section
-  of the topic of the elements it walks; the budget of a single capability
-  ("search responds in under 300 ms") — in its capability, next to the
-  behavior.
-- **A check is the decision's acceptance test and its regression test — that
-  is TDD, for every decision.** Written before the code, it is red: the
-  decision isn't implemented yet; the code turns it green, and the check stays.
-  Not only behavior: "fast" is held by a load test, "data in Postgres" — by the
-  model, "every form has a reset button" — by an invariant over the forms. **A
-  decision changes through its check:** first the check, red on today's code,
-  then the code. Code changed the other way round, against a check, turns it
-  red — that's the check doing its job, not an obstacle to remove.
-- **The mechanism — by what we pin down,** always inside a runner test: the
-  report, the pages and the PR's spec diff see every kind the same way:
-  - behavior — a test: an algorithm — a unit test, a subsystem — an
-    integration test, interaction of subsystems — e2e; the level isn't encoded
-    in the name, the `.e2e.ts` suffix is only for the runner;
-  - a budget (latency, throughput, size) — a test that measures and asserts
-    it: "fast" is a load test against the budget, in the capability's folder;
-  - a form convention ("no `console` in the domain") — a lint rule with
-    examples: "not allowed" gives a rule error, "allowed" and a file outside
-    scope — don't;
-  - a behavioral convention — "registry + invariant": a registry from the code
-    (router, schema, files), a test per element, a "registry isn't empty" test
-    and a violator on which the check fails;
-  - **a registry that parallel PRs edit element by element — one file per
-    element:** adding and deleting your own file overlaps with nothing, while in
-    a shared array neighboring lines conflict; sorting doesn't save it, and
-    `merge=union` brings deleted lines back. **A record about an element with
-    its own file — a mark in that file:** the element is deleted — the record
-    goes too;
-  - boundaries, dependencies and the stack (a database, a framework) — the
-    architecture model: "data in Postgres" is a storage container with its
-    `pg` client, a framework is a package allowed for its modules; the whole
-    graph (cycles, orphans) — dependency-cruiser, only when it's needed;
-  - the order of interaction, when it is itself a decision ("reserve first,
-    then charge"), — `sequence` with `order` over a `trace` at the model's
-    boundaries.
+- **Functional and non-functional decisions both have a check.** What the system
+  does is a capability, what it is made of is the architecture model, which
+  rules the code obeys is a standard. A quality (performance, security,
+  accessibility, reliability) is the same kind of decision, not a wish in prose.
+  If it is about everything ("every page passes axe"), it is a standard: a
+  section of the topic of the elements that it walks. The budget of one
+  capability ("search responds in under 300 ms") is in that capability, next to
+  the behavior.
+- **A check is the decision's acceptance test and then its regression test. This
+  is TDD for every decision.** It is written before the code and is red, because
+  the decision isn't implemented yet. The code turns it green, and the check
+  stays. This isn't only for behavior: a load test holds "fast", the model holds
+  "data in Postgres", an invariant over the forms holds "every form has a reset
+  button". **A decision changes through its check:** first the check, red on
+  today's code, then the code. If code is changed first, against a check, the
+  check turns red. That is its job, not an obstacle to remove.
+- **What you want to hold decides the mechanism.** It always runs inside a test
+  of the runner, so that the report, the pages and the spec diff of a PR see all
+  kinds in the same way:
+  - Behavior is held by a test: an algorithm by a unit test, a subsystem by an
+    integration test, several subsystems by e2e. The level isn't in the name;
+    the suffix `.e2e.ts` is only for the runner.
+  - A budget (latency, throughput, size) is held by a test in the capability's
+    folder that measures and compares.
+  - A convention of form ("no `console` in the domain") is held by a lint rule
+    with examples: "not allowed" gives an error of the rule, "allowed" and a
+    file outside its scope don't.
+  - A convention of behavior is held by "registry + invariant": a registry from
+    the code (router, schema, files), a test per element, a test that the
+    registry isn't empty, and a violator on which the check fails.
+  - **A registry that parallel PRs edit has one file per element.** Adding or
+    deleting your own file touches nothing else, while neighboring lines of a
+    shared array conflict. Sorting doesn't help, and `merge=union` brings
+    deleted lines back. **If the element has a file of its own, the record is a
+    mark in that file** and is deleted together with it.
+  - Boundaries, dependencies and the stack (a database, a framework) are held by
+    the architecture model. "Data in Postgres" is a storage container with its
+    client `pg`; a framework is a package that its modules may use. For the
+    whole graph (cycles, orphans) add dependency-cruiser, only when you need it.
+  - The order of calls, when it is itself a decision ("reserve first, then
+    charge"), is held by `sequence` with `order` over a `trace` at the
+    boundaries of the model.
 - **A check can fail and doesn't flake** (the "Judgment" section in
-  `AGENTS.md`): a test is written before the code and is red first, a lint
-  rule proves "not allowed" with an example, an invariant — with a violator,
-  an exception — with a ratchet. `.only`, `skip` without a reason and an issue
-  number, retries, mocks of your own modules (only external edges may be
-  substituted) — a lint error.
-- **"Red first" is a check, not the agent's word:** `test-red` runs before the
-  merge (`github pr premerge`). A test of behavior the base already has — a
-  migrated spec, a test by a decision's trace — carries a `spec-existing` mark
-  with the task and the reason (`test-red --help`). Tests that already exist
-  are proven by a breakage — `test-break`.
-- **Claimedness — code holds on to decisions at attachment points,** not line
-  by line:
-  - every entry point (route, page, job, command) has a capability test that
-    calls it — by the call log, not by coverage: coverage says "executed", not
-    "claimed";
-  - every code directory is in a model module, every package is allowed for a
-    module and imported;
-  - every file and export is reachable from an entry point;
-  - every environment variable is declared and read.
+  `AGENTS.md`). A test is red before the code exists, a lint rule proves "not
+  allowed" with an example, an invariant with a violator, an exception with a
+  ratchet. `.only`, `skip` without a reason and an issue number, retries and
+  mocks of your own modules are lint errors; only the external edges may be
+  replaced.
+- **"Red first" is checked, not believed:** `test-red` runs before the merge
+  (`github pr premerge`). A test of behavior that the base already has, such as
+  a migrated spec or a test written by a decision's trace, carries a
+  `spec-existing` mark with the task and the reason (`test-red --help`). Tests
+  that exist already are proven by a break, `test-break`.
+- **Code is claimed by decisions at fixed points,** not line by line:
+  - Every entry point (route, page, job, command) has a capability test that
+    calls it. The log of calls shows this, not coverage: coverage says
+    "executed", not "claimed".
+  - Every code directory belongs to a module of the model, and every package is
+    allowed for a module and imported.
+  - Every file and export can be reached from an entry point.
+  - Every environment variable is declared and read.
 
-  Existing unclaimed code — exceptions with an issue, not deletion.
+  Existing code that isn't claimed gets exceptions with an issue, it isn't
+  deleted.
 
 - **A test is for a decision, not for every line,** inside an entry point too.
-  A test is needed when all three hold: it's a decision (it could have been
-  otherwise), a breakage would go unnoticed (types don't catch it, eyes don't
-  see it), a mistake is costly (shared code, data, money, external systems). I
-  don't test compiler and library guarantees, styles and layout, label texts —
-  except a regression after a real bug. A thin spec page is no reason to test
-  trifles: a test of a trifle fails on any edit, it gets fixed mechanically,
-  and it stops being spec.
-- **Exceptions — with a ratchet, a task and a reason** (the form — `checks.md`):
-  one that no longer violates fails the check until it is removed. Disabling
-  lint in code — only with a rule and `-- #N reason`; a blanket disable is
-  forbidden. Exceptions are visible on the topic's page — it's debt, not a
-  secret. A task to sort out a violator is a Task, not a Bug: a bug is wrong
-  behavior for the user, while a violation of a standard in force is debt. A
-  new check on existing code enters green right away: current violations — as
-  exceptions with a task to sort them out, not a disabled check or a postponed
-  rollout.
-- **What can't be checked isn't called spec.** Where the look or UX is a
-  decision, the check is targeted: a screenshot test, a job test;
-  accessibility and budgets — like any quality (above); the rest (look, texts,
-  impression) — a product document or acceptance in the issue.
+  Write one when all three are true: it is a decision that could have been
+  different; a breakage would go unnoticed by types and by eye; a mistake is
+  costly (shared code, data, money, external systems). Don't test the guarantees
+  of the compiler and libraries, styles, layout and label texts, except after a
+  real bug. A thin page is no reason to test trifles: such a test fails on any
+  edit and is fixed without thinking.
+- **An exception has a ratchet, a task and a reason** (its form is in
+  `checks.md`). When it no longer violates the rule, the check fails until the
+  exception is removed. Disable lint in code only with the rule's name and
+  `-- #N reason`, never for everything. Exceptions are shown on the topic's page
+  as debt. Its task is a Task, not a Bug: a bug is wrong behavior for the user.
+  A new check on existing code is green at once: the current violations become
+  exceptions with a task. Don't disable the check or put it off.
+- **What can't be checked isn't called spec.** If the look or the UX is a
+  decision, the check is a narrow one: a screenshot test or a test of the user's
+  job. Everything else about look, texts and impression belongs to a product
+  document or to acceptance in the issue.
 - **Names are statements in the project language** (`language` in
-  `.agents/elves.json`). `describe` — a capability in the user's terms ("only
-  someone with access to the entity itself sees its history"), `it` — a
-  concrete example; not a function, component or file name: the scripts warn
-  about those, without an exit code. Tests of one capability from units and e2e
-  — under the same `describe`. Rewrite an unclear name rather than explain it.
-- **Intent comes in through an issue:** we discuss the implementation and make
-  decisions in the task (the questions section, comments). A code task gets at
-  creation the labels of its topics (the "Task tracking" section in `AGENTS.md`)
-  and the scenarios section: future `it` names (or "describe › it") as a list,
-  optionally with the topic or the section in front, as `spec-diff` prints a test
-  (`` `billing` · a draft is deleted ``, `` `routes#permissions` · … ``):
-  from them the user sees the requirements before the code and can stop it.
-  For a "registry + invariant" standard the scenario is the name of the
-  `describe` around the check: its tests per element are generated. The agent
-  first writes the checks and runs them locally — the new ones are red; then
-  the code — green. Push and PR — only when green: a red CI run proves nothing,
-  it's noise.
-- **The diff of checks in a PR is the diff of the spec,** the diff of code is
-  the implementation: the PR body is `spec-diff` output. A removed test is a
-  withdrawn requirement; that must be visible.
-- **Documentation is generated,** not written by hand: pages per topic, the
+  `.agents/elves.json`). `describe` is a capability in the user's words ("only
+  someone with access to the entity itself sees its history"), `it` is a
+  concrete example. Neither is the name of a function, a component or a file;
+  the scripts warn about those. Unit and e2e tests of one capability are under
+  the same `describe`. Rewrite an unclear name instead of explaining it.
+- **Intent comes in through an issue.** The implementation is discussed and
+  decided there, in the questions section and the comments. A code task gets the
+  labels of its topics when it is created (the "Task tracking" section in
+  `AGENTS.md`) and a scenarios section: a list of the future `it` names, or
+  "describe › it". The topic or the section may stand in front, as `spec-diff`
+  prints it (`` `billing` · a draft is deleted ``, or with `routes#permissions`
+  in front). From the list the user sees the requirements before the code and
+  can stop it. For "registry + invariant" the scenario is the name of the
+  `describe` around the check, because its tests are generated. The agent first
+  writes the checks and runs them locally, and the new ones are red. Then it
+  writes the code, and they are green. Push and open the PR only then: a red CI
+  run proves nothing.
+- **The diff of checks in a PR is the diff of the spec,** and the diff of code
+  is the implementation. So the PR body is the output of `spec-diff`. A removed
+  test is a requirement withdrawn, and this must be visible.
+- **Documentation is generated,** not written by hand: a page per topic, the
   architecture page from the model, sequence diagrams from scenario traces.
   `docs/spec` isn't committed: the spec is read in the `tests/` tree, the
-  pages are built from a run's reports; review goes by `spec-diff`. Product documents
-  (vision, business decisions, research) aren't spec and live separately.
-- **A recurring decision is a standard:** on task close (the "Epic refresh
-  on task close" section of `skills/github/reference.md`) a repetition found becomes a
-  "Standard · …" issue; the result is a rule in `tests/standards/` and a
-  refactoring.
-- **What's not here:** state markers and todos as a plan (the plan is in the
-  issue), ADRs (the reason is in the section's `<section>.md`), capability
-  registries, handwritten documentation of behavior and hand-drawn diagrams,
-  Gherkin, mutation testing (noise from equivalent mutants, pressure towards
-  tests of trifles), approval points other than the issue.
+  pages are built from a run's reports, and a review goes by `spec-diff`.
+  Product documents (vision, business decisions, research) aren't spec and live
+  elsewhere.
+- **A decision that repeats is a standard.** A repetition found when a task is
+  closed (the "Epic refresh on task close" section of
+  `skills/github/reference.md`) becomes a "Standard · …" issue. Its result is a
+  rule in `tests/standards/` and a refactoring.
+- **What isn't used here:** state markers and todos as a plan (the plan is in
+  the issue), ADRs (the reason is in `<section>.md`), registries of
+  capabilities, documentation of behavior and diagrams made by hand, Gherkin,
+  mutation testing (equivalent mutants make noise and push towards tests of
+  trifles), approval anywhere but in the issue.

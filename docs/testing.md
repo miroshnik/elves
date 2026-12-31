@@ -11,103 +11,102 @@ paths:
 
 # How to test: runs, environment, e2e, UI in a browser
 
-A rule Claude Code loads with test files and runner configs. Which check a
-decision needs and how it can fail — `skills/spec/canon.md`; the Playwright
-config of a task's stack — `docs/parallel-checkouts.md`.
+Claude Code loads this rule with test files and runner configs. Which check a
+decision needs is in `skills/spec/canon.md`, the Playwright config of a task's
+stack is in `docs/parallel-checkouts.md`.
 
 ## Run and result
 
-- **Before a commit — `elves precommit`, not each check by hand;** what it
-  runs — its `--help`. It finds the tests of a change by the import graph and
-  by the names of changed non-module files. What it doesn't see I run by
-  path:
-  - a test that starts a script as a process, calls an app behind its server
-    or imports dynamically — the files that name the changed one
-    (`grep -rl <file> tests`); a path next to `--changed` narrows the set, not
-    widens it;
+- **Before a commit run `elves precommit`, not each check by hand.** It finds
+  the tests of a change by the import graph and by the names of changed files
+  that aren't modules. Run by path what it doesn't see:
+  - a test that starts a script as a process, calls an app behind its server or
+    imports dynamically. Find it by the name of the changed file
+    (`grep -rl <file> tests`). Don't add its path to `--changed`: that narrows
+    the set;
   - a test that builds a file's name from parts or reads a whole folder;
-  - e2e — the changed specs
-    (`bun --bun playwright test --only-changed=origin/main --pass-with-no-tests`)
-    and, after a change of a fixture or a page object, the specs that import it:
-    under Bun Playwright doesn't follow a spec's imports;
-  - `test:slow` — when the change touches what it checks.
+  - the changed specs of e2e
+    (`bun --bun playwright test --only-changed=origin/main --pass-with-no-tests`).
+    After a change of a fixture or a page object run the specs that import it,
+    because under Bun Playwright doesn't follow the imports of a spec;
+  - `test:slow`, if the change touches what it checks.
 
-  The runner config, its global setup or the lock file changed — `test` in
-  full: every test depends on them, and no import shows it.
+  If the runner config, its global setup or the lock file changed, run the whole
+  `test`: every test depends on them, and no import shows it.
 
 - **The project's checks are Bun's, with its defaults:** `lint` — `bun lint`,
   `typecheck` — `bun check`, the format — `bun fmt`, in CI with `--check`.
-  Biome, Prettier and ESLint go, packages and configs.
-- **After a small edit — `precommit` again, it is incremental; the full run
-  is CI's.** A check with unchanged inputs is the line «already green on
+  Remove Biome, Prettier and ESLint, the packages and the configs.
+- **After a small edit — `precommit` again, it is incremental; the full run is
+  CI's.** For a check whose inputs didn't change it prints «already green on
   <sha>».
-- **The result — by the runner's summary, not the exit code.** There is a
-  summary with no failed, `did not run` or `interrupted` tests, and every
-  `flaky` is investigated. A wrapper (`| tail`, `&& echo ok`) returns 0 for a
-  run killed in the middle, and filtering the output by `Error:` finds the app
-  server's harmless lines.
-- **A long run — as a background command** with a generous timeout, by the
-  project's script: it waits in the machine queue, and the tool's timeout
-  kills it there.
-- **A timeout suspected of load** — the run's output has
-  `slot: the machine is overloaded — …`: the same run on an idle machine, no fix
-  in the test. No such line, or red again — the cause is in the test or the
-  code. A flake is repeated (`--repeat-each`) by the project's script too.
-- **A failed test's artifacts — set aside at once:** Playwright clears
-  `test-results/` at the start of the next run.
+- **Judge a run by the runner's summary, not by the exit code.** The summary
+  must be there, without failed, `did not run` or `interrupted` tests, and every
+  `flaky` is investigated. A wrapper (`| tail`, `&& echo ok`) returns 0 even if
+  the run was killed. A search for `Error:` finds harmless lines of the app's
+  server.
+- **Start a long run as a background command** with a generous timeout, by the
+  project's script. It may wait in the machine queue, and a short timeout would
+  kill it there.
+- **If you suspect that load caused a timeout,** look for
+  `slot: the machine is overloaded — …` in the output. If the line is there,
+  leave the test as it is and run it again when the machine is free. Without the
+  line, or if it is red again, the cause is in the test or the code. Repeat a
+  flake (`--repeat-each`) by the project's script too.
+- **Copy the artifacts of a failed test at once:** Playwright clears
+  `test-results/` when the next run starts.
 
   ```bash
   cp -R test-results "$TMPDIR/e2e-<task>-$(date +%H%M%S)"
   bunx playwright show-trace "$TMPDIR"/e2e-<task>-*/<test>/trace.zip
   ```
 
-- **A build and a run against it — not in parallel:** rebuilding under a
-  running server swaps the chunks of open pages.
-- **A child `playwright test` of a `bun test`** refuses to run under
-  `JEST_WORKER_ID` of its worker: a `preload` in `bunfig.toml` deletes the
-  variable. Runner workers in the machine queue — the `elves:slot` skill.
-- **What a test started, `afterAll` stops,** for the whole run — that of a
-  `preload`; not `process.on("exit")`: `bun test` never calls it.
-- **A slow level** — tests that need Docker or a live server — is a script of
-  its own (`test:slow`), chosen by file name.
+- **Don't rebuild during a run against the build:** the chunks of open pages
+  would change.
+- **`playwright test` started from a `bun test`** refuses to run, because the
+  worker sets `JEST_WORKER_ID`. Delete the variable in a `preload` of
+  `bunfig.toml`. How many workers to start is in the `elves:slot` skill.
+- **`afterAll` stops what a test started,** for the whole run the `afterAll` of
+  a `preload`. Don't use `process.on("exit")`: `bun test` never calls it.
+- **Slow tests,** which need Docker or a live server, have their own script
+  (`test:slow`) that chooses them by file name.
 
 ## Environment
 
 - **Each command reads its own env files** (section "Framework: three
-  questions"), and an env pulled from the host (`vercel env pull`) may carry
-  production addresses: a local production build takes it and goes to the
+  questions"). An env pulled from the host (`vercel env pull`) may have
+  production addresses. A local production build takes it and goes to the
   production database.
-- **Exports win over files,** and a production server may read no files: a
-  local build, server and e2e run only with an explicitly exported local
-  environment, the same for all three — public variables are baked in at build
-  time, so a changed address means a rebuild.
+- **Exported variables win over files,** and a production server may read no
+  files. So export one local environment for the build, the server and e2e.
+  Public variables are built in: rebuild after an address changes.
 
   ```bash
   set -a; . ./.env.e2e; set +a        # own file, local addresses only
   bun run build && bun run test:e2e
   ```
 
-- **Where the env points — check with a command:**
+- **Check where the env points:**
 
   ```bash
   grep -H -E '^[A-Z_]*_URL=' .env* | sed -E 's#(://[^:]+:)[^@]+@#\1***@#'
   ```
 
-- **A fresh database per run.** CI starts from an empty one; a test that is
-  red on a populated local database depends on others' data — a defect of the
-  test. `task-env e2e` gives clean volumes every run.
+- **Every run has a fresh database.** CI starts from an empty one. A test that
+  is red on a local database with data depends on others' data, and that is a
+  defect of the test. `task-env e2e` starts every run with clean volumes.
 
 ## e2e
 
-- **Against a production build, not the dev server,** which compiles routes
-  and re-bundles dependencies under a run: in the task's stack — a profile or
-  a build target of the app's service, without it — `webServer.command`.
-- **External services — stubs or emulators** by the environment of the e2e
-  server. A side effect ("email sent", "payment created") — by polling your
-  own database or the emulator, not via a UI.
-- **Shared data — a setup project, once per run,** not a file's `beforeAll`:
-  otherwise two files at once see "missing — creating" and fail on a unique
-  key.
+- **Test a production build, not the dev server,** which compiles routes and
+  bundles dependencies during the run. In the task's stack this is a profile or
+  a build target of the app's service, without a stack it is
+  `webServer.command`.
+- **External services are stubs or emulators,** set by the environment of the
+  e2e server. Check a side effect ("email sent", "payment created") by polling
+  your own database or the emulator, not in a UI.
+- **A setup project creates shared data once per run.** In a `beforeAll` two
+  files would create it at the same time and fail on a unique key.
 
   ```ts
   // playwright.config.ts
@@ -117,18 +116,16 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   ],
   ```
 
-- **Log in with a saved session:** the setup project writes `storageState`;
-  the login form is checked by one test of the login itself.
-- **Your own data — under a unique prefix**
-  (`` `e2e-${testInfo.workerIndex}-${Date.now()}-${rnd}` ``), created and
-  cleaned up directly in the database (factories in `tests/lib`), not via the
-  UI.
-- **A fixture doesn't surface in others' lists:** its creation date is in the
-  past, and a test looks for a known entity by name, not for the table's first
-  row.
-- **Wait for the response — before the action and by its own URL:**
-  registered after the click it misses a fast one, without the filter it
-  catches someone else's request.
+- **Log in with a saved session:** the setup project writes `storageState`. Only
+  the test of the login itself uses the login form.
+- **A test's own data has a unique prefix**
+  (`` `e2e-${testInfo.workerIndex}-${Date.now()}-${rnd}` ``). Create and delete
+  it directly in the database, by factories in `tests/lib`, not in the UI.
+- **A fixture must not get into others' lists:** give it a creation date in the
+  past. A test looks for an entity by name, not for the first row of the table.
+- **Start to wait for a response before the action, and by its URL.** After the
+  click you miss a fast one, without the filter you catch someone else's
+  request.
 
   ```ts
   const saved = page.waitForResponse(
@@ -139,11 +136,11 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   expect((await saved).ok()).toBe(true);
   ```
 
-- **The first action after an SSR navigation may be lost** before hydration:
-  the button is in the HTML, its handler isn't there yet. The action and the
-  check of its result go into one retried block, not a pause — only an
-  idempotent action (open, select), and with its own `timeout`: the default
-  retries until the test's.
+- **The first action after an SSR navigation may be lost** before hydration: the
+  button is in the HTML, but its handler isn't there yet. Don't add a pause. Put
+  the action and the check of its result into one block that is retried. The
+  action must be idempotent (open, select), and the check needs its own
+  `timeout`, because the default is that of the test.
 
   ```ts
   await expect(async () => {
@@ -152,21 +149,20 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   }).toPass({ timeout: 10_000 });
   ```
 
-  Navigate straight to the canonical URL: a redirect is one more hydration.
-  Assertions are web-first (`toHaveText`, `toBeVisible`), not
-  `textContent()`.
+  Go straight to the canonical URL: a redirect is one more hydration. Use
+  web-first assertions (`toHaveText`, `toBeVisible`), not `textContent()`.
 
-- **A guard for a framework's dev warning** (hydration, list keys) — a unit
-  test in dev mode (happy-dom): the production build strips the warnings, and
-  in e2e the guard can't fail.
+- **Check a framework's dev warning** (hydration, list keys) in a unit test in
+  dev mode (happy-dom). A production build has no warnings, so in e2e the check
+  can't fail.
 
 ## UI in the agent's browser
 
-- **State — from the DOM, a screenshot — only for the look.** A hidden pane or
-  a background tab is throttled: a closed popup stays mounted and looks open
-  until its exit animation ends. So "doesn't close", "the click didn't work"
-  is a bug only after reading the page before the action and after it — the
-  accessibility tree (`read_page`, `find`) or JS:
+- **Read the state from the DOM; a screenshot only shows the look.** A hidden
+  pane or a background tab is throttled, and a closed popup looks open until its
+  exit animation ends. Before you call "doesn't close" or "the click didn't
+  work" a bug, read the page before and after the action, by the accessibility
+  tree (`read_page`, `find`) or JS:
 
   ```js
   ((el) =>
@@ -180,28 +176,28 @@ config of a task's stack — `docs/parallel-checkouts.md`.
   );
   ```
 
-  `data-state` — Radix, shadcn/ui; `data-open`/`data-closed` — Base UI,
-  Headless UI; no element — the popup is closed. A bug — the state didn't
-  change, or the animations ended and the closed element is still visible.
+  Radix and shadcn/ui have `data-state`, Base UI and Headless UI have
+  `data-open`/`data-closed`. Without an element the popup is closed. It is a bug
+  if the state didn't change, or if the animations ended and the closed element
+  is still visible.
 
-- **A screenshot of the result** — with the pane visible and after the
-  animations end, not after a pause.
-- **Login** — the same `storageState`, without typing a password.
+- **Take a screenshot of the result** when the pane is visible and the
+  animations have ended, not after a pause.
+- **Log in** with the same `storageState`, don't type a password.
 
 ## Unit tests
 
-- **A mock goes at the external edge and behaves like the real thing:** a
-  third-party API's HTTP, email, the clock — with the codes, delays and error
-  format of its docs. A mock of your own module hides its behavior.
-- **An entry point — through the same input as in production:** a form handler
-  gets a `Request` or `FormData`, a route — an HTTP request, not a ready-made
-  object: otherwise the test doesn't see parsing, type coercion and missing
-  fields.
+- **Mock only the external edge, and like the real thing:** the HTTP of a
+  third-party API, email, the clock, with the codes, delays and errors of its
+  docs. A mock of your own module hides its behavior.
+- **Call an entry point with the input that it gets in production:** a form
+  handler with a `Request` or `FormData`, a route with an HTTP request. With a
+  ready object the test doesn't see parsing, type coercion and missing fields.
 
 ## Framework: three questions
 
-Before a project's first e2e run — answer from its framework's documentation
-and write the answer into the project's `docs/` (an environment recipe):
+Before a project's first e2e run look up each answer in its framework's
+documentation and write it into the project's `docs/`:
 
 1. Which env files the dev server, the build and the production server read,
    and whether an already exported environment wins over them.
@@ -210,7 +206,7 @@ and write the answer into the project's `docs/` (an environment recipe):
 
 ## Test knowledge in the project
 
-The project's `docs/` hold only recipes for its environment and the answers to
-the three questions. A checkable rule about tests is a standard
-`tests/standards/<name>`; what a helper creates and cleans up — its JSDoc in
+The project's `docs/` have only recipes for its environment and the answers to
+the three questions. A rule about tests that can be checked is a standard,
+`tests/standards/<name>`. What a helper creates and deletes is in its JSDoc in
 `tests/lib`.

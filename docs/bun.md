@@ -5,17 +5,17 @@ paths:
 
 # Bun's built-in tools instead of packages
 
-A rule Claude Code loads with `package.json` files. A package of the first
-column goes into no `package.json` of the project: the second column is what
-to use, the third — Bun's page on it. `elves check` reads this table and gives
-a `❌` line for each; moving the code to the built-in is the project's own
-task, not an edit in the session that saw the line.
+Claude Code loads this rule with `package.json` files. Don't add a package of
+the first column to the project, use the built-in tool of the second one.
+`elves check` reads this table and prints a `❌` line for every such package.
+Moving the code to the built-in tool is a task of its own: don't do it in the
+session that saw the line.
 
-- **Playwright runs under Bun:** `bun --bun playwright test` — without `--bun`
-  the bin goes under Node by its shebang — in a package with `"type": "module"`:
-  for a CommonJS one Playwright under Bun loads `.ts` specs as JavaScript and
-  fails with «N errors building …». Its config, fixtures and factories use the
-  built-ins too.
+- **Playwright runs under Bun:** `bun --bun playwright test`. Without `--bun`
+  its shebang starts Node. The package needs `"type": "module"`: in a CommonJS
+  one Playwright under Bun loads `.ts` specs as JavaScript and fails with «N
+  errors building …». Its config, fixtures and factories use the built-in tools
+  too.
 
 | Package                               | Bun's built-in       | Bun docs                                                                    |
 | ------------------------------------- | -------------------- | --------------------------------------------------------------------------- |
