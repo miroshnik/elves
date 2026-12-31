@@ -241,12 +241,6 @@ const HOLDERS: Record<string, Holder> = {
     GITHUB,
     "separate gh pr merge <PR> --rebase",
   ),
-  // каждый скрипт на gh держит строку — стандарт tests/standards/scripts/gh-sandbox
-  "gh fails in the sandbox": script(
-    "the flow's scripts on `gh`",
-    "skills/github/scripts/command.ts",
-    "export const sandboxLine",
-  ),
   "Another task is a background executor": script(
     "github task queue",
     GITHUB,

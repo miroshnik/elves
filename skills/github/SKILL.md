@@ -11,9 +11,8 @@ task step in one command. What a command does, its options and codes — its
 `--help`; how tasks, the board and milestones are arranged, and manual `gh`
 commands — `reference.md` next to this file.
 
-**In Claude Code — at once a separate unsandboxed call**
-(`dangerouslyDisableSandbox`), no pipeline: in the sandbox `gh` fails on TLS
-and `task close` can't reach Docker, and `| tail` hides the exit code.
+**In Claude Code — a separate call, no pipeline:** `| tail` hides the exit
+code.
 
 ## Tasks and PRs — one entry: `task next`
 
