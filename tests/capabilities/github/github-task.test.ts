@@ -9408,7 +9408,38 @@ describe("Исполнитель диспетчера — субагент ил�
       }).toEqual({ file, params: false });
     }
   });
+
+  /**
+   * #1012: без `tools` агент наследовал всё, что подключено к сессии, — имена инструментов каждого коннектора и список
+   * скиллов, — и они шли в каждый его ход. Из MCP-серверов исполнителю нужен один — встроенный браузер приложения.
+   */
+  it("у агента elves:executor есть список tools, и в нём нет инструментов коннекторов", () => {
+    const tools = executorTools();
+    expect(tools.filter((t) => t.startsWith("mcp__"))).toEqual([
+      "mcp__Claude_Browser__*",
+    ]);
+    const own = tools.filter((t) => !t.startsWith("mcp__"));
+    expect(own).toContain("Bash");
+    // имя целиком: шаблон вроде `*` вернул бы и коннекторы
+    expect(own.filter((t) => !/^[A-Z][A-Za-z]+$/.test(t))).toEqual([]);
+    // список скиллов дороже остального — скилл исполнитель читает файлом, и об этом говорит тело агента
+    expect(own).not.toContain("Skill");
+    expect(flowText("agents/executor.md")).toContain(
+      "`~/.claude/skills/elves/skills/<name>/SKILL.md`",
+    );
+  });
 });
+
+/** Инструменты агента исполнителя — поле `tools` его frontmatter, имена через запятую; поля нет — пусто. */
+const executorTools = (): string[] => {
+  const agent = readFileSync(path.join(ROOT, "agents/executor.md"), "utf8");
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(agent)![1]!;
+  const { tools = "" } = Bun.YAML.parse(front) as { tools?: string };
+  return tools
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+};
 
 /** Корень клона: канон, скиллы и их скрипты — то, что читает агент и что печатают команды. */
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -10207,6 +10238,75 @@ describe("task finish доводит задачу от ветки до закр�
     // CI у PR в пачку нет: его ворота — premerge, и он уже пройден
     expect(r.out).toContain("✅ PR #1 is ready to merge");
     expect(r.out.split("\n").at(-1)).toContain("gh pr merge 1 --rebase");
+  });
+
+  /**
+   * #1012: у исполнителя короткий список `tools` — шаг с инструментом вне его исполнитель не выполнит. Имена берём из
+   * того, что он читает: строк задания на обоих языках (во всех видах, перезапуск и починка пачки тоже) и вывода
+   * `task start` и `task finish` в его worktree.
+   */
+  it("в списке tools исполнителя есть каждый инструмент, который называют его задание и шаги Next", () => {
+    const env = { CLAUDECODE: "1" };
+    const texts = ["ru", "en"].flatMap((language) => {
+      const { queue } = JSON.parse(
+        readFileSync(
+          path.join(ROOT, `skills/github/locales/${language}.json`),
+          "utf8",
+        ),
+      ) as { queue: Record<string, string> };
+      // `session…` — задание сессии-исполнителя: у неё весь набор инструментов приложения
+      return Object.entries(queue)
+        .filter(([key]) => !/^session[A-Z]/.test(key))
+        .map(([, text]) => text);
+    });
+    const { work } = onBranch(undefined, undefined, true, EXECUTOR);
+    const f = new FakeGitHub(REC);
+    texts.push(
+      task(new FakeGitHub(REC), ["start", "49"], REPO, { cwd: work, env }).out,
+      finish(f, ["49"], { cwd: work, env }).out,
+      finish(f, ["49"], { cwd: work, ci: [1], env }).out,
+      finish(mergedInEpic(), ["47"], { cwd: work, env }).out,
+    );
+    const text = texts.join("\n");
+    expect(text.match(/^Next: /gm)).toHaveLength(4);
+    // имена инструментов — CamelCase и snake_case; run_in_background — параметр Bash и Agent, а не инструмент
+    const named = new Set(
+      [
+        ...text.matchAll(
+          /\b(?:mcp__\w+|[A-Z][a-z]+(?:[A-Z][a-z]+)+|[a-z]+(?:_[a-z]+)+)\b/g,
+        ),
+      ]
+        .map(([name]) => name)
+        .filter((name) => name !== "run_in_background")
+        .map((name) =>
+          name.startsWith("browser_") ? `mcp__Claude_Browser__${name}` : name,
+        ),
+    );
+    // названо словами: команда, свой субагент, браузер, ответ диспетчеру
+    for (const [words, tool] of [
+      [/`(?:\{script\}|git|gh) /, "Bash"],
+      [/the subagent in the background/, "Agent"],
+      [/the built-in browser/, "mcp__Claude_Browser__navigate"],
+      [/The answer to the dispatcher/, "SubagentHandback"],
+    ] as const)
+      if (words.test(text)) named.add(tool);
+    expect([...named].sort()).toEqual([
+      "Agent",
+      "Bash",
+      "EnterWorktree",
+      "SubagentHandback",
+      "mcp__Claude_Browser__browser_batch",
+      "mcp__Claude_Browser__navigate",
+    ]);
+    const tools = executorTools();
+    expect(
+      [...named].filter(
+        (name) =>
+          !tools.some((t) =>
+            t.endsWith("*") ? name.startsWith(t.slice(0, -1)) : t === name,
+          ),
+      ),
+    ).toEqual([]);
   });
 
   it("повторный task finish продолжает с шага, на котором остановился", () => {

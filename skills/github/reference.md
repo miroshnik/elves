@@ -1,12 +1,8 @@
 # github — reference: what neither `--help` nor a command's output says
 
-How the canon arranges tasks, the board and milestones, the five checks of an
-epic refresh, the steps `project fix` can't do through the API, the
-dispatcher's plan limit, squashing an oversized batch and the `gh` calls for
-what has no command. What a command does — its `--help`; why it is so — the
-decisions in `tests/capabilities/github` of the Elves repository. Names are
-the `en` ones; a project in another language has those of
-`locales/<language>.json`.
+What a command does — its `--help`; why it is so — the decisions in
+`tests/capabilities/github` of the Elves repository. Names are the `en` ones; a
+project in another language has those of `locales/<language>.json`.
 
 ## Task tracking — structure
 
@@ -148,6 +144,12 @@ extra usage <percent>%`. `not_applicable` (an API key, Bedrock, Vertex, a
 gateway) — no plan limits: executors by the machine's capacity; `unavailable`
 — asked again if its note says that helps, otherwise no new executors, the
 running ones finish, `Remaining: N tasks, limits unavailable`.
+
+## A task that needs a connector
+
+An executor has no connectors: `tools` of `agents/executor.md` names the
+built-in browser only. A task that needs one — the host, a live database,
+mail — goes to an ordinary session, not into the queue.
 
 ## A batch past the rebase-merge limit
 
