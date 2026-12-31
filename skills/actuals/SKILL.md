@@ -92,4 +92,4 @@ A task done without either has no actual. The dispatcher's own turns, such as
 merges and the release, belong to no task; `actuals period` counts them.
 Claude Code deletes transcripts after `cleanupPeriodDays`. The comment keeps
 the result, and the transcripts are needed only to count it again; a recorded
-actual whose sessions aren't found stays («kept: …»).
+actual stays («kept: …») when some of them are gone.

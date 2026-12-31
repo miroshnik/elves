@@ -2970,15 +2970,17 @@ export function factsRecorded(rows: Row[], since: number, now: number): Row[] {
 }
 
 /**
- * Why a recomputation doesn't overwrite a recorded actual: it finds fewer sessions than the marker recorded, or none —
- * their transcripts are gone (cleanupPeriodDays), or the actual is from before the pins, when a branch or a commit linked
- * a session too (#1013). null — overwrite.
+ * Why a new count doesn't overwrite a recorded actual — one rule for `fact <N> --write` and the recomputation: it finds
+ * fewer sessions than the marker recorded, or none — their transcripts are gone (cleanupPeriodDays), or the actual is from
+ * before the pins, when a branch or a commit linked a session too (#1013). An epic has no sessions of its own: its sum
+ * stays when no subtask has an actual. null — overwrite.
  */
-export function recomputeKept(
+function whyKept(
   fm: Any,
   res: Pick<Fact, "cov" | "sessions" | "epic">,
 ): string | null {
-  if (res.epic) return null;
+  if (res.epic)
+    return res.cov === "none" ? "none of its subtasks has an actual" : null;
   const was = typeof fm?.sessions === "number" ? fm.sessions : 0;
   if (res.cov !== "none" && res.sessions >= was) return null;
   return `sessions ${was} → ${res.sessions} — transcripts gone or the session not pinned to the task`;
@@ -3075,7 +3077,7 @@ function cmdFact(args: FactArgs): number {
       // recomputing: the previous hours sit alongside so the difference is visible before --write
       if (args.recompute) extra += `; was ${fmtH(r.fact)} h`;
       // the recorded actual stays when its transcripts are gone: a recomputation would count only what's left of them
-      const kept = args.recompute ? recomputeKept(r.fact_marker, res) : null;
+      const kept = args.recompute ? whyKept(r.fact_marker, res) : null;
       if (kept) extra += `; kept: ${kept}`;
       console.log(
         `  #${pad(String(r.number), 5)} ${pad(fmtH(h), 6, true)} h  ${pad(res.cov, 7)} ${pad(extra, 26)} ${r.title.slice(0, 50)}`,
@@ -3133,10 +3135,10 @@ function cmdFact(args: FactArgs): number {
     if (!args.json) console.log("(nothing written without --write)");
     return 0;
   }
-  // an actual whose sessions aren't found any more (recomputeKept) is worth more than «unavailable» over it
+  // only recorded hours are kept: without them the comment is written with no sessions too — it says «unavailable»
   const was = parseMarker(findMarkerComment(issue, "fact")?.body, "fact");
-  if (res.h === null && typeof was?.h === "number")
-    console.log(`kept: ${fmtH(was.h)} h — ${recomputeKept(was, res)}`);
+  const kept = typeof was?.h === "number" ? whyKept(was, res) : null;
+  if (kept) console.log(`kept: ${fmtH(was.h)} h — ${kept}`);
   else writeFact(repo, issue, res);
   return 0;
 }
@@ -4125,10 +4127,11 @@ don't count.
   --json        Prints the actual as JSON.
   --write       Records the actual in a comment on the task and in the board's fields. A repeated call updates the comment
                 and keeps the line «+ manually: N h» that a person wrote. If the task has no sessions, the comment says so.
-                github task close runs the command with this flag.
+                A recorded actual stays, with a «kept» line, if fewer sessions are found than it was counted from: the
+                transcripts of the others are gone. github task close runs the command with this flag.
   --sweep       Goes over the closed tasks of the period that have no actual yet; without --write it only prints them.
-  --recompute   With --sweep: goes over the actuals already recorded and their epics. It keeps an actual that can't be
-                counted again, because its transcripts are gone or its session isn't pinned.
+  --recompute   With --sweep: goes over the actuals already recorded and their epics. It keeps an actual by the same rule
+                as --write.
 
 Exit codes: 0 — done, 1 — an error, or some actuals weren't written: a «not written» line has the command to retry, 2 — an
 unknown option.
