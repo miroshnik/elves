@@ -12259,8 +12259,8 @@ function premergeVerdict(
     fetchedPr = true;
   };
 
-  // «red first» (#844): the PR's added tests fail on the base code — once per PR, on every path to the merge, before
-  // «CI checked this merge» and «on the fresh origin/<batch>» below; a PR without files in tests/ adds no test
+  // «red first» (#844): the PR's added tests fail on the base code — at every premerge, on every path to the merge,
+  // before «CI checked this merge» and «on the fresh origin/<batch>» below; a PR without files in tests/ adds no test
   if (
     change.files.some(
       (f) => f.changeType !== "DELETED" && /(?:^|\/)tests\//.test(f.path),
