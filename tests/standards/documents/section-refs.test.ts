@@ -5,7 +5,7 @@ import { describe, expect, it } from "bun:test";
 
 import { proseLines } from "../../../skills/github/scripts/markdown.ts";
 import { invariant, sources } from "../../../skills/spec/scripts/harness.ts";
-import { flowDocs } from "../../lib/documents.ts";
+import { decisionDocs, flowDocs } from "../../lib/documents.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
@@ -29,22 +29,10 @@ const SKILLS = readdirSync(path.join(ROOT, "skills")).filter((n) =>
   existsSync(path.join(ROOT, "skills", n, "SKILL.md")),
 );
 
-/** Описания тем и разделов спеки — `tests/<корень>/<тема>/*.md`: они тоже ссылаются на разделы AGENTS.md. */
-const decisionDocs = (): string[] =>
-  ["capabilities", "architecture", "standards"]
-    .filter((root) => existsSync(path.join(ROOT, "tests", root)))
-    .flatMap((root) =>
-      readdirSync(path.join(ROOT, "tests", root)).flatMap((topic) =>
-        readdirSync(path.join(ROOT, "tests", root, topic))
-          .filter((f) => f.endsWith(".md"))
-          .map((f) => `tests/${root}/${topic}/${f}`),
-      ),
-    );
-
 /** Где ищут ссылки: документы флоу, решения спеки и код — установщик и скрипты скиллов (комментарии, JSDoc, строки вывода). */
 const sourcesOfRefs = (): Source[] => [
   ...flowDocs(),
-  ...decisionDocs().map((file) => ({ file, text: read(file) })),
+  ...decisionDocs(),
   ...sources(ROOT, ["bin", "skills"]).filter(
     (f) => !f.file.includes("/vendor/"),
   ),
