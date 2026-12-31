@@ -213,10 +213,6 @@ export interface Names {
       diff: string;
       diffLines: string;
       diffNa: string;
-      shared: string;
-      commitUnit: string;
-      taken: string;
-      overlap: string;
       tokens: string;
       tokensSplit: string;
       steps: string;

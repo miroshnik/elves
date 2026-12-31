@@ -264,11 +264,6 @@ describe("Строки вывода, которые цитируют доки ф
         reason:
           "пример названия с подставленным элементом: шаблон «{name} is declared» — в en.json",
       },
-      {
-        item: "shared commit … (share 1/k)",
-        reason:
-          "строка собрана из двух ключей en.json: est.fact.shared и est.fact.commitUnit",
-      },
     ],
     includes: ["+ manually: N h", "closed without an actual in <window>: N"],
   });

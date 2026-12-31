@@ -32,30 +32,25 @@ no actual — "no data" is worth more than a number by eye.
 
 ## What to run when
 
-| Moment                                                                                                                                              | Action                                                                                                                                                             |
-| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PR merged and deployed, or the issue closed without a PR                                                                                            | `github task close <N>` — it runs `est fact <N> --write` inside                                                                                                    |
-| `est fact --sweep --since 90d` prints «closed without an actual in <window>: N»                                                                     | the same with `--write`                                                                                                                                            |
-| The actual's definition changed                                                                                                                     | `est fact --sweep --recompute --since <window> --write`                                                                                                            |
-| The actual says «Not counted again: N h already in the actual of #M» or «Overlap with the actual of #M … — recompute #M», and #M's is the wrong one | `est fact M --write`, then this task again: a record goes to one task, and a weak link (the session's name, its first prompt) yields to an actual already recorded |
-| `--write` ended with «not written: …»                                                                                                               | the command to retry it prints                                                                                                                                     |
-| Compare the flow before and after a change, spend without tasks                                                                                     | `est period` with two periods, each longer than a typical task: `--since <before> --until <change> --since <change>`                                               |
-| Once a month, before a task for a new flow capability                                                                                               | `est usage --all-repos` — section "The flow's use"                                                                                                                 |
+| Moment                                                                          | Action                                                                                                               |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| PR merged and deployed, or the issue closed without a PR                        | `github task close <N>` — it runs `est fact <N> --write` inside                                                      |
+| `est fact --sweep --since 90d` prints «closed without an actual in <window>: N» | the same with `--write`                                                                                              |
+| The actual's definition changed                                                 | `est fact --sweep --recompute --since <window> --write`                                                              |
+| `--write` ended with «not written: …»                                           | the command to retry it prints                                                                                       |
+| Compare the flow before and after a change, spend without tasks                 | `est period` with two periods, each longer than a typical task: `--since <before> --until <change> --since <change>` |
+| Once a month, before a task for a new flow capability                           | `est usage --all-repos` — section "The flow's use"                                                                   |
 
 `<N>` is the issue's number, not the PR's. Tasks we "won't do" and duplicates
 get no actual.
 
 ## How to read the actual
 
-- **Coverage:** `full` — all of the task's PRs are visible in transcripts;
-  `partial` — part of the work went past Claude Code; `none` — no sessions,
-  the comment says «actual unavailable».
+- **Coverage:** `full` — the task has sessions; `none` — none is pinned to it
+  and no assignment names it, the comment says «actual unavailable»;
+  `partial` — an epic with a subtask without an actual.
 - **Tokens** are mostly cache reads, and they grow quadratically with the
   turns: look at the output and the turns, not at the total.
-- **A commit or a PR that closed several tasks** is split among them equally
-  («shared commit … (share 1/k)»).
-- **Suspiciously small** — the work was in a session with fewer than 3 prompts
-  and no PR or commits (the script skips those) or on someone else's branch.
 
 ### Waits
 
@@ -77,26 +72,19 @@ is never in transcripts.
 
 ## So the actual is found — linking work to the task
 
-Without this the coverage will be `partial` or `none`:
+Two things link the work, nothing else does — not the branch, the PR, a commit
+or the session's name:
 
-- the session that does the task takes it (`github task start`): the pin links
-  the whole session, the features below are the fallback;
-- the session is named `#<number> <task title>`; its first prompt has the
-  task's `#N` and no other — several numbers link it to no task;
-- the branch — `<type>/<issue>-<slug>`, an area prefix is fine
-  (`backend/fix/42-…`); `Closes #263` in the PR body, without a PR — in the
-  commit message;
+- **the pin:** the session that does the task takes it by `github task start`
+  before the work, and all of it, the subagents' included, goes to that task;
 - **the assignment of every subagent of the task** names it after the word
   «Task» or at the very start (`Task #263 (epic #250). …`, `#263 …`):
-  `look at #263 and #261` links to neither; a repository after the number makes
-  it that repository's task;
-- work in the session's own checkout, switching the branch: work on a
-  "foreign" branch in a neighboring worktree doesn't count;
-- don't silence `git commit`, `git push`, `git worktree add` and `gh pr create`
-  with `-q`: their output links the session by the branch and the hashes. A
-  listing (`git log`, `git worktree list`) links nothing; print
-  `gh pr view <N> --json headRefName,mergeCommit,commits` in a separate call
-  before `est fact` when the link is missing.
+  `look at #263 and #261` names neither, and the subagent's work goes to the
+  session's task. A repository after the number (`Task #263 in owner/repo`)
+  makes it that repository's task — of a session in any folder.
 
-Transcripts are cleaned up per `cleanupPeriodDays`; the comment is the archive
-of the result, they are needed only to recompute it.
+A task done without either has no actual, and a dispatcher's own turns — merges,
+the release — are in no task's: `est period` counts them. Transcripts are
+cleaned up per `cleanupPeriodDays`; the comment is the archive of the result,
+they are needed only to recompute it, and a recorded actual stays when its
+sessions aren't found («kept: …»).

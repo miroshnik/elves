@@ -10,15 +10,17 @@
  * Runs on Bun (`bun est.ts …`), only `node:` APIs + the `gh` CLI. The source of truth is GitHub (the comment with the
  * HTML marker <!-- fact {...} --> and, where the repository has a board, the project field "Actual, h"). Without --write
  * nothing is written to GitHub.
- * Cache formats in ~/.config/elves/cache are compatible with the former est.py.
  */
 
 import { spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   writeFileSync,
@@ -56,9 +58,12 @@ const CACHE_DIR = path.join(EST_DIR, "cache");
 // The actual's source: local Claude Code transcripts (~/.claude/projects). Other agents' sessions (#836) and Claude
 // Code cloud sessions (#837) aren't read.
 const PROJECTS_DIR = path.join(HOME, ".claude", "projects");
-// Session pinning to tasks: `github task status` "In progress" writes <state directory>/sessions/<session id> with the
-// line owner/repo#N — direct evidence "this session worked on this task", stronger than any feature in the transcript.
+// Session pinning to tasks: `github task start` writes <state directory>/sessions/<session id> with the line
+// owner/repo#N — "this session works on this task" (taskOf).
 export const PINS_DIR = path.join(EST_DIR, "sessions");
+// A dispatcher's hand-outs: `github task queue --assignment` appends to <state directory>/dispatchers/<session id>.tasks
+// a line `owner/repo#N <worktree>` per task — "a subagent of this session works on this task".
+const HANDOUTS_DIR = path.join(EST_DIR, "dispatchers");
 
 function ensureConfigDir(): void {
   mkdirSync(EST_DIR, { recursive: true });
@@ -116,27 +121,9 @@ const BRANCH_CONV_RE = new RegExp(
 );
 const PR_PAGE = 50;
 const PR_MAX = 500;
-const ISSUES_MAX = 500; // how many closed issues the index of closing commits keeps
-const SESSION_CACHE_V = 26; // transcript cache format version (changed — reparse); 11 = session name history
-// (title_hist), 12 = cloud sessions, 13 = all session directories (cwds), 14 = PR repository on pr-link, 16 = git and
-// gh listing hashes — only own ones, 17 = shell keywords in a listing, 18 = agent number on a record (task fan-out),
-// 19 = a subagent's branch in its own worktree — from that checkout, not gitBranch, 20 = a record in the session's
-// folder on the branch of its subagent's worktree — neutral, 21 = the scope of a record and a hash — a subagent's own
-// worktree, 22 = waits for input on records and wait calls (calls, perm), 23 = a response's output — by its final
-// record, not the first partial one, 24 = the kinds of a response's tool calls (call_kinds), 26 = usage
-// without the model and the fast mode
+const SESSION_CACHE_V = 27; // transcript cache format version (changed — reparse): 27 — a record without a branch and a
+// task hint, the subagents' tasks by number (Session.tasks)
 const PROJECT_META_TTL = 86400; // a day: reread the cache of project/field ids
-const OPEN_PRS_TTL = 3600; // an hour: the list of open PRs (their branches are someone else's)
-// Long-lived branches: "neutral" — by themselves they don't link a task, but inside an anchor window they count.
-const BASE_BRANCHES = new Set([
-  "main",
-  "master",
-  "develop",
-  "dev",
-  "staging",
-  "production",
-  "release",
-]);
 
 // Repository registry — the personal file <state directory>/repos.json (not part of the skill's repo).
 // Format: {"owner/repo": {"paths": ["/abs/path/to/checkout", ...]}}
@@ -474,7 +461,7 @@ function canonicalRepo(full: string): string {
 const repoOf = (arg?: string): string => canonicalRepo(resolveRepo(arg));
 
 // ----------------------------------------------------------------------------
-// Cache data types (compatible with est.py)
+// Data types: PRs, task rows, sessions
 // ----------------------------------------------------------------------------
 
 export interface PR {
@@ -561,49 +548,32 @@ interface Meta {
   fetched_at: number;
 }
 
-export interface OpenPrs {
-  at: number;
-  items: Record<string, { headRefName: string; closing: number[] }>;
-}
-
-export interface Closers {
-  oid: Record<string, { issues: number[]; at: number | null }>;
-  pr: Record<string, number[]>;
-}
+/** A record of a session: [ts, input, uidx, agent]. */
+export type Rec = [
+  ts: number,
+  /** The record ends a wait for input: INPUT_HUMAN — a human prompt, INPUT_OTHER — other input: a command, a
+   * coordinator's message to a subagent, a permission approved by the user; 0 — it doesn't. */
+  input: number,
+  /** The row of Session.usage the record is the first of; -1 — none. */
+  uidx: number,
+  /** 0 — the session itself, k — its k-th subagent. */
+  agent: number,
+];
 
 /** Summary of a Claude Code session, as in the sessions.json cache. */
 export interface Session {
   sid: string;
-  cwd: string | null;
-  cwds?: string[]; // all record directories in order of appearance: a session may move to another repository mid-work
-  n_human: number;
-  ev: Any[][]; // [ts, branch, input, hint?, uidx?, agent? (0 — the session itself, k — the k-th subagent), scope?]
-  // input — the record ends a wait for input (INPUT_HUMAN — a human prompt, INPUT_OTHER — other input: a command, a
-  // coordinator's message to a subagent, a permission approved by the user), 0 — not; scope — k: the record is in the
-  // k-th of the session's subagent worktrees (own checkouts); none — the session's
+  cwds: string[]; // all record directories in order of appearance: a session may move to another repository mid-work
+  ev: Rec[];
+  tasks: string[]; // the tasks the subagents' assignments name (taskHintIn), by number: agent k — tasks[k - 1], "" — none
   calls?: Call[]; // wait calls (CI, after the merge, local checks) — the actual's split of waits
   perm?: boolean; // whether tool results carry the permission decision — a wait for the user's approval is told apart;
   // absent — no tool results
-  prlinks: [number, number, string?][]; // [ts, PR number, PR repository owner/name — prRepository in Claude Code]
-  commits: [number, string, number?][]; // [ts, hash, scope? — of the record whose output has it]
-  first_refs: number[];
-  first_urls: string[];
   usage: Any[][]; // [mid, in, out, cw5, cw1, cr]
   call_kinds?: number[]; // the kinds of each response's tool calls, by usage row: a mask over CALL_KINDS (kindBit), 0 —
   // no calls; absent — no response with calls
-  title: string; // the latest name
-  title_refs: number[];
-  title_urls: string[];
-  title_hist?: [number, string][]; // (rename time, name) — in transcript order
-  n_subagents: number;
-  agents?: string[]; // ids of subagents by number (agent k — agents[k - 1]): the transcript's file name
-  wt_branches?: string[][]; // branches of the session's subagent worktrees by scope (scope k — wt_branches[k - 1])
-  source: string;
-  routine: boolean;
   mtime?: number;
   v?: number;
-  guest?: boolean; // a transcript from another registry repository's directory or the app's temp folder:
-  // linked only by features of the task's repository
 }
 
 /** Turn context from which a turn is "tail": turns with such context were 20 % of turns and 45 % of tokens. */
@@ -612,19 +582,11 @@ export const TAIL_CTX = 400_000;
 /** The subset of Repo the actual computation needs (in tests — a stub without GitHub). */
 export interface FactRepo {
   full: string;
-  prs(): Map<number, PR>;
-  openPrs(): OpenPrs;
-  closers(): Closers;
   sessions(): Session[];
-  neutralBranches(): Set<string>;
   commitDiff(oid: string): number | null;
-  /** Intervals of already recorded actuals: issue → sid (8 chars) → [(start, end)]; from the "Actual" markers. */
-  recorded?(): Recorded;
-  /** Session pinning to tasks: session id → `owner/repo#N` (loadPins); a session without a pin — by features. */
-  pins?(): Map<string, string>;
+  /** Session pinning to tasks: session id → `owner/repo#N` (loadPins). */
+  pins(): Map<string, string>;
 }
-
-export type Recorded = Map<number, Record<string, [number, number][]>>;
 
 const PR_FIELDS = `number title state headRefName baseRefName body mergedAt updatedAt additions deletions changedFiles
         mergeCommit{oid} closingIssuesReferences(first:20){nodes{number}}
@@ -667,18 +629,12 @@ class Repo implements FactRepo {
   owner: string;
   name: string;
   paths: string[];
-  otherPaths: string[];
   cacheDir: string;
-  defaultBranch: string | null = null;
   optRefreshed = false;
   private meta_: Meta | null | undefined = undefined; // null — no board
   private prs_: Map<number, PR> | null = null;
-  private open_: OpenPrs | null = null;
-  private closers_: Closers | null = null;
-  private sessions_: Session[] | null = null;
   private parsed_: Parsed | null = null;
   private rows_: Row[] | null = null;
-  private recorded_: Recorded | null = null;
   private pins_: Map<string, string> | null = null;
 
   constructor(full: string, registry: Registry) {
@@ -686,15 +642,7 @@ class Repo implements FactRepo {
     const [owner, name] = full.split("/") as [string, string];
     this.owner = owner;
     this.name = name;
-    const cfg = registry[full] ?? {};
-    this.paths = cfg.paths ?? [];
-    // directories of other registry repositories: guest sessions are looked up there (a task started
-    // from another repository's directory)
-    this.otherPaths = uniqSortedStrs(
-      Object.entries(registry)
-        .filter(([k]) => k !== full)
-        .flatMap(([, c]) => c.paths ?? []),
-    ).filter((x) => !this.paths.includes(x));
+    this.paths = registry[full]?.paths ?? [];
     this.cacheDir = path.join(CACHE_DIR, full.replace("/", "__"));
   }
 
@@ -782,19 +730,6 @@ class Repo implements FactRepo {
     return this.rows_;
   }
 
-  /** Intervals of recorded actuals (the "Actual" marker, the iv field); a write in this run adds to them. */
-  recorded(): Recorded {
-    if (this.recorded_ === null) {
-      this.recorded_ = new Map();
-      for (const r of this.taskRows()) {
-        const iv = r.fact_marker?.iv;
-        if (iv && typeof iv === "object" && !Array.isArray(iv))
-          this.recorded_.set(r.number, iv);
-      }
-    }
-    return this.recorded_;
-  }
-
   /** Session pinning to tasks, once per run. */
   pins(): Map<string, string> {
     if (this.pins_ === null) this.pins_ = loadPins();
@@ -864,18 +799,15 @@ class Repo implements FactRepo {
     for (const [k, v] of Object.entries(cache.prs ?? {}))
       prs.set(Number(k), v as PR);
     if ([...prs.values()].some((v) => !("baseRefName" in v))) prs = new Map(); // old cache format — reread
-    this.defaultBranch = cache.default_branch ?? null;
     const knownMax = prs.size
       ? Math.max(...[...prs.values()].map((v) => v.updatedAt || 0))
       : 0;
-    const q = `query($o:String!,$r:String!,$c:String){ repository(owner:$o,name:$r){ defaultBranchRef{name} pullRequests(first:${PR_PAGE},after:$c,states:[MERGED],orderBy:{field:UPDATED_AT,direction:DESC}){ pageInfo{hasNextPage endCursor} nodes{ ${PR_FIELDS} } } } }`;
+    const q = `query($o:String!,$r:String!,$c:String){ repository(owner:$o,name:$r){ pullRequests(first:${PR_PAGE},after:$c,states:[MERGED],orderBy:{field:UPDATED_AT,direction:DESC}){ pageInfo{hasNextPage endCursor} nodes{ ${PR_FIELDS} } } } }`;
     let cursor: string | null = null;
     let fetched = 0;
     let stop = false;
     while (!stop && fetched < PR_MAX) {
       const data = ghGraphql(q, { o: this.owner, r: this.name, c: cursor });
-      this.defaultBranch =
-        data.repository.defaultBranchRef?.name || this.defaultBranch;
       const conn = data.repository.pullRequests;
       for (const p of conn.nodes) {
         const packed = packPr(p);
@@ -894,19 +826,14 @@ class Repo implements FactRepo {
       cursor = conn.pageInfo.endCursor;
     }
     this.prs_ = prs;
-    this.savePrs(cache);
+    this.savePrs();
     return prs;
   }
 
-  private savePrs(cache?: Any): void {
-    const file = path.join(this.cacheDir, "prs.json");
-    const c = { ...(cache ?? loadJson<Any>(file, {})) };
-    const obj: Record<string, PR> = {};
-    for (const [k, v] of this.prs_!) obj[String(k)] = v;
-    c.prs = obj;
-    c.default_branch = this.defaultBranch;
-    if (this.open_ !== null) c.open = this.open_;
-    saveJson(file, c);
+  private savePrs(): void {
+    saveJson(path.join(this.cacheDir, "prs.json"), {
+      prs: Object.fromEntries(this.prs_!),
+    });
   }
 
   /** One PR (including unmerged ones) — from the cache or by a request. null — only if there's no such PR. */
@@ -936,112 +863,6 @@ class Repo implements FactRepo {
     return packed;
   }
 
-  /** Open PRs: {number: {headRefName, closing}} — their branches are foreign to other tasks (cached for an hour). */
-  openPrs(): OpenPrs {
-    if (this.open_ !== null) return this.open_;
-    this.prs();
-    const cache = loadJson<Any>(path.join(this.cacheDir, "prs.json"), {});
-    const now = nowTs();
-    const cached = cache.open as OpenPrs | undefined;
-    if (cached && now - (cached.at || 0) < OPEN_PRS_TTL) {
-      this.open_ = cached;
-      return cached;
-    }
-    const q = `query($o:String!,$r:String!){ repository(owner:$o,name:$r){ pullRequests(states:[OPEN],first:100){
-            nodes{ number headRefName closingIssuesReferences(first:20){nodes{number}} } } } }`;
-    const data = ghGraphql(q, { o: this.owner, r: this.name });
-    const items: OpenPrs["items"] = {};
-    for (const p of data.repository.pullRequests.nodes) {
-      items[String(p.number)] = {
-        headRefName: p.headRefName || "",
-        closing: p.closingIssuesReferences.nodes.map((n: Any) => n.number),
-      };
-    }
-    this.open_ = { at: now, items };
-    this.savePrs(cache);
-    return this.open_;
-  }
-
-  neutralBranches(): Set<string> {
-    this.prs();
-    const s = new Set(BASE_BRANCHES);
-    if (this.defaultBranch) s.add(this.defaultBranch);
-    return s;
-  }
-
-  /**
-   * Index of the closers of all the repo's closed issues (incrementally by updatedAt):
-   * {"oid": {oid: {"issues": [...], "at": ts}}, "pr": {"N": [issues]}}.
-   */
-  closers(): Closers {
-    if (this.closers_ !== null) return this.closers_;
-    const file = path.join(this.cacheDir, "closers.json");
-    const cache = loadJson<Any>(file, { issues: {} });
-    const issues: Record<string, { updatedAt: number; closers: Any[] }> = {
-      ...(cache.issues ?? {}),
-    };
-    const vals = Object.values(issues);
-    const knownMax = vals.length
-      ? Math.max(...vals.map((v) => v.updatedAt || 0))
-      : 0;
-    const q = `query($o:String!,$r:String!,$c:String){ repository(owner:$o,name:$r){
-          issues(states:[CLOSED],first:100,after:$c,orderBy:{field:UPDATED_AT,direction:DESC}){
-            pageInfo{hasNextPage endCursor} nodes{ number updatedAt
-              timelineItems(last:3,itemTypes:[CLOSED_EVENT]){ nodes{ ... on ClosedEvent{ closer{ __typename
-                ... on Commit{ oid authoredDate } ... on PullRequest{ number repository{nameWithOwner} } } } } } } } } }`;
-    let cursor: string | null = null;
-    let fetched = 0;
-    let stop = false;
-    while (!stop && fetched < ISSUES_MAX) {
-      const conn: Any = ghGraphql(q, { o: this.owner, r: this.name, c: cursor })
-        .repository.issues;
-      for (const n of conn.nodes) {
-        fetched++;
-        const upd = parseTs(n.updatedAt) || 0;
-        const key = String(n.number);
-        if (vals.length && upd <= knownMax && key in issues) {
-          stop = true;
-          break;
-        }
-        const closers: Any[] = [];
-        for (const t of n.timelineItems.nodes) {
-          const c = t?.closer ?? {};
-          if (c.__typename === "Commit")
-            closers.push({
-              type: "commit",
-              oid: c.oid,
-              at: parseTs(c.authoredDate),
-            });
-          else if (
-            c.__typename === "PullRequest" &&
-            (c.repository?.nameWithOwner ?? this.full) === this.full
-          )
-            closers.push({ type: "pr", number: c.number });
-        }
-        issues[key] = { updatedAt: upd, closers };
-      }
-      if (!conn.pageInfo.hasNextPage) break;
-      cursor = conn.pageInfo.endCursor;
-    }
-    saveJson(file, { issues });
-    const oid: Closers["oid"] = {};
-    const pr: Closers["pr"] = {};
-    for (const [key, v] of Object.entries(issues)) {
-      const num = Number(key);
-      for (const c of v.closers) {
-        if (c.type === "commit") {
-          const d = (oid[c.oid] ??= { issues: [], at: c.at ?? null });
-          if (!d.issues.includes(num)) d.issues.push(num);
-        } else {
-          const lst = (pr[String(c.number)] ??= []);
-          if (!lst.includes(num)) lst.push(num);
-        }
-      }
-    }
-    this.closers_ = { oid, pr };
-    return this.closers_;
-  }
-
   /** Diff of a single commit (for an issue without a PR): lines without lock files/snapshots/minified code. Cached. */
   commitDiff(oid: string): number | null {
     const file = path.join(this.cacheDir, "commits.json");
@@ -1067,24 +888,20 @@ class Repo implements FactRepo {
   }
 
   // --- transcripts -------------------------------------------------------
-  /** Sessions for the actual: the repository's own (no routines), guests and pinned ones (selectSessions). */
-  sessions(): Session[] {
-    if (this.sessions_ === null) {
-      const p = this.parsed();
-      this.sessions_ = selectSessions(p.all, this.paths, p.guests, p.pinned);
-    }
-    return this.sessions_;
-  }
-
-  /** Sessions for a period summary: all of the repository's own and pinned ones, no guests (selectPeriodSessions). */
-  periodSessions(): Session[] {
-    const p = this.parsed();
-    return selectPeriodSessions(p.all, this.paths, p.pinned);
-  }
-
   private parsed(): Parsed {
     if (this.parsed_ === null) this.parsed_ = loadSessions(this);
     return this.parsed_;
+  }
+
+  /** Sessions for the actual: the repository's own and other repositories' that handed its tasks out (loadSessions). */
+  sessions(): Session[] {
+    const { own, handed } = this.parsed();
+    return [...own, ...handed];
+  }
+
+  /** Sessions for a period summary: the repository's own — a dispatcher elsewhere is another repository's work. */
+  ownSessions(): Session[] {
+    return this.parsed().own;
   }
 }
 
@@ -1114,7 +931,6 @@ export function parseMarker(
 
 const encodePath = (p: string) => p.replace(/[^A-Za-z0-9]/g, "-");
 
-const HASH_RE = /(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])/g;
 // "#N" — boundaries like \w in Python (letters and digits of any alphabet)
 const ISSUE_REF_RE = /(?<![\p{L}\p{N}_/])#(\d{1,6})(?![\p{L}\p{N}_])/gu;
 const ISSUE_URL_RE =
@@ -1184,8 +1000,8 @@ const TASK_REPO_RE = REPO_WORDS
  * The task from a subagent assignment: "Task #42 (epic #40). …" — 42, "#42 (epic #40): …" — 42, an issue link or the
  * repository after the number ("Task #42 in o/r: …" — a dispatcher's executor) — with the repository (`o/r#42`).
  * Without these signs — as before: exactly one number without links or exactly one link (and the number matching it),
- * not counting numbers after "epic" and "PR". The hint is hard (its own record — whole, someone else's — zero, branches
- * and windows aren't looked at), so when unclear there is none: "look at #42 and #39" — empty, records go by branch.
+ * not counting numbers after "epic" and "PR". The hint takes all of the subagent's records from the session's task
+ * (taskOf), so when unclear there is none: "look at #42 and #39" — empty.
  */
 function taskHintIn(txt: string): string {
   const key = (m: RegExpExecArray) => {
@@ -1255,177 +1071,59 @@ function isHumanPrompt(r: Any): boolean {
   return !SKIP_PROMPT_PREFIXES.some((p) => txt.startsWith(p));
 }
 
+/** A session being read: its own transcript and its subagents' go into one accumulator. */
 interface Acc {
-  cwd: string | null;
   cwds: string[];
-  n_human: number;
-  ev: Any[][];
-  prlinks: [number, number, string?][];
-  commits: Hash[];
-  listed: Hash[]; // hashes from git listing output — only own ones go into commits (finishCommits)
-  first_refs: number[] | null;
-  first_urls: string[];
+  ev: Rec[];
+  tasks: string[]; // Session.tasks
   usage: Any[][];
   kinds: number[]; // the kinds of each response's tool calls (Session.call_kinds), by usage row
   mids: Map<string, number>; // a response's id → its row in usage
-  title: string;
-  titles: [number, string][];
-  topCwds: Set<string>; // directories of the session's own (top-level) records
-  checkouts: Map<string, Checkout | null>; // a subagent's directory outside them → its checkout (null — removed)
-  switched: Map<string, Set<string>>; // the same directory → branches the subagent's git output switched to there
-  written: number[]; // indexes in ev of records with gitBranch as written (in a session's directory)
-  wtDirs: string[]; // the same directories in order of appearance: a record's and a hash's scope k — wtDirs[k - 1]
-  wtBranches: string[][]; // branches of the worktree of scope k (finishWorktrees) — wtBranches[k - 1]
   calls: Call[]; // wait calls (Session.calls)
   perm: boolean | null; // whether tool results carry the permission decision (Session.perm); null — no tool results
 }
 
-/** A commit hash from a tool's output: [ts, hash, scope?] — scope as on a record (Session.ev), absent — the session's. */
-type Hash = [number, string, number?];
-
 const newAcc = (): Acc => ({
-  cwd: null,
   cwds: [],
-  n_human: 0,
   ev: [],
-  prlinks: [],
-  commits: [],
-  listed: [],
-  first_refs: null,
-  first_urls: [],
+  tasks: [],
   usage: [],
   kinds: [],
   mids: new Map(),
-  title: "",
-  titles: [],
-  topCwds: new Set(),
-  checkouts: new Map(),
-  switched: new Map(),
-  written: [],
-  wtDirs: [],
-  wtBranches: [],
   calls: [],
   perm: null,
 });
 
-interface Checkout {
-  root: string;
-  branch: string;
-}
+/** How much of a transcript is read at once. */
+const CHUNK = 1 << 20;
 
 /**
- * The checkout containing dir — its root and branch from its git files, without running git: `.git` is a directory
- * (the main checkout) or a `gitdir:` file (a linked worktree). A detached HEAD — "HEAD"; no such directory (the
- * worktree is already removed) or no checkout above it — null (no branch, neutral).
+ * A transcript's lines, read chunk by chunk: a session's file grows to gigabytes — more than a string holds, — so
+ * neither the file nor its text is ever whole in memory, only the current line.
  */
-function gitCheckout(dir: string): Checkout | null {
-  if (!existsSync(dir)) return null;
-  for (let d = dir; ; d = path.dirname(d)) {
-    const dotGit = path.join(d, ".git");
-    let gitDir: string | null = null;
-    try {
-      if (statSync(dotGit).isDirectory()) gitDir = dotGit;
-      else {
-        const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"));
-        if (m) gitDir = path.resolve(d, m[1]!);
+function* linesOf(file: string): Generator<string> {
+  const fd = openSync(file, "r");
+  try {
+    const chunk = Buffer.allocUnsafe(CHUNK);
+    let head: Buffer[] = []; // the pieces of a line that began in the previous chunks
+    for (let n; (n = readSync(fd, chunk, 0, CHUNK, null)) > 0;) {
+      const read = chunk.subarray(0, n);
+      let from = 0;
+      for (let at; (at = read.indexOf(10, from)) >= 0; from = at + 1) {
+        const tail = read.subarray(from, at);
+        yield (head.length ? Buffer.concat([...head, tail]) : tail).toString();
+        head = [];
       }
-    } catch {
-      /* no .git here — look higher */
+      if (from < n) head.push(Buffer.from(read.subarray(from))); // a copy: the chunk is read into again
     }
-    if (gitDir !== null) {
-      try {
-        const head = readFileSync(path.join(gitDir, "HEAD"), "utf8").trim();
-        return {
-          root: d,
-          branch: /^ref:\s*refs\/heads\/(.+)$/.exec(head)?.[1] ?? "HEAD",
-        };
-      } catch {
-        return null;
-      }
-    }
-    if (path.dirname(d) === d) return null;
+    if (head.length) yield Buffer.concat(head).toString();
+  } finally {
+    closeSync(fd);
   }
-}
-
-/** A subagent's record in its own worktree: its directory isn't one of the session's. */
-const inOwnWorktree = (r: Any, acc: Acc, subagent: boolean) =>
-  subagent && !!r.cwd && !acc.topCwds.has(r.cwd);
-
-/**
- * A record's branch. A subagent working in its own worktree — the branch of that worktree: Claude Code writes into a
- * subagent record's gitBranch the branch of another checkout (#490). The rest — gitBranch as written; it may be the
- * branch of a subagent's worktree too — finishWorktrees.
- */
-function recordBranch(r: Any, acc: Acc, subagent: boolean): string {
-  if (!inOwnWorktree(r, acc, subagent)) return r.gitBranch || "";
-  if (!acc.checkouts.has(r.cwd)) acc.checkouts.set(r.cwd, gitCheckout(r.cwd));
-  return acc.checkouts.get(r.cwd)?.branch ?? "";
-}
-
-/** The scope of a subagent's record in directory dir outside the session's ones: its number k in wtDirs. */
-function wtScope(acc: Acc, dir: string): number {
-  const k = acc.wtDirs.indexOf(dir);
-  return k >= 0 ? k + 1 : acc.wtDirs.push(dir);
-}
-
-/**
- * Subagents' own worktrees after all of the session's transcripts are read; a subagent's directory inside the
- * session's own checkout isn't a worktree.
- *
- * A record in the session's directory on the branch of its subagent's own worktree — without a branch (neutral, #501):
- * Claude Code writes into gitBranch of the session's records — and of a subagent continued there after its worktree
- * was removed — the branch some agent's checkout had last, so a dispatcher's records get its executors' branches. A
- * worktree's branches — the one checked out now and those the subagent's git output switched to there (a removed
- * worktree leaves only the output).
- *
- * The scope of a record and of a hash in its output (#508): a worktree's number among the session's subagent
- * worktrees — directories of one checkout share it; the session's own checkout — none. The scope's branches — the
- * same as above: by them a PR the app bound to the session is the worktree's one.
- */
-function finishWorktrees(acc: Acc): void {
-  const roots = new Set<string>();
-  for (const d of acc.topCwds) {
-    const c = gitCheckout(d);
-    if (c) roots.add(c.root);
-  }
-  const branchesOf = (d: string, c: Checkout | null) =>
-    [...(c ? [c.branch] : []), ...(acc.switched.get(d) ?? [])].filter(
-      (b) => b && b !== "HEAD",
-    );
-  const foreign = new Set<string>();
-  for (const [d, c] of acc.checkouts)
-    if (!(c && roots.has(c.root)))
-      for (const b of branchesOf(d, c)) foreign.add(b);
-  if (foreign.size)
-    for (const i of acc.written)
-      if (foreign.has(acc.ev[i]![1])) acc.ev[i]![1] = "";
-  const keys: string[] = [];
-  const scopes = acc.wtDirs.map((d) => {
-    const c = acc.checkouts.get(d) ?? null;
-    if (c && roots.has(c.root)) return 0;
-    const key = c?.root ?? d;
-    let k = keys.indexOf(key) + 1;
-    if (!k) {
-      k = keys.push(key);
-      acc.wtBranches.push([]);
-    }
-    const bs = acc.wtBranches[k - 1]!;
-    for (const b of branchesOf(d, c)) if (!bs.includes(b)) bs.push(b);
-    return k;
-  });
-  const rescope = (x: Any[], at: number) => {
-    if (x[at] === undefined) return;
-    const k = scopes[x[at] - 1]!;
-    if (k) x[at] = k;
-    else x.length = at;
-  };
-  for (const e of acc.ev) rescope(e, 6);
-  for (const h of [...acc.commits, ...acc.listed]) rescope(h, 2);
 }
 
 function* jsonlRecords(file: string): Generator<Any> {
-  const text = readFileSync(file, "utf8");
-  for (const raw of text.split("\n")) {
+  for (const raw of linesOf(file)) {
     const line = raw.trim();
     if (!line) continue;
     try {
@@ -1436,29 +1134,17 @@ function* jsonlRecords(file: string): Generator<Any> {
   }
 }
 
-/** Commit hashes from a tool's output (at most 60 per output, 5000 per session); scope — of the output's record. */
-function collectHashes(into: Hash[], ts: number, txt: string, scope = 0): void {
-  const seen = new Set<string>();
-  for (const m of txt.matchAll(HASH_RE)) {
-    const h = m[0];
-    if (!seen.has(h) && seen.size < 60 && into.length < 5000) {
-      seen.add(h);
-      into.push(scope ? [ts, h, scope] : [ts, h]);
-    }
-  }
-}
-
 // ----------------------------------------------------------------------------
 // Waits: for input (not the task's time) and of calls (the actual's split, #518)
 // ----------------------------------------------------------------------------
 
-/** A record's input mark (Session.ev[2]): a human prompt; other input — a command, a coordinator's message, an approval. */
+/** A record's input mark (Rec): a human prompt; other input — a command, a coordinator's message, an approval. */
 export const INPUT_HUMAN = 1;
 export const INPUT_OTHER = 2;
 
 /**
  * A wait call: [start, end, kind, agent, slot queue s] — from the tool call to its result, a background command — to the
- * session's notification; kind — WAIT_KINDS[kind - 1]; agent — as on a record (Session.ev[5]).
+ * session's notification; kind — WAIT_KINDS[kind - 1]; agent — as on a record (Rec).
  */
 export type Call = [number, number, number, number, number];
 
@@ -1681,169 +1367,17 @@ function isInput(r: Any, subagent: boolean, first: boolean): boolean {
   return kind === "coordinator" || !r.isMeta;
 }
 
-// Listing: git and gh commands that don't make commits but list them — including someone else's (neighbor worktrees,
-// branches, log, fetch, PRs and issues via the API). The canon says to look at neighbors before work and after a
-// merge, and a fresh hash of someone else's PR in such output close in time to its commit is a false anchor (#134).
-// `gh pr view` isn't a listing: SKILL.md advises printing your PR's commits with it before `est fact`, it's an anchor.
-const LIST_GIT = new Set([
-  "worktree",
-  "branch",
-  "log",
-  "show",
-  "status",
-  "fetch",
-  "switch",
-  "checkout",
-  "rev-parse",
-  "rev-list",
-  "reflog",
-  "for-each-ref",
-  "show-ref",
-  "cherry",
-  "describe",
-  "diff",
-  "ls-remote",
-  "remote",
-  "name-rev",
-  "merge-base",
-  "shortlog",
-  "blame",
-  "ls-files",
-  "ls-tree",
-  "cat-file",
-]);
-const LIST_GH = new Set([
-  "issue",
-  "run",
-  "project",
-  "label",
-  "search",
-  "pr list",
-  "pr checks",
-  "pr status",
-  "pr diff",
-  "repo view",
-  "api",
-]);
-// a shell around a listing: makes no commits; everything else (a script, bun, make…) may commit — not a listing
-const LIST_SHELL = new Set([
-  "cd",
-  "pwd",
-  "echo",
-  "printf",
-  "true",
-  "set",
-  "export",
-  "read",
-  "head",
-  "tail",
-  "grep",
-  "rg",
-  "sed",
-  "awk",
-  "cut",
-  "tr",
-  "sort",
-  "uniq",
-  "wc",
-  "cat",
-  "ls",
-  "column",
-  "jq",
-  "date",
-]);
-// shell keywords (#142): before a command they're stripped, and the command itself is checked (an `if`/`while`
-// condition too); a `for … in …` and `case … in` header isn't a command; closing ones are skipped
-const SHELL_PREFIX = new Set([
-  "do",
-  "then",
-  "else",
-  "elif",
-  "if",
-  "while",
-  "until",
-  "!",
-  "{",
-]);
-const SHELL_SKIP = new Set(["for", "case", "done", "fi", "esac", "}"]);
-
-/**
- * The command is only a git and gh listing (with a shell around it): hashes in its output aren't anchors unless the
- * session made the commit itself.
- */
-function gitListingOnly(cmd: string): boolean {
-  if (/\bmutation\b/.test(cmd)) return false; // a GraphQL mutation may create a commit (createCommitOnBranch)
-  let quotedSub = false;
-  const bare = cmd.replace(
-    /"(?:[^"\\]|\\.)*"|'[^']*'/g,
-    (q) => ((quotedSub ||= q[0] === '"' && /\$\(|`/.test(q)), "''"),
-  );
-  if (quotedSub) return false; // "$(…)" — a command inside quotes is invisible to the parsing
-  let list = false;
-  const segs = bare
-    .replace(/\d*[<>]+&?\s*[^\s;&|()]*/g, " ")
-    .replace(/\$\(|`/g, ";")
-    .split(/&&|\|\||[;|&\n()]/);
-  for (const seg of segs) {
-    const w = seg.trim().split(/\s+/).filter(Boolean);
-    while (
-      w.length &&
-      (SHELL_PREFIX.has(w[0]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]!))
-    )
-      w.shift(); // VAR=… before the command
-    if (!w.length || SHELL_SKIP.has(w[0]!)) continue;
-    if (w[0] === "git") {
-      let i = 1;
-      while (i < w.length && w[i]!.startsWith("-"))
-        i += w[i] === "-C" || w[i] === "-c" ? 2 : 1;
-      if (!LIST_GIT.has(w[i] ?? "")) return false;
-      list = true;
-    } else if (w[0] === "gh") {
-      if (!LIST_GH.has(w[1] ?? "") && !LIST_GH.has(`${w[1]} ${w[2]}`))
-        return false;
-      if (w[1] === "api" && w.some((x) => /^(-X|--method)/.test(x)))
-        return false; // PUT contents — a commit
-      list = true;
-    } else if (!LIST_SHELL.has(w[0]!)) return false;
-  }
-  return list;
-}
-
-/**
- * Listing hashes become anchors only if the same commit is in the session's own outputs (git commit, push, a script):
- * an own commit in `git log` extends the window, someone else's in `git worktree list` doesn't link. Then — by time.
- * Own — in the same checkout (#508): a commit a subagent made in its own worktree doesn't make the session's listing of
- * it an anchor, and the other way round.
- */
-function finishCommits(acc: Acc): void {
-  const key = (c: Hash) => `${c[2] ?? 0}:${c[1].slice(0, 7)}`;
-  const own = new Map<string, string[]>();
-  for (const c of acc.commits)
-    own.set(key(c), [...(own.get(key(c)) ?? []), c[1]]);
-  for (const c of acc.listed)
-    if (hashMatches(c[1], own.get(key(c)) ?? [])) acc.commits.push(c);
-  acc.commits.sort(byTs);
-}
-
 /**
  * Parse one jsonl (a session or its subagent) into the shared accumulator acc.
  *
  * Subagents (<sid>/subagents/**\/*.jsonl — Agent/Workflow) are part of the same session: their records go into the
- * timeline and give commit anchors, but the "human" prompts in them are assignments from the orchestrator, not from a
- * human, so n_human and the first prompt are taken only from the top level. On the other hand, a subagent's
- * assignment names the task ("Task #N (epic #M)", "#N" or an issue URL — taskHintIn): all records of that subagent
- * get the hint hint=N — this way the work of parallel subagents in a workflow is linked to their own tasks instead of
- * being split by commit order. agent — 0 for the session itself, k for the k-th subagent: the number goes into the
- * record, by it the actual computes task fan-out.
+ * timeline, but the "human" prompts in them are assignments from the orchestrator, not from a human. A subagent's
+ * assignment names its task ("Task #N (epic #M)", "#N" or an issue URL — taskHintIn): all of its records go to that task
+ * (taskOf). agent — 0 for the session itself, k for the k-th subagent: the number goes into the record.
  */
 function scanJsonl(file: string, acc: Acc, agent: number): void {
   const subagent = agent > 0;
-  const commitToolIds = new Set<string>();
-  const listingToolIds = new Set<string>();
-  let hint = ""; // task hint for subagent records: "N" or "owner/repo#N"
-  let hintDone = !subagent;
-  let pending: string[] = []; // renames without a time: the time comes from the next record
-  let lastTs: number | null = null;
+  let assigned = !subagent; // the subagent's assignment is read
   // tool calls: id → start, the wait kind (waitKind), the tool, whether it went to the background; a background
   // command's task id → its call id (the notification may name only the task)
   const calls = new Map<
@@ -1875,44 +1409,7 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
   for (const r of jsonlRecords(file)) {
     const t = r.type;
     const ts = r.timestamp ? parseTs(r.timestamp) : null;
-    if (acc.cwd === null && r.cwd) acc.cwd = r.cwd;
     if (r.cwd && !acc.cwds.includes(r.cwd)) acc.cwds.push(r.cwd);
-    if (r.cwd && !subagent) acc.topCwds.add(r.cwd);
-    if (t === "custom-title" && !subagent) {
-      // the session name by the "#<number> <task name>" convention links records to the task from the moment of the
-      // rename (the first one — from the session start); Claude Code writes it without a time
-      // Claude Code repeats the record during the session — only a change of name opens a period
-      const title = String(r.customTitle || "");
-      const prev = pending.length
-        ? pending[pending.length - 1]
-        : acc.titles.length
-          ? acc.titles[acc.titles.length - 1]![1]
-          : null;
-      acc.title = title;
-      if (title === prev) continue;
-      if (ts !== null) acc.titles.push([ts, title]);
-      else pending.push(title);
-      continue;
-    }
-    if (ts !== null) {
-      for (const title of pending) acc.titles.push([ts, title]);
-      pending = [];
-      lastTs = ts;
-    }
-    if (t === "pr-link") {
-      const pr = r.prNumber;
-      // a PR number without a repository is ambiguous: each repository has its own numbers
-      const prRepo = String(
-        r.prRepository ||
-          /github\.com\/([^/\s]+\/[^/\s]+)\/pull\//.exec(
-            String(r.prUrl ?? ""),
-          )?.[1] ||
-          "",
-      );
-      if (ts && Number.isInteger(pr))
-        acc.prlinks.push(prRepo ? [ts, pr, prRepo] : [ts, pr]);
-      continue;
-    }
     // a background command's notification enters the session's queue when the command ends — the end of its call; the
     // session may take it later or absorb it mid-turn without a record of its own
     if (
@@ -1925,7 +1422,6 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
     if (t !== "user" && t !== "assistant") continue;
     if (ts === null) continue;
     const human = !subagent && isHumanPrompt(r);
-    if (human) acc.n_human++;
     const msg = r.message ?? {};
     const content = msg.content;
     // A wait for input ends with this record (#518): a human prompt; a user record that isn't a tool result and isn't a
@@ -1953,12 +1449,12 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
       }
       firstUser = false;
     }
-    if (!hintDone && t === "user") {
+    if (!assigned && t === "user") {
       // a subagent's first prompt is the assignment from the orchestrator
       const txt = textOfContent(content);
       if (txt.trim()) {
-        hintDone = true;
-        hint = taskHintIn(txt);
+        assigned = true;
+        acc.tasks[agent - 1] = taskHintIn(txt);
       }
     }
     // Tokens: usage is duplicated on every record of one response (per content block) —
@@ -2000,33 +1496,13 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
     }
     const kindRow =
       t === "assistant" && msg.id ? acc.mids.get(msg.id) : undefined; // the response's usage row: its calls' kinds
-    const ownWt = inOwnWorktree(r, acc, subagent);
-    const scope = ownWt ? wtScope(acc, r.cwd) : 0;
-    if (!ownWt) acc.written.push(acc.ev.length);
-    acc.ev.push([
-      ts,
-      recordBranch(r, acc, subagent),
-      input,
-      hint,
-      uidx,
-      agent,
-      ...(scope ? [scope] : []),
-    ]);
-    if (human && acc.first_refs === null) {
-      const txt = promptText(content);
-      acc.first_refs = refsIn(txt);
-      acc.first_urls = urlsIn(txt);
-    }
+    acc.ev.push([ts, input, uidx, agent]);
     if (!Array.isArray(content)) continue;
     for (const b of content) {
       if (!b || typeof b !== "object") continue;
       if (t === "assistant" && b.type === "tool_use") {
         const cmd =
           b.input && typeof b.input === "object" ? b.input.command : null;
-        if (typeof cmd === "string" && cmd.includes("git commit"))
-          commitToolIds.add(b.id);
-        if (typeof cmd === "string" && gitListingOnly(cmd))
-          listingToolIds.add(b.id);
         if (b.id)
           calls.set(b.id, {
             at: ts,
@@ -2041,15 +1517,7 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
         if (kindRow !== undefined)
           acc.kinds[kindRow]! |= kindBit(callKind(String(b.name ?? ""), cmd));
       } else if (t === "user" && b.type === "tool_result") {
-        // Hashes are taken from ANY tool_result, not only after `git commit`: a commit is often made by
-        // a script (checks + commit + push), and the hash surfaces in its output. False anchors (old
-        // hashes from git log) are cut off by ANCHOR_TOLERANCE — the hash must appear close in time to the
-        // commit's authoredDate; fresh foreign ones from a git listing (neighbor worktrees) — by finishCommits.
-        let txt = textOfContent(b.content);
         const tur = r.toolUseResult;
-        if (tur && typeof tur === "object")
-          txt +=
-            "\n" + String(tur.stdout ?? "") + "\n" + String(tur.stderr ?? "");
         // a wait call ends with its result; a command that went to the background — with its notification (notified)
         const call = calls.get(b.tool_use_id);
         const bgId =
@@ -2060,32 +1528,15 @@ function scanJsonl(file: string, acc: Acc, agent: number): void {
           if (bgId) bgTask.set(bgId, b.tool_use_id);
         } else if (call) {
           calls.delete(b.tool_use_id);
-          if (call.kind)
-            acc.calls.push([call.at, ts, call.kind, agent, slotWaitIn(txt)]);
-        }
-        if (
-          !commitToolIds.has(b.tool_use_id) &&
-          !txt.includes("git") &&
-          txt.length > 20000
-        )
-          continue; // huge output without git — don't spend time on it
-        collectHashes(
-          listingToolIds.has(b.tool_use_id) ? acc.listed : acc.commits,
-          ts,
-          txt,
-          scope,
-        );
-        if (ownWt) {
-          const set = acc.switched.get(r.cwd) ?? new Set<string>();
-          for (const br of gitBranchesIn(txt)) set.add(br);
-          if (set.size) acc.switched.set(r.cwd, set);
+          if (!call.kind) continue;
+          let txt = textOfContent(b.content);
+          if (tur && typeof tur === "object")
+            txt += `\n${tur.stdout ?? ""}\n${tur.stderr ?? ""}`;
+          acc.calls.push([call.at, ts, call.kind, agent, slotWaitIn(txt)]);
         }
       }
     }
   }
-  // a rename at the very end: there are no records after it
-  for (const title of pending)
-    acc.titles.push([lastTs === null ? 0 : lastTs + 1, title]);
 }
 
 /** A session's subagent transcripts: <dir>/<sid>/subagents/**\/*.jsonl. */
@@ -2108,38 +1559,22 @@ export function parseSessionFile(file: string): Session {
   scanJsonl(file, acc, 0);
   const subs = subagentFiles(file);
   for (const [k, sf] of subs.entries()) {
+    acc.tasks.push("");
     try {
       scanJsonl(sf, acc, k + 1);
     } catch {
       continue;
     }
   }
-  finishWorktrees(acc); // before sorting: written holds indexes in scan order
   acc.ev.sort(byTs);
-  acc.prlinks.sort(byTs);
-  finishCommits(acc);
   return {
     sid: path.basename(file).slice(0, -6),
-    cwd: acc.cwd,
     cwds: acc.cwds,
-    n_human: acc.n_human,
     ev: acc.ev,
-    prlinks: acc.prlinks,
-    commits: acc.commits,
-    first_refs: acc.first_refs ?? [],
-    first_urls: acc.first_urls,
+    tasks: acc.tasks,
     usage: acc.usage,
     ...kindsOf(acc),
-    title: acc.title,
-    title_refs: refsIn(acc.title),
-    title_urls: urlsIn(acc.title),
-    title_hist: acc.titles,
-    n_subagents: subs.length,
-    agents: subs.map((f) => path.basename(f, ".jsonl")),
-    ...(acc.wtBranches.length ? { wt_branches: acc.wtBranches } : {}),
     ...callsOf(acc),
-    source: "claude",
-    routine: acc.n_human < 3 && !acc.prlinks.length && !acc.commits.length,
   };
 }
 
@@ -2153,44 +1588,18 @@ const callsOf = (acc: Acc): Pick<Session, "calls" | "perm"> => ({
   ...(acc.perm !== null ? { perm: acc.perm } : {}),
 });
 
-/**
- * Branches git switched to in this output, in order: `Switched to branch 'x'`, a commit line `[x abc1234]` or the
- * flow's rename `+ branch <old> → x` (`github task status --branch`; the same line — renameBranch in
- * skills/github/scripts/github.ts).
- */
-function gitBranchesIn(txt: string): string[] {
-  const re =
-    /Switched to (?:a new )?branch '([^']+)'|^\[([^\s\]]+)(?: \(root-commit\))? [0-9a-f]{7,40}\]|^\+ branch \S+ → (\S+)/gm;
-  return [...txt.matchAll(re)].map((m) => (m[1] ?? m[2] ?? m[3])!);
-}
-
-/** Session key in the "Actual" marker (iv) and in output — 8 chars of the id, the UUID start. */
-export const sidKey = (sid: string) => sid.slice(0, 8);
-
-/**
- * Key of an agent's intervals in the "Actual" marker: the session itself — sidKey, a subagent — `sidKey:<the end of
- * its id>`. Parallel subagents of one session work at the same time, so double counting is within one agent (#490);
- * a marker written before that has one key for the whole session.
- */
-export function agentKey(
-  s: Pick<Session, "sid" | "agents">,
-  agent: number,
-): string {
-  if (!agent) return sidKey(s.sid);
-  return `${sidKey(s.sid)}:${(s.agents?.[agent - 1] ?? String(agent)).slice(-8)}`;
-}
+/** Session key in output — 8 chars of the id, the UUID start. */
+const sidKey = (sid: string) => sid.slice(0, 8);
 
 /**
  * A session belongs to the repository if at least one of its records was made in its directory (or a worktree
  * inside): sessions are also started outside the project and then moved into it.
  */
 export function inRepo(s: Session, paths: string[]): boolean {
-  const cwds = s.cwds?.length ? s.cwds : [s.cwd];
-  return cwds.some((c) => cwdMatches(c, paths));
+  return !s.cwds.length || s.cwds.some((c) => cwdMatches(c, paths)); // no directory in the records — don't discard
 }
 
-function cwdMatches(cwd: string | null | undefined, paths: string[]): boolean {
-  if (!cwd) return true; // unknown — don't discard
+function cwdMatches(cwd: string, paths: string[]): boolean {
   return paths.some(
     (p) => cwd === p || cwd.startsWith(p.replace(/\/+$/, "") + "/"),
   );
@@ -2207,10 +1616,6 @@ function sessionMtime(file: string): number {
     }
   }
   return m;
-}
-
-function transcriptFiles(repo: Repo): string[] {
-  return transcriptFilesIn(repo.paths);
 }
 
 /** Claude Code transcripts by work directory: ~/.claude/projects/<path-with-dashes>*\/*.jsonl. */
@@ -2251,75 +1656,6 @@ function transcriptFilesWhere(
 }
 
 /**
- * Transcript directory of the Claude app's temp folder (`…/Claude/scratch-workspaces/…`): a session without a chosen
- * folder works there. Having moved into a repository (change_directory), it keeps writing its transcript there until
- * the app moves it into the repository's directory — already after the task is closed.
- */
-const isScratchDir = (dir: string) => dir.includes("-scratch-workspaces-");
-
-/**
- * Repository name `owner/name` in text: in a URL, a pr-link, `git push` output (`…/owner/name.git`), but not as part
- * of another name.
- */
-const slugRe = (slug: string) =>
-  new RegExp(
-    `(?<![\\w.-])${reEscape(slug)}(?![\\w-]|\\.(?!git\\b)[\\w-])`,
-    "i",
-  );
-
-/**
- * Guest sessions: transcripts from other registry repositories' directories and the app's temp folders in which (or
- * in whose subagents) the task repository's name occurs — a conversation in one repository grew into a task of
- * another, a session without a folder moved into the task's repository. Without the repository's name there's no work
- * on its task there: a commit, push, PR and issue URL name it. The index is by mtime (indexFile), the text is read
- * once.
- */
-export function guestTranscripts(
-  slug: string,
-  ownPaths: string[],
-  otherPaths: string[],
-  projectsDir = PROJECTS_DIR,
-  indexFile?: string,
-): string[] {
-  const own = new Set(transcriptFilesIn(ownPaths, projectsDir));
-  const re = slugRe(slug);
-  const idx = indexFile
-    ? loadJson<Record<string, { mtime: number; hit: boolean }>>(indexFile, {})
-    : {};
-  let changed = false;
-  const out: string[] = [];
-  for (const f of uniqSortedStrs(
-    transcriptFilesIn(otherPaths, projectsDir).concat(
-      transcriptFilesWhere(isScratchDir, projectsDir),
-    ),
-  )) {
-    if (own.has(f)) continue;
-    let m: number;
-    try {
-      m = sessionMtime(f);
-    } catch {
-      continue;
-    }
-    let c = idx[f];
-    if (!c || !sameMtime(c.mtime, m)) {
-      const hit = [f, ...subagentFiles(f)].some((x) => {
-        try {
-          return re.test(readFileSync(x, "utf8"));
-        } catch {
-          return false;
-        }
-      });
-      c = { mtime: m, hit };
-      idx[f] = c;
-      changed = true;
-    }
-    if (c.hit) out.push(f);
-  }
-  if (indexFile && changed) saveJson(indexFile, idx);
-  return out;
-}
-
-/**
  * The session pin: `owner/repo#N` — the task, anything else — not a pin. github has the same parse: it imports no other
  * skill (tests/standards/scripts/skill-imports, tests/standards/scripts/session-pin).
  */
@@ -2355,19 +1691,39 @@ export function loadPins(dir = PINS_DIR): Map<string, string> {
   return out;
 }
 
+/** The tasks dispatchers handed out to their subagents: the session's id and `owner/repo#N`, a pair per line of HANDOUTS_DIR. */
+function loadHandouts(dir = HANDOUTS_DIR): [string, string][] {
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((f) => f.endsWith(".tasks"));
+  } catch {
+    return [];
+  }
+  return names.flatMap((f) =>
+    readFileSync(path.join(dir, f), "utf8")
+      .split("\n")
+      .flatMap((l): [string, string][] => {
+        const task = sessionPin(l.trim().split(" ")[0]!);
+        return task
+          ? [[path.basename(f, ".tasks"), `${task.slug}#${task.number}`]]
+          : [];
+      }),
+  );
+}
+
 /**
- * Transcripts of sessions pinned to the repository's tasks — in any ~/.claude/projects directory: a pin names the
- * session by id, and the id is its transcript's file name. A session started outside registry directories is found
- * too.
+ * Transcripts of the sessions linked to the repository's tasks — by a pin (loadPins) or a hand-out (loadHandouts) — in
+ * any ~/.claude/projects directory: both name the session by id, and the id is its transcript's file name. A session
+ * started outside registry directories is found too.
  */
-export function pinnedTranscripts(
+export function linkedTranscripts(
   slug: string,
-  pins: Map<string, string>,
+  links: Iterable<[string, string]>,
   projectsDir = PROJECTS_DIR,
 ): string[] {
   const prefix = slug.toLowerCase() + "#";
   const sids = new Set(
-    [...pins]
+    [...links]
       .filter(([, task]) => task.toLowerCase().startsWith(prefix))
       .map(([sid]) => sid),
   );
@@ -2379,33 +1735,10 @@ export function pinnedTranscripts(
 }
 
 /**
- * The repository's sessions from parsed transcripts: from its directories, guests and those pinned to its tasks. A
- * pinned one isn't discarded as a routine (few prompts, no PR or commits) and isn't marked a guest: `task status` named
- * its task.
+ * The repository's sessions from parsed transcripts by file: from its directories and those pinned to its tasks
+ * (`pinned` — their files).
  */
 export function selectSessions(
-  parsed: Record<string, Session>,
-  paths: string[],
-  guests: Set<string>,
-  pinned: Set<string>,
-): Session[] {
-  const sessions: Session[] = [];
-  for (const [f, s] of Object.entries(parsed)) {
-    if (!s.ev.length) continue;
-    if (pinned.has(f)) sessions.push(s);
-    else if (s.routine) continue;
-    else if (inRepo(s, paths)) sessions.push(s);
-    else if (guests.has(f)) sessions.push({ ...s, guest: true });
-  }
-  return sessions;
-}
-
-/**
- * Sessions for a period summary: all from the repository's directories — including short ones without commits and
- * PRs, which the actual discards as routines — and those pinned to its tasks. No guests: their work is in their own
- * repository, here it's only a mention.
- */
-export function selectPeriodSessions(
   parsed: Record<string, Session>,
   paths: string[],
   pinned: Set<string>,
@@ -2415,11 +1748,10 @@ export function selectPeriodSessions(
     .map(([, s]) => s);
 }
 
-/** The repository's parsed transcripts by file, and which of them are guests and pinned. */
+/** The parsed sessions: the repository's own (selectSessions) and other repositories' that handed its tasks out. */
 interface Parsed {
-  all: Record<string, Session>;
-  guests: Set<string>;
-  pinned: Set<string>;
+  own: Session[];
+  handed: Session[];
 }
 
 /** Transcript parsing with an mtime cache (incremental). */
@@ -2432,20 +1764,13 @@ function loadSessions(repo: Repo): Parsed {
   const cache = loadJson<Record<string, Session>>(file, {});
   const out: Record<string, Session> = {};
   let changed = false;
-  const guests = new Set(
-    guestTranscripts(
-      repo.full,
-      repo.paths,
-      repo.otherPaths,
-      PROJECTS_DIR,
-      path.join(repo.cacheDir, "guest-index.json"),
-    ),
-  );
-  const pinned = new Set(pinnedTranscripts(repo.full, repo.pins()));
-  const files = uniqSortedStrs(
-    transcriptFiles(repo).concat([...guests], [...pinned]),
-  );
-  for (const f of files) {
+  const pinned = new Set(linkedTranscripts(repo.full, repo.pins()));
+  const dispatchers = linkedTranscripts(repo.full, loadHandouts());
+  for (const f of uniqSortedStrs([
+    ...transcriptFilesIn(repo.paths),
+    ...pinned,
+    ...dispatchers,
+  ])) {
     let mtime: number;
     try {
       mtime = sessionMtime(f);
@@ -2473,11 +1798,20 @@ function loadSessions(repo: Repo): Parsed {
     Object.keys(cache).length === Object.keys(out).length &&
     Object.keys(cache).every((k) => k in out);
   if (changed || !same) saveJson(file, out);
-  return { all: out, guests, pinned };
+  const own = selectSessions(out, repo.paths, pinned);
+  const handed = dispatchers
+    .map((f) => out[f])
+    .filter((s): s is Session => !!s && !own.includes(s))
+    // another repository's session: a number without a repository in its assignment isn't our task (taskOf)
+    .map((s) => ({
+      ...s,
+      tasks: s.tasks.map((t) => (t.includes("#") ? t : "")),
+    }));
+  return { own, handed };
 }
 
 // ----------------------------------------------------------------------------
-// Linking a task to PRs/commits
+// The task's PRs and closing commits — what it shipped, in the comment
 // ----------------------------------------------------------------------------
 
 /** Task branch by the canon — `[<area>/]<type>/<N>-<slug>`: type (lowercase) and number, otherwise null. */
@@ -2519,19 +1853,6 @@ export function branchHasIssue(
     }
   }
   return false;
-}
-
-/**
- * Task number from a branch: <type>/N-slug (convention) or issue-N / issues/N.
- * Bare numbers elsewhere (release/2026-09) aren't counted as a number.
- */
-export function branchIssueNumber(
-  branch: string | null | undefined,
-): number | null {
-  const conv = taskBranch(branch);
-  if (conv) return conv.issue;
-  const m2 = /(?:^|[/_-])issues?[/_-]?(\d{1,6})(?:$|[/_-])/i.exec(branch || "");
-  return m2 ? parseInt(m2[1]!, 10) : null;
 }
 
 /** Task type from a <type>/N-slug branch, if the branch follows the convention. */
@@ -2652,8 +1973,8 @@ export function resolveLinks(
     else if (mention.test(p.body)) add(weak, num, "mention in the PR body");
   }
   for (const num of strong.keys()) weak.delete(num);
-  // A mention in a PR that closes other tasks is someone else's work: otherwise a task without its own PR gets its
-  // time (with splitting, though that task's actual is already recorded) and the type from its branch.
+  // A mention in a PR that closes other tasks is someone else's work: otherwise a task without its own PR gets that PR,
+  // its diff and the type from its branch.
   for (const num of [...weak.keys()]) {
     const p = repo.pr(num);
     if (p && p.closing.length && !p.closing.includes(n)) weak.delete(num);
@@ -2688,53 +2009,20 @@ function diffSize(pr: PR): number {
   return pr.additions + pr.deletions;
 }
 
-const ANCHOR_TOLERANCE = 30 * 60; // a hash in tool output must be close in time to the commit's authoredDate
-
-/** Index: the first 7 chars of an oid → [(oid, pr_number, authoredDate)] for prefix checks. */
-function oidIndex(
-  prs: Map<number, PR>,
-): Map<string, [string, number, number | null][]> {
-  const idx = new Map<string, [string, number, number | null][]>();
-  for (const [num, p] of prs) {
-    for (const c of p.commits) {
-      const k = c.oid.slice(0, 7);
-      if (!idx.has(k)) idx.set(k, []);
-      idx.get(k)!.push([c.oid, num, c.at]);
-    }
-  }
-  return idx;
-}
-
-const near = (ts: number, at: number | null) =>
-  at === null || at === undefined || Math.abs(ts - at) <= ANCHOR_TOLERANCE;
-
-/** Short hash h is a prefix of one of oids (or vice versa). */
-export function hashMatches(h: string, oids: Iterable<string>): boolean {
-  for (const o of oids) if (o.startsWith(h) || h.startsWith(o)) return true;
-  return false;
-}
-
-export interface Shared {
-  unit: string;
-  with: number[];
-  k: number;
-}
-
 export interface Detail {
   sid: string;
-  src: string;
   start: number;
   hours: number;
   prompts: number;
+  /** The records by what links them to the task: `pin` — the session's pin, `subagent` — the assignment. */
   rules: Record<string, number>;
-  branches: Record<string, number>;
 }
 
 export interface Fact {
   issue: number;
   h: number | null;
-  h_raw?: number | null;
   wall: number | null;
+  /** `none` — no session works on the task; `partial` — an epic with a subtask without an actual. */
   cov: "full" | "partial" | "none";
   sessions: number;
   prompts: number;
@@ -2747,15 +2035,11 @@ export interface Fact {
   ctx_end?: number; // context of the last top-level turn of the latest session
   kinds?: Record<CallKind, number>; // the turns by kind (CALL_KINDS, turnKinds): a turn of several — an equal share each
   rewrites?: number; // turns that rewrote the cache after a pause longer than its TTL (cacheRewrites)
-  rewrite_tok?: number; // the tokens they wrote again — by a shared PR's share, like the tokens
+  rewrite_tok?: number; // the tokens they wrote again
   prs: number[];
   commits: number;
   diff: number;
   diff_na?: boolean;
-  shared: Shared[];
-  first?: number | null;
-  last?: number | null;
-  intervals: [number, number][];
   details: Detail[];
   tok: Any;
   title?: string;
@@ -2764,12 +2048,8 @@ export interface Fact {
   type?: string | null;
   closers?: string[];
   epic?: boolean;
-  is_pr?: boolean;
   subtasks?: Any[];
   sub_missing?: number;
-  iv?: Record<string, [number, number][]>; // intervals by session (sid, 8 chars) — into the "Actual" marker
-  taken?: { issue: number; h: number }[]; // not counted: already in another task's recorded actual
-  overlap?: { issue: number; h: number }[]; // counted (pinning, branch, subagent, commit), but also in someone else's actual
   waits?: Waits; // the actual's split by waits, minutes (#518); absent — no time or an epic
   perm_unknown?: number; // linked sessions whose transcript doesn't tell a wait for the user's approval apart
 }
@@ -2800,12 +2080,11 @@ export function agentTime(
   j: number,
   gap: number,
 ): boolean {
-  const ev = s.ev;
-  if (j < 0 || ev[i]![2]) return false;
-  const a = ev[j]![0] as number;
-  const b = ev[i]![0] as number;
+  if (j < 0) return false;
+  const [b, input, , k] = s.ev[i]!;
+  const a = s.ev[j]![0];
+  if (input) return false;
   if (b - a <= gap) return true;
-  const k = ev[i]![5] ?? 0;
   return (s.calls ?? []).some(
     (c) => c[3] === k && c[0] <= a + 1 && b <= c[1] + 1,
   );
@@ -2820,7 +2099,7 @@ export function splitWaits(
 ): Waits | null {
   const total = ivTotal(all);
   if (total <= 0 || h <= 0) return null;
-  const min = (sec: number) => round1((sec / total) * h * 60); // seconds of the union → minutes of the actual (with shares)
+  const min = (sec: number) => round1((sec / total) * h * 60); // seconds of the union → minutes of the actual
   let taken: [number, number][] = [];
   const own = byKind.map((iv) => {
     const x = subtractIntervals(intersectIntervals(iv, all), taken);
@@ -2842,17 +2121,14 @@ export function splitWaits(
   };
 }
 
-type Anchor = [number, string, string, number, number]; // (ts, own|foreign, pr|commit, share, scope)
-
 /**
  * For each record of the timeline — the index of the previous record of the same agent (the session itself or one
  * subagent), -1 — none. An interval of active time pairs records of one agent: parallel subagents' records interleave
  * in the session's timeline, and a neighbor there is usually another agent's (#490).
  */
-function prevOfSameAgent(ev: Any[][]): number[] {
+function prevOfSameAgent(ev: Rec[]): number[] {
   const last = new Map<number, number>();
-  return ev.map((e, i) => {
-    const agent: number = e[5] ?? 0;
+  return ev.map(([, , , agent], i) => {
     const prev = last.get(agent) ?? -1;
     last.set(agent, i);
     return prev;
@@ -2876,12 +2152,11 @@ export function cacheRewrites(
 ): Map<number, number> {
   const out = new Map<number, number>();
   const lastReq = new Map<number, number>(); // agent → its previous turn's request
-  s.ev.forEach((e, i) => {
-    const u = e.length > 4 && e[4] >= 0 ? s.usage?.[e[4]] : undefined;
+  s.ev.forEach(([ts, , uidx, agent], i) => {
+    const u = s.usage[uidx];
     if (!u) return;
-    const agent: number = e[5] ?? 0;
     const j = prev[i]!;
-    const req: number = j >= 0 ? s.ev[j]![0] : e[0];
+    const req = j >= 0 ? s.ev[j]![0] : ts;
     const was = lastReq.get(agent);
     lastReq.set(agent, req);
     if (was === undefined) return;
@@ -2893,21 +2168,30 @@ export function cacheRewrites(
 }
 
 /**
- * Time window for linking: [a, z] (z exclusive if zOpen), only branch br (null — any one that isn't foreign)
- * or a neutral one; rule — "anchor" (own PR/commit) or "title" / "prompt" (the task is named in the session
- * name or in the first prompt — a weak link: it yields to an already recorded actual of another task); scope — only
- * records of the k-th subagent worktree (0 — any record).
+ * The task a session's agent works on — `owner/repo#N` in lower case: a subagent's — the one its assignment names
+ * (Session.tasks), otherwise the task the session is pinned to (`pin`); neither — null. The assignment is first: a
+ * dispatcher's or a pinned session's executor of another task has the session's id and so its pin (#546). An assignment
+ * without a repository — a task of the pin's repository, without a pin — of `repo`, where the session works. An agent has
+ * one task, so no record goes into two actuals.
  */
-interface Win {
-  a: number;
-  z: number;
-  zOpen: boolean;
-  br: string | null;
-  w: number;
-  rule: string;
-  scope: number;
+export function taskOf(
+  s: Pick<Session, "tasks">,
+  agent: number,
+  pin: string | undefined,
+  repo: string,
+): string | null {
+  const named = agent > 0 ? s.tasks[agent - 1] : "";
+  if (!named) return pin?.toLowerCase() ?? null;
+  const task = named.includes("#")
+    ? named
+    : `${pin?.split("#")[0] ?? repo}#${named}`;
+  return task.toLowerCase();
 }
 
+/**
+ * The task's actual: the time, turns and tokens of the agents that work on it (taskOf) in the repository's sessions; the
+ * PRs and closing commits give only what the task shipped — the list, the commits and the diff.
+ */
 export function computeFact(
   repo: FactRepo,
   number: number,
@@ -2915,644 +2199,114 @@ export function computeFact(
   closers: Closer[],
   gapMin = 30,
 ): Fact {
-  const prsAll = repo.prs();
-  const openPrs = repo.openPrs().items;
-  const cidx = repo.closers();
-  const sessions = repo.sessions();
-  const neutral = repo.neutralBranches();
-  const pins = repo.pins?.() ?? new Map<string, string>();
-  const gap = gapMin * 60.0;
+  const gap = gapMin * 60;
+  const pins = repo.pins();
+  const task = `${repo.full}#${number}`.toLowerCase();
 
-  const ourPrs = new Set(prObjs.map((p) => p.number));
-
-  // --- the task's "units" (PR, closing commit) and their share: one PR/commit for k tasks → 1/k ----------
-  const issuesOfPr = (num: number) => {
-    const s = new Set<number>([
-      ...(prsAll.get(num)?.closing ?? []),
-      ...(cidx.pr[String(num)] ?? []),
-    ]);
-    s.add(number);
-    return s;
-  };
-  const issuesOfOid = (oid: string) => {
-    const s = new Set<number>(cidx.oid[oid]?.issues ?? []);
-    s.add(number);
-    return s;
-  };
-  const others = (s: Set<number>) =>
-    [...s].filter((x) => x !== number).sort((a, b) => a - b);
-
-  const shared: Shared[] = [];
-  const prW = new Map<number, number>();
-  for (const p of prObjs) {
-    const iss = issuesOfPr(p.number);
-    prW.set(p.number, 1.0 / iss.size);
-    if (iss.size > 1)
-      shared.push({ unit: `PR #${p.number}`, with: others(iss), k: iss.size });
-  }
-  const ourBranches = new Map<string, number>(); // branch → share
-  for (const p of prObjs) {
-    if (p.headRefName)
-      ourBranches.set(
-        p.headRefName,
-        Math.max(ourBranches.get(p.headRefName) ?? 0, prW.get(p.number)!),
-      );
-  }
-  for (const p of Object.values(openPrs)) {
-    if (
-      p.closing.includes(number) &&
-      p.headRefName &&
-      !ourBranches.has(p.headRefName)
-    )
-      ourBranches.set(p.headRefName, 1.0);
-  }
-  const ourOid = new Map<string, [number | null, number]>(); // oid → (authoredDate, share)
-  for (const p of prObjs)
-    for (const c of p.commits) ourOid.set(c.oid, [c.at, prW.get(p.number)!]);
-  for (const c of closers) {
-    const iss = issuesOfOid(c.oid);
-    ourOid.set(c.oid, [c.at, 1.0 / iss.size]);
-    if (iss.size > 1)
-      shared.push({
-        unit: locale.fill(projectNames().est.fact.commitUnit, {
-          oid: c.oid.slice(0, 7),
-        }),
-        with: others(iss),
-        k: iss.size,
-      });
-  }
-
-  const idx = oidIndex(prsAll); // commits of merged PRs (foreign anchors)
-  const foreignClosers = new Map<string, [string, number | null][]>(); // closing commits of other issues: prefix → [(oid, at)]
-  for (const [oid, info] of Object.entries(cidx.oid)) {
-    if (!(info.issues ?? []).includes(number) && !ourOid.has(oid)) {
-      const k = oid.slice(0, 7);
-      if (!foreignClosers.has(k)) foreignClosers.set(k, []);
-      foreignClosers.get(k)!.push([oid, info.at ?? null]);
-    }
-  }
-  const branch2prs = new Map<string, Set<number>>();
-  for (const [num, p] of prsAll) {
-    if (p.headRefName) {
-      if (!branch2prs.has(p.headRefName))
-        branch2prs.set(p.headRefName, new Set());
-      branch2prs.get(p.headRefName)!.add(num);
-    }
-  }
-  for (const [num, p] of Object.entries(openPrs)) {
-    if (p.headRefName && !p.closing.includes(number)) {
-      if (!branch2prs.has(p.headRefName))
-        branch2prs.set(p.headRefName, new Set());
-      branch2prs.get(p.headRefName)!.add(-Number(num)); // an open PR: definitely not ours
-    }
-  }
-
-  const isNeutral = (b: string) => b === "" || b === "HEAD" || neutral.has(b);
-  const isOurBranch = (b: string) =>
-    !!b && !isNeutral(b) && (ourBranches.has(b) || branchHasIssue(b, number));
-  const branchW = (b: string) => ourBranches.get(b) ?? 1.0;
-  const isForeignBranch = (b: string) => {
-    if (!b || isNeutral(b) || isOurBranch(b)) return false;
-    const nums = branch2prs.get(b);
-    if (nums && nums.size && ![...nums].some((x) => ourPrs.has(x))) return true;
-    const bi = branchIssueNumber(b);
-    return bi !== null && bi !== number;
-  };
-
-  /**
-   * (own/foreign/neutral, share); a hash is an anchor only close in time to the commit date
-   * (git commit output can also contain foreign hashes — from git log, rebase etc.).
-   */
-  const hashClass = (h: string, ts: number): [string, number] => {
-    for (const [oid, [at, w]] of ourOid)
-      if ((oid.startsWith(h) || h.startsWith(oid)) && near(ts, at))
-        return ["own", w];
-    for (const [oid, num, at] of idx.get(h.slice(0, 7)) ?? [])
-      if (
-        (oid.startsWith(h) || h.startsWith(oid)) &&
-        !ourPrs.has(num) &&
-        near(ts, at)
-      )
-        return ["foreign", 0.0];
-    for (const [oid, at] of foreignClosers.get(h.slice(0, 7)) ?? [])
-      if ((oid.startsWith(h) || h.startsWith(oid)) && near(ts, at))
-        return ["foreign", 0.0];
-    return ["neutral", 0.0];
-  };
-
-  const intervals: [number, number][] = []; // (a, b) without weight — for the union across sessions
-  const tok = { in: 0.0, out: 0.0, cw: 0.0, cr: 0.0 }; // tokens of linked responses (with share)
+  const intervals: [number, number][] = []; // the active time of all the task's agents
+  const tok = { in: 0, out: 0, cw: 0, cr: 0 };
   const seenMids = new Set<string>();
-  let rawTotal = 0.0;
-  let weightedTotal = 0.0;
-  const seenPrs = new Set<number>();
-  const seenBranches = new Set<string>();
-  const seenHashes = new Set<string>();
-  let nSessions = 0;
-  let nPrompts = 0;
-  let nAgents = 0; // subagents whose work is linked to the task: a fan-out signal
+  let sessions = 0;
+  let prompts = 0;
+  let agents = 0; // the task's subagents: a fan-out signal
   // turns — model responses, one per message.id; a task's tokens grow quadratically with their number
   let steps = 0;
   let stepsAgents = 0;
   let tail = 0;
   const kinds = noKinds(); // the turns by kind and the cache rewrites after a pause — the flow's overhead (#664)
   let rewrites = 0;
-  let rewriteTok = 0.0;
-  let preamble: number | null = null;
-  let preAt: number | null = null;
-  let ctxEnd: number | null = null;
-  let endAt: number | null = null;
-  let firstTs: number | null = null;
-  let lastTs: number | null = null;
+  let rewriteTok = 0;
+  let first: { at: number; context: number | null } | null = null; // the earliest session and its first top-level turn
+  let last: { at: number; context: number | null } | null = null; // the latest one and its last top-level turn
   const details: Detail[] = [];
-  const iv: Record<string, [number, number][]> = {};
   // the task's time inside wait calls by kind (WAIT_KINDS) and in the slot queue — the actual's split
   const waitIv: [number, number][][] = WAIT_KINDS.map(() => []);
   const queueIv: [number, number][] = [];
   let permUnknown = 0;
-  const takenS = new Map<number, number>(); // task → seconds given to its recorded actual
-  const overlapS = new Map<number, number>();
-  const recorded: Recorded = repo.recorded?.() ?? new Map();
-  const sharedWith = new Set(shared.flatMap((x) => x.with)); // a shared PR/commit: an overlap is a share, not an error
-  const ourKey = `${repo.full}#${number}`;
-  const isOurKey = (k: string) => k.toLowerCase() === ourKey.toLowerCase();
-  const hintOf = (e: Any[]): string => (e.length > 3 ? e[3] : "");
-  const cmpAnchor = (a: Anchor, b: Anchor) =>
-    a[0] - b[0] ||
-    (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) ||
-    (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0) ||
-    a[3] - b[3];
 
-  const sameRepo = (r: string) => r.toLowerCase() === repo.full.toLowerCase();
-  const urlRefs = (urls: string[]) =>
-    urls
-      .filter((u) => u.startsWith(repo.full + "#"))
-      .map((u) => parseInt(u.split("#")[1]!, 10));
-
-  for (const s of sessions) {
-    const ev = s.ev;
-    if (!ev.length) continue;
-    // A pinned session (github task status) goes whole to the task from the pin, with subagents (they have the same id)
-    // and with the time before "In progress": it doesn't need the features below, foreign hashes, branches and numbers
-    // in its outputs don't take the time away. Pinned to another task — not ours, whatever features of this one it
-    // has. Without a pin — features. Except a subagent whose assignment names a task (the hint): an executor the
-    // session queued (#546) — its records go to that task, not to the pin.
+  for (const s of repo.sessions()) {
     const pin = pins.get(s.sid);
-    // A guest is a transcript from another repository's directory: task numbers and branches there are its own. Its
-    // branch is ours only if it's exactly our PR's branch; foreign — only if it's the branch of a foreign PR of our
-    // repository.
-    const guest = !!s.guest;
-    // a subagent's task: with a repository — ours only if it's our repository (#824); without one — a task of the
-    // session's repository: a guest's isn't ours, like its pr-link without a repository
-    const ourHint = (h: string) =>
-      isOurKey(h) || (!guest && h === String(number));
-    const pinnedElsewhere = pin !== undefined && !isOurKey(pin);
-    if (pinnedElsewhere && !ev.some((e) => ourHint(hintOf(e)))) continue;
-    const pinned = pin !== undefined;
-    const ourBr = (b: string) =>
-      guest ? !!b && ourBranches.has(b) : isOurBranch(b);
-    const foreignBr = (b: string) => {
-      if (!guest) return isForeignBranch(b);
-      const nums =
-        b && !isNeutral(b) && !ourBranches.has(b)
-          ? branch2prs.get(b)
-          : undefined;
-      return !!nums?.size && ![...nums].some((x) => ourPrs.has(x));
-    };
-    // a guest's pr-link without a repository is ambiguous; with our repository — ours, with another — neither ours nor
-    // foreign
-    const links = s.prlinks.filter(([, , r]) => (r ? sameRepo(r) : !guest));
-    // the app binds to the session a PR its subagent opened from its own worktree too: a PR from the branch of a
-    // subagent's worktree is that worktree's anchor, like its commits (#508)
-    const prScope = (pr: number) => {
-      const head =
-        prObjs.find((p) => p.number === pr)?.headRefName ??
-        prsAll.get(pr)?.headRefName ??
-        openPrs[String(pr)]?.headRefName;
-      return head
-        ? (s.wt_branches ?? []).findIndex((bs) => bs.includes(head)) + 1
-        : 0;
-    };
-    const anchors: Anchor[] = [];
-    // a PR of our repository that isn't the task's is a foreign anchor: every PR of the repository is known here
-    for (const [ts, pr] of links) {
-      const own = ourPrs.has(pr);
-      // Claude Code repeats the pr-link of the PR bound to the session even after the merge — that's the app's status,
-      // not work: after the merge it's an anchor neither for its own task (otherwise it would take the time of the
-      // following ones) nor for someone else's (otherwise it would cut off the window of the next task the session
-      // was renamed for)
-      const mergedAt = prsAll.get(pr)?.mergedAt ?? null;
-      if (mergedAt !== null && ts > mergedAt) continue;
-      anchors.push([
-        ts,
-        own ? "own" : "foreign",
-        "pr",
-        prW.get(pr) ?? 0.0,
-        prScope(pr),
-      ]);
-    }
-    for (const [ts, h, scope] of s.commits) {
-      const [cls, w] = hashClass(h, ts);
-      if (cls === "own") seenHashes.add(h); // coverage — by commits of any scope
-      if (cls !== "neutral") anchors.push([ts, cls, "commit", w, scope ?? 0]);
-    }
-    anchors.sort(cmpAnchor);
-    // a guest is linked only by a feature of our repository; a number in the name — only together with it
-    if (
-      guest &&
-      !pinned &&
-      !anchors.some((a) => a[1] === "own") &&
-      !ev.some((e) => ourBranches.has(e[1]) || ourHint(hintOf(e))) &&
-      !urlRefs(s.first_urls ?? []).includes(number) &&
-      !(s.title_hist ?? []).some(([, t]) => urlRefs(urlsIn(t)).includes(number))
-    ) {
-      continue;
-    }
-    for (const [, pr] of links) seenPrs.add(pr);
-    for (const e of ev) if (e[1]) seenBranches.add(e[1]);
-    const foreignTs = anchors
-      .filter((a) => a[1] === "foreign")
-      .map((a) => a[0]);
-
-    // windows by anchors: from the previous foreign anchor to our own; inside a window only records
-    // on the anchor's branch or on a neutral branch (HEAD/empty/main…) count — foreign branches don't.
-    // A session rename is a boundary too: before it, the session worked on the task from the previous name.
-    // A commit in the output of a subagent in its own worktree and a PR from its branch open a window only for that
-    // worktree's records, the branch and the tail are theirs too (#508): its checkout is a separate one, its branch and
-    // commits tell about its records, not the session's.
-    const renames = [...(s.title_hist ?? [])]
-      .map((t) => t[0])
-      .sort((x, y) => x - y)
-      .slice(1); // the first one — from the session start
-    const scopeOf = (e: Any[]): number => e[6] ?? 0;
-    const windows: Win[] = [];
-    let prevForeign = -1e18;
-    for (const [ts, cls, kind, w, scope] of anchors) {
-      if (cls === "foreign") {
-        prevForeign = ts;
-        continue;
-      }
-      const start = Math.max(prevForeign, ...renames.filter((t) => t <= ts));
-      let end = ts;
-      let brAt = "";
-      for (const e of ev) {
-        if (e[0] > ts) break;
-        if (!isNeutral(e[1]) && (!scope || scopeOf(e) === scope)) brAt = e[1];
-      }
-      if (kind === "pr") {
-        // the tail after a pr-link: while the branch is the same and there's no foreign anchor (fixes after review)
-        const later = [...foreignTs, ...renames].filter((t) => t > ts);
-        const nxtForeign = later.length ? Math.min(...later) : 1e18;
-        for (const e of ev) {
-          if (e[0] <= ts || (scope && scopeOf(e) !== scope)) continue;
-          if (e[0] >= nxtForeign || e[1] !== brAt) break;
-          end = e[0];
-        }
-      }
-      windows.push({
-        a: start,
-        z: end,
-        zOpen: false,
-        br: brAt,
-        w,
-        rule: "anchor",
-        scope,
-      });
-    }
-    // The task is named in the session name or in the first prompt. A name applies from the moment of the rename
-    // (the first one — from the session start): a session renamed for each next task gives the records of a
-    // numberless branch to the task under whose name they were made, not to the last one. A name without a
-    // number — the first prompt decides; no name — the first prompt for the whole session.
-    const promptRefs = new Set<number>([
-      ...s.first_refs,
-      ...urlRefs(s.first_urls ?? []),
-    ]);
-    const titleRefs = (title: string) =>
-      new Set<number>([...refsIn(title), ...urlRefs(urlsIn(title))]);
-    let hist: [number, Set<number>][] = [...(s.title_hist ?? [])]
-      .sort((x, y) => x[0] - y[0])
-      .map(([t, title]) => [t, titleRefs(title)]);
-    if (!hist.length && s.title) hist = [[-1e18, titleRefs(s.title)]];
-    const segs: { a: number; z: number; refs: Set<number>; rule: string }[] =
-      hist.length
-        ? hist.map(([t, refs], k) => ({
-            a: k ? t : -1e18,
-            z: k + 1 < hist.length ? hist[k + 1]![0] : 1e18,
-            refs: refs.size ? refs : promptRefs,
-            rule: refs.size ? "title" : "prompt",
-          }))
-        : [{ a: -1e18, z: 1e18, refs: promptRefs, rule: "prompt" }];
-    for (const seg of segs) {
-      if (!(seg.refs.size === 1 && seg.refs.has(number))) continue;
-      // in the period — a PR of another repository: "#N" in the name is the number of its task, not ours
-      if (
-        s.prlinks.some(
-          ([t, , r]) => !!r && !sameRepo(r) && t >= seg.a && t < seg.z,
-        )
-      )
-        continue;
-      // to the end of the period, the first foreign anchor in it or the first switch to a branch that is neither ours
-      // nor neutral (the period's starting branch is allowed if it isn't foreign — the task was done on it)
-      const later = foreignTs.filter((t) => t >= seg.a);
-      let end = Math.min(seg.z, later.length ? Math.min(...later) : 1e18);
-      let zOpen = end === seg.z && seg.z < 1e18; // a record at the moment of a rename already belongs to the next task
-      let startBranch: string | null = null;
-      for (const e of ev) {
-        if (e[0] < seg.a) continue;
-        if (e[0] >= end) break;
-        const b: string = e[1];
-        if (isNeutral(b) || ourBr(b)) continue;
-        if (foreignBr(b) || (startBranch !== null && b !== startBranch)) {
-          end = e[0];
-          zOpen = false;
-          break;
-        }
-        startBranch = b;
-      }
-      windows.push({
-        a: seg.a,
-        z: end,
-        zOpen,
-        br: null,
-        w: 1.0,
-        rule: seg.rule,
-        scope: 0,
-      });
-    }
-
-    const attributed: number[] = []; // share (0 — not our record)
-    const weak: string[] = []; // weak link rule ("title" / "prompt") or ""
-    const rules: Record<string, number> = {};
-    for (const e of ev) {
-      const hint = hintOf(e);
-      if (pinned) {
-        // pinned here — all but an executor of another task; pinned elsewhere — only an executor of ours
-        const ours = pinnedElsewhere ? ourHint(hint) : !hint || ourHint(hint);
-        attributed.push(ours ? 1.0 : 0.0);
-        weak.push("");
-        const rule = pinnedElsewhere ? "subagent" : "pin";
-        if (ours) rules[rule] = (rules[rule] ?? 0) + 1;
-        continue;
-      }
-      const [ts, b] = [e[0] as number, e[1] as string];
-      let w = 0.0;
-      let weakRule = "";
-      if (hint) {
-        // a record of a subagent whose assignment names the task: ours — whole,
-        // someone else's — not ours, whatever branches/windows there are
-        if (ourHint(hint)) {
-          w = 1.0;
-          rules["subagent"] = (rules["subagent"] ?? 0) + 1;
-        }
-        attributed.push(w);
-        weak.push("");
-        continue;
-      }
-      if (ourBr(b)) {
-        w = branchW(b);
-        rules["branch"] = (rules["branch"] ?? 0) + 1;
-      } else if (windows.length && !foreignBr(b)) {
-        const ws = windows.filter(
-          (x) =>
-            x.a <= ts &&
-            (x.zOpen ? ts < x.z : ts <= x.z) &&
-            (x.br === null || b === x.br || isNeutral(b)) &&
-            (!x.scope || scopeOf(e) === x.scope),
-        );
-        if (ws.length) {
-          w = Math.max(...ws.map((x) => x.w));
-          const anchored = ws.some((x) => x.rule === "anchor");
-          const rule = anchored ? "anchor" : ws[0]!.rule;
-          rules[rule] = (rules[rule] ?? 0) + 1;
-          if (!anchored) weakRule = rule;
-        }
-      }
-      attributed.push(w);
-      weak.push(weakRule);
-    }
-    // A record already counted in a recorded actual of another task of this session (the marker stores intervals):
-    // linked only by the name or the first prompt — not counted again; linked by pinning,
-    // a branch, a subagent or its own commit — stays, but the overlap is printed (the other actual is probably wrong).
-    // Intervals are compared within one agent of the session: parallel subagents work at the same time (agentKey).
-    const sid8 = sidKey(s.sid);
-    const prev = prevOfSameAgent(ev);
-    const keyOf = (i: number) => agentKey(s, ev[i]![5] ?? 0);
-    const othersBy = new Map<string, [number, [number, number][]][]>(); // agent key → (task, its recorded intervals)
-    for (const [n, bySid] of recorded) {
-      if (n === number) continue;
-      for (const [k, ivs] of Object.entries(bySid)) {
-        if ((k === sid8 || k.startsWith(sid8 + ":")) && ivs?.length)
-          othersBy.set(k, [...(othersBy.get(k) ?? []), [n, ivs]]);
-      }
-    }
-    if (othersBy.size) {
-      const orig = [...attributed];
-      // the hours given to another actual — the union of the records' intervals
-      const sTaken = new Map<number, [number, number][]>();
-      const sOverlap = new Map<number, [number, number][]>();
-      const add = (
-        m: Map<number, [number, number][]>,
-        n: number,
-        a: number,
-        b: number,
-      ) => m.set(n, [...(m.get(n) ?? []), [a, b]]);
-      for (let i = 0; i < ev.length; i++) {
-        if (!orig[i]) continue;
-        const others = othersBy.get(keyOf(i));
-        if (!others) continue;
-        const t = ev[i]![0] as number;
-        const j = prev[i]!;
-        const pair =
-          j >= 0 && (orig[j]! > 0 || !!ev[j]![2]) && agentTime(s, i, j, gap);
-        const x = pair ? (ev[j]![0] + t) / 2 : t; // a record's interval — by the midpoint, a single one — by time
-        const tol = pair ? 0 : 1; // marker boundaries are rounded to a second
-        const hit = others.find(([, ivs]) =>
-          ivs.some(([a, b]) => a - tol <= x && x <= b + tol),
-        );
-        if (!hit) continue;
-        const a = pair ? (ev[j]![0] as number) : t;
-        const rule = weak[i]!;
-        if (rule) {
-          attributed[i] = 0;
-          add(sTaken, hit[0], a, t);
-          if (--rules[rule]! <= 0) delete rules[rule];
-        } else if (!sharedWith.has(hit[0])) {
-          add(sOverlap, hit[0], a, t);
-        }
-      }
-      const union = (ivs: [number, number][]) =>
-        mergeIntervals(ivs).reduce((acc, [a, b]) => acc + (b - a), 0);
-      for (const [n, ivs] of sTaken)
-        takenS.set(n, (takenS.get(n) ?? 0) + union(ivs));
-      for (const [n, ivs] of sOverlap)
-        overlapS.set(n, (overlapS.get(n) ?? 0) + union(ivs));
-    }
-    if (!attributed.some((w) => w > 0)) continue;
-    // the interval to the previous record of the same agent counts only if that one is ours too
-    // or it's the human prompt our segment started with, and if it's the agent's time (agentTime: not a wait for input)
-    const next = new Array<number>(ev.length).fill(-1);
-    for (let i = 0; i < ev.length; i++) if (prev[i]! >= 0) next[prev[i]!] = i;
-    let sessRaw = 0.0;
-    let sessW = 0.0;
-    let prompts = 0;
-    let sFirst: number | null = null;
-    let sLast: number | null = null;
-    const brs: Record<string, number> = {};
-    const sessIv: [number, number][] = [];
-    const ivBy = new Map<string, [number, number][]>(); // the same intervals by agent key — into the marker
-    const ivAgent = new Map<number, [number, number][]>(); // the same by agent number — for its wait calls
-    const sessAgents = new Set<number>();
-    // (usage record, share, whether a subagent, its calls' kinds, the rewritten cache) for linked model responses
-    const sessUsage: [Any[], number, boolean, number, number | undefined][] =
-      [];
-    const sUsage = s.usage ?? [];
-    const rewritten = cacheRewrites(s, prev);
-    for (let i = 0; i < ev.length; i++) {
-      const e = ev[i]!;
-      const [ts, b, human] = [
-        e[0] as number,
-        e[1] as string,
-        e[2] === INPUT_HUMAN ? 1 : 0,
-      ];
-      const w = attributed[i]!;
-      const k = next[i]!;
-      if (human && !w && k >= 0 && attributed[k]! && ev[k]![0] - ts <= gap)
-        prompts++;
-      if (!w) continue;
-      if (e.length > 4 && e[4] >= 0 && e[4] < sUsage.length)
-        sessUsage.push([
-          sUsage[e[4]]!,
-          w,
-          e[5] > 0,
-          s.call_kinds?.[e[4]] ?? 0,
-          rewritten.get(i),
-        ]);
-      if (e[5] > 0) sessAgents.add(e[5]);
-      prompts += human;
-      sFirst = sFirst === null ? ts : sFirst;
-      sLast = ts;
-      const j = prev[i]!;
-      if (j >= 0 && (attributed[j]! || ev[j]![2]) && agentTime(s, i, j, gap)) {
-        const d = ts - ev[j]![0];
-        intervals.push([ev[j]![0], ts]);
-        sessIv.push([ev[j]![0], ts]);
-        const ak = keyOf(i);
-        ivBy.set(ak, [...(ivBy.get(ak) ?? []), [ev[j]![0], ts]]);
-        const ag: number = e[5] ?? 0;
-        ivAgent.set(ag, [...(ivAgent.get(ag) ?? []), [ev[j]![0], ts]]);
-        sessRaw += d;
-        sessW += d * w;
-        const key = b || "?";
-        brs[key] = (brs[key] ?? 0) + (d * w) / 3600;
-      }
-    }
-    if (sessRaw < 60 && prompts === 0) continue; // less than a minute and no prompts (a random hash in output) — not counted as a session
-    for (const [k, list] of ivBy)
-      iv[k] = mergeIntervals([...(iv[k] ?? []), ...list]).map(([a, b]) => [
-        Math.floor(a),
-        Math.ceil(b),
-      ]);
-    // a wait call is the task's wait as far as its agent's time is the task's
-    for (const [a, z, kind, agent, queue] of s.calls ?? []) {
-      const mine = ivAgent.get(agent);
-      if (!mine || !kind || kind > WAIT_KINDS.length) continue;
-      waitIv[kind - 1]!.push(...intersectIntervals([[a, z]], mine));
-      if (queue > 0)
-        queueIv.push(
-          ...intersectIntervals([[a, Math.min(z, a + queue)]], mine),
-        );
-    }
-    if (s.perm === false) permUnknown++;
-    nSessions++;
-    nPrompts += prompts;
-    nAgents += sessAgents.size;
-    rawTotal += sessRaw;
-    weightedTotal += sessW;
-    let sFirstTop: number | null = null; // context of the session's first and last top-level turns
-    let sLastTop: number | null = null;
-    for (const [u, w, sub, mask, rw] of sessUsage) {
-      if (seenMids.has(u[0])) continue; // a resumed session copies the history — don't count twice
-      seenMids.add(u[0]);
-      const [input, output, cw, cr]: [number, number, number, number] = [
-        u[1],
-        u[2],
-        u[3] + u[4],
-        u[5],
-      ];
-      // a turn is whole for each task, only tokens are split by a shared PR's share
-      const ctx = input + cw + cr;
-      steps++;
-      if (sub) stepsAgents++;
-      else {
-        if (sFirstTop === null) sFirstTop = ctx;
-        sLastTop = ctx;
-      }
-      if (ctx > TAIL_CTX) tail++;
-      // a turn's kinds — whole for each task, like the turn; the rewritten tokens — by the share, like the rest
-      const ks = turnKinds(mask);
-      for (const k of ks) kinds[k] += 1 / ks.length;
-      if (rw) {
-        rewrites++;
-        rewriteTok += rw * w;
-      }
-      tok.in += input * w;
-      tok.out += output * w;
-      tok.cw += cw * w;
-      tok.cr += cr * w;
-    }
-    firstTs = firstTs === null ? sFirst : Math.min(firstTs, sFirst!);
-    lastTs = lastTs === null ? sLast : Math.max(lastTs, sLast!);
-    if (sFirstTop !== null && (preAt === null || sFirst! < preAt)) {
-      preAt = sFirst!;
-      preamble = sFirstTop;
-    }
-    if (sLastTop !== null && (endAt === null || sLast! > endAt)) {
-      endAt = sLast!;
-      ctxEnd = sLastTop;
-    }
-    // intervals of parallel agents overlap: the session's hours and their split by branch — by the union, like the total
-    const sessUnion = mergeIntervals(sessIv).reduce(
-      (acc, [a, b]) => acc + (b - a),
-      0,
-    );
-    const par = sessRaw > 0 ? sessUnion / sessRaw : 0;
-    const branches: Record<string, number> = {};
-    for (const [k, v] of Object.entries(brs).sort((a, b) => b[1] - a[1]))
-      branches[k] = round2(v * par);
-    details.push({
-      sid: s.sid,
-      src: s.source ?? "claude",
-      start: sFirst!,
-      hours: round2((sessW * par) / 3600),
-      prompts,
-      rules,
-      branches,
-    });
-  }
-
-  const merged = mergeIntervals(intervals);
-  const activeRaw = merged.reduce((s, [a, b]) => s + (b - a), 0); // without double counting across sessions
-  const overlap = rawTotal > 0 ? activeRaw / rawTotal : 1.0;
-  const active = (weightedTotal * overlap) / 3600;
-
-  // coverage
-  const prSeen = (p: PR) =>
-    seenPrs.has(p.number) ||
-    (!!p.headRefName && seenBranches.has(p.headRefName)) ||
-    [...seenHashes].some((h) =>
-      hashMatches(
-        h,
-        p.commits.map((c) => c.oid),
+    const mine = new Set(
+      [0, ...s.tasks.map((_, k) => k + 1)].filter(
+        (agent) => taskOf(s, agent, pin, repo.full) === task,
       ),
     );
-  const units = [
-    ...prObjs.map(prSeen),
-    ...closers.map((c) => [...seenHashes].some((h) => hashMatches(h, [c.oid]))),
-  ];
-  let cov: Fact["cov"];
-  if (nSessions === 0) cov = "none";
-  else if (units.length && units.every(Boolean)) cov = "full";
-  else cov = "partial";
+    if (!mine.size) continue;
+    const prev = prevOfSameAgent(s.ev);
+    const rewritten = cacheRewrites(s, prev);
+    const rules: Record<string, number> = {};
+    const seen = new Set<number>(); // the task's agents with records
+    const time = new Map<number, [number, number][]>(); // the active time by agent
+    let own = 0; // the session's prompts
+    let start: number | null = null;
+    let end = 0;
+    let firstTurn: number | null = null; // the contexts of the session's first and last top-level turns
+    let lastTurn: number | null = null;
+    for (const [i, [ts, input, uidx, agent]] of s.ev.entries()) {
+      if (!mine.has(agent)) continue;
+      const rule = agent > 0 && s.tasks[agent - 1] ? "subagent" : "pin";
+      rules[rule] = (rules[rule] ?? 0) + 1;
+      seen.add(agent);
+      start ??= ts;
+      end = ts;
+      if (input === INPUT_HUMAN) own++;
+      const j = prev[i]!;
+      if (agentTime(s, i, j, gap)) {
+        const iv = time.get(agent) ?? [];
+        iv.push([s.ev[j]![0], ts]);
+        time.set(agent, iv);
+      }
+      const u = s.usage[uidx];
+      if (!u || seenMids.has(u[0])) continue; // a resumed session copies the history — don't count twice
+      seenMids.add(u[0]);
+      const cw = u[3] + u[4];
+      const ctx: number = u[1] + cw + u[5];
+      steps++;
+      if (agent > 0) stepsAgents++;
+      else {
+        firstTurn ??= ctx;
+        lastTurn = ctx;
+      }
+      if (ctx > TAIL_CTX) tail++;
+      const ks = turnKinds(s.call_kinds?.[uidx]);
+      for (const k of ks) kinds[k] += 1 / ks.length;
+      const rw = rewritten.get(i);
+      if (rw) {
+        rewrites++;
+        rewriteTok += rw;
+      }
+      tok.in += u[1];
+      tok.out += u[2];
+      tok.cw += cw;
+      tok.cr += u[5];
+    }
+    if (start === null) continue;
+    // a wait call is the task's wait as far as its agent's time is the task's
+    for (const [a, z, kind, agent, queue] of s.calls ?? []) {
+      const iv = time.get(agent);
+      if (!iv || !kind || kind > WAIT_KINDS.length) continue;
+      waitIv[kind - 1]!.push(...intersectIntervals([[a, z]], iv));
+      if (queue > 0)
+        queueIv.push(...intersectIntervals([[a, Math.min(z, a + queue)]], iv));
+    }
+    if (s.perm === false) permUnknown++;
+    sessions++;
+    prompts += own;
+    agents += [...seen].filter((agent) => agent > 0).length;
+    // parallel agents work at the same time: the session's hours are their union, like the total
+    const active = [...time.values()].flat();
+    intervals.push(...active);
+    if (first === null || start < first.at)
+      first = { at: start, context: firstTurn };
+    if (last === null || end > last.at) last = { at: end, context: lastTurn };
+    details.push({
+      sid: s.sid,
+      start,
+      hours: round2(ivTotal(active) / 3600),
+      prompts: own,
+      rules,
+    });
+  }
 
   let diff = prObjs.reduce((s, p) => s + diffSize(p), 0);
   let diffNa = false;
@@ -3561,48 +2315,39 @@ export function computeFact(
     if (d === null) diffNa = true;
     else diff += d;
   }
-  const res: Fact = {
+  const h = sessions ? round2(ivTotal(intervals) / 3600) : null;
+  const total = tok.in + tok.out + tok.cw + tok.cr;
+  const waits =
+    h === null
+      ? null
+      : splitWaits(mergeIntervals(intervals), waitIv, queueIv, h);
+  return {
     issue: number,
-    h: cov !== "none" ? round2(active) : null,
-    h_raw: cov !== "none" ? round2(activeRaw / 3600) : null,
-    wall:
-      firstTs !== null && cov !== "none"
-        ? round1((lastTs! - firstTs) / 3600)
-        : null,
-    cov,
-    sessions: nSessions,
-    prompts: nPrompts,
-    agents: nAgents,
+    h,
+    wall: first && last ? round1((last.at - first.at) / 3600) : null,
+    cov: sessions ? "full" : "none",
+    sessions,
+    prompts,
+    agents,
     steps,
     steps_agents: stepsAgents,
     tail,
     kinds: roundKinds(kinds),
     rewrites,
-    rewrite_tok: pyRound(rewriteTok, 0),
-    ...(preamble !== null ? { preamble } : {}),
-    ...(ctxEnd !== null ? { ctx_end: ctxEnd } : {}),
+    rewrite_tok: rewriteTok,
+    ...(first?.context != null ? { preamble: first.context } : {}),
+    ...(last?.context != null ? { ctx_end: last.context } : {}),
     prs: prObjs.map((p) => p.number),
     commits:
       prObjs.reduce((s, p) => s + (p.commits_total || p.commits.length), 0) +
       closers.length,
     diff,
     diff_na: diffNa,
-    shared,
-    first: firstTs,
-    last: lastTs,
-    intervals: merged,
-    details: [...details].sort((a, b) => a.start - b.start),
-    tok: cov !== "none" ? tokensResult(tok) : null,
-    iv,
-    taken: hoursByIssue(takenS),
-    overlap: hoursByIssue(overlapS),
+    details: details.sort((a, b) => a.start - b.start),
+    tok: total > 0 ? { ...tok, total } : null,
     perm_unknown: permUnknown,
+    ...(waits ? { waits } : {}),
   };
-  // the split of the actual by waits
-  const waits =
-    res.h !== null ? splitWaits(merged, waitIv, queueIv, res.h) : null;
-  if (waits) res.waits = waits;
-  return res;
 }
 
 /** Turns by kind to a tenth — the actual's, as its marker keeps them. */
@@ -3612,32 +2357,6 @@ const roundKinds = (k: Record<CallKind, number>): Record<CallKind, number> => ({
   harness: round1(k.harness),
   checks: round1(k.checks),
 });
-
-/** {task: seconds} → [{issue, h}] by task number; less than 0.01 h isn't shown. */
-function hoursByIssue(m: Map<number, number>): { issue: number; h: number }[] {
-  return [...m]
-    .sort((a, b) => a[0] - b[0])
-    .map(([issue, sec]) => ({ issue, h: round2(sec / 3600) }))
-    .filter((x) => x.h > 0);
-}
-
-/** The tokens of the linked responses as the result's field: integers with their total; none — null. */
-function tokensResult(tok: {
-  in: number;
-  out: number;
-  cw: number;
-  cr: number;
-}): Record<string, number> | null {
-  const total = tok.in + tok.out + tok.cw + tok.cr;
-  if (total <= 0) return null;
-  return {
-    in: pyRound(tok.in, 0),
-    out: pyRound(tok.out, 0),
-    cw: pyRound(tok.cw, 0),
-    cr: pyRound(tok.cr, 0),
-    total: pyRound(total, 0),
-  };
-}
 
 const fmtMtok = (n: number | null | undefined) => fmtH((n || 0) / 1e6, 2);
 
@@ -3710,28 +2429,6 @@ function tokensTxt(res: Fact, language = locale.projectLanguage()): string {
       cr: fmtMtok(t.cr),
     });
   return s + ".";
-}
-
-/**
- * Sweep warning about double counting: the sum of task hours against the union of their intervals within each
- * session's agent (the key is like iv in the "Actual" marker — agentKey), summed over the keys. Parallel sessions and
- * parallel subagents legitimately run at the same time — an overlap between them isn't double counting; double
- * counting is when records of one agent went into the actuals of two tasks.
- */
-export function sweepOverlapWarning(
-  facts: { h: number; iv?: Record<string, [number, number][]> }[],
-): string | null {
-  const total = facts.reduce((s, f) => s + f.h, 0);
-  const bySession = new Map<string, [number, number][]>();
-  for (const f of facts)
-    for (const [sid, list] of Object.entries(f.iv ?? {}))
-      bySession.set(sid, [...(bySession.get(sid) ?? []), ...list]);
-  let unionSec = 0;
-  for (const list of bySession.values())
-    unionSec += mergeIntervals(list).reduce((s, [a, b]) => s + (b - a), 0);
-  const unionH = unionSec / 3600;
-  if (total - unionH <= 0.05) return null;
-  return `WARNING: intervals of one session in the actuals of different tasks: sum ${fmtH(total)} h against the union by session ${fmtH(unionH)} h — double counting ≈ ${fmtH(total - unionH)} h`;
 }
 
 export function mergeIntervals(iv: [number, number][]): [number, number][] {
@@ -3866,11 +2563,6 @@ export function factCommentBody(
     commits: count(n.est.fact.commits, res.commits),
     diff: diffTxt(res, language),
   });
-  if (res.shared?.length) text += " " + sharedTxt(res, language) + ".";
-  for (const x of res.taken ?? [])
-    text += locale.fill(n.est.fact.taken, { h: fmtH(x.h), issue: x.issue });
-  for (const x of res.overlap ?? [])
-    text += locale.fill(n.est.fact.overlap, { h: fmtH(x.h), issue: x.issue });
   if (res.tok) text += "\n" + tokensTxt(res, language);
   if (res.steps) text += "\n" + stepsTxt(res, language);
   if (res.steps && res.kinds) text += "\n" + overheadTxt(res, language);
@@ -3905,12 +2597,6 @@ export function factCommentBody(
       rewrite_tok: res.rewrite_tok ?? 0,
     });
   if (res.type) marker.type = res.type; // type from the branch by the <type>/N-slug convention
-  if (res.shared?.length) {
-    const sh: Record<string, number[]> = {};
-    for (const s of res.shared) sh[s.unit] = s.with;
-    marker.shared = sh;
-  }
-  if (res.iv && Object.keys(res.iv).length) marker.iv = res.iv; // by them the next computation sees what's already counted
   return [text, ...keptLines, `<!-- fact ${pyDumps(marker)} -->`].join("\n");
 }
 
@@ -3918,18 +2604,6 @@ const diffTxt = (res: Fact, language = locale.projectLanguage()) =>
   res.diff_na
     ? locale.names(language).est.fact.diffNa
     : locale.fill(locale.names(language).est.fact.diffLines, { n: res.diff });
-
-/** "shared commit a9e2854 with #7, #8 (share 1/3)". */
-const sharedTxt = (res: Fact, language = locale.projectLanguage()) =>
-  (res.shared ?? [])
-    .map((s) =>
-      locale.fill(locale.names(language).est.fact.shared, {
-        unit: s.unit,
-        list: s.with.map((n) => `#${n}`).join(", "),
-        k: s.k,
-      }),
-    )
-    .join("; ");
 
 function upsertComment(
   repo: Repo,
@@ -4013,23 +2687,17 @@ function setOptionalNumberField(
 // The fact command
 // ----------------------------------------------------------------------------
 
-function factForIssue(
-  repo: Repo,
-  number: number,
-  gap: number,
-  quiet = false,
-): [Any, Fact] {
+function factForIssue(repo: Repo, number: number, gap: number): [Any, Fact] {
   let issue: Any;
   try {
     issue = fetchIssue(repo, number);
   } catch (e) {
     if (!(e instanceof NotAnIssue)) throw e;
-    const pr = repo.pr(number);
-    if (!pr)
-      throw new EstError(
-        `#${number} not found in ${repo.full} either as an issue or as a PR`,
-      );
-    return factForPr(repo, pr, gap);
+    throw new EstError(
+      repo.pr(number)
+        ? `#${number} is a PR in ${repo.full}, not an issue: est fact takes the task's number`
+        : `#${number} not found in ${repo.full} either as an issue or as a PR`,
+    );
   }
   const labels: string[] = issue.labels.nodes.map((l: Any) => l.name);
   const itype = String(issue.issueType?.name ?? "").toLowerCase();
@@ -4038,7 +2706,7 @@ function factForIssue(
     locale.every((n) => n.issueTypes.epic.toLowerCase()).includes(itype) ||
     labels.includes("epic")
   )
-    return factForEpic(repo, issue, gap, quiet);
+    return factForEpic(repo, issue, gap);
   const [prObjs, closers, weakUsed] = resolveLinks(repo, issue);
   const res = computeFact(repo, number, prObjs, closers, gap);
   res.title = issue.title;
@@ -4054,49 +2722,11 @@ function factForIssue(
   return [issue, res];
 }
 
-/** The number turned out to be a PR, not an issue: compute the actual for the PR itself (no write). */
-function factForPr(repo: Repo, pr: PR, gap: number): [Any, Fact] {
-  const res = computeFact(
-    repo,
-    pr.number,
-    [{ ...pr, why: "the PR itself" }],
-    [],
-    gap,
-  );
-  res.title = pr.title || "";
-  res.weak_links = false;
-  res.links = [
-    {
-      pr: pr.number,
-      branch: pr.headRefName,
-      why: "this is a PR, not an issue",
-    },
-  ];
-  res.closers = [];
-  res.epic = false;
-  res.is_pr = true;
-  const pseudo = {
-    number: pr.number,
-    title: pr.title,
-    labels: { nodes: [] },
-    comments: { nodes: [] },
-    projectItems: { nodes: [] },
-    id: null,
-    is_pr: true,
-  };
-  return [pseudo, res];
-}
-
 /**
  * An epic's actual = the sum of its subtasks' actuals: from the "Actual, h" field (+ "manually" from the marker), and
  * for subtasks without the field — from transcripts.
  */
-function factForEpic(
-  repo: Repo,
-  issue: Any,
-  gap: number,
-  quiet = false,
-): [Any, Fact] {
+function factForEpic(repo: Repo, issue: Any, gap: number): [Any, Fact] {
   const number: number = issue.number;
   let subs: Any[] = [];
   for (let page = 1; ; page++) {
@@ -4131,7 +2761,7 @@ function factForEpic(
         (manual ? ` + manually ${fmtH(manual)} h` : "");
       sTok = fm.tok?.total;
     } else {
-      const [, r] = factForIssue(repo, s.number, gap, true);
+      const [, r] = factForIssue(repo, s.number, gap);
       h = r.h;
       cov = r.cov;
       src = "transcripts";
@@ -4149,7 +2779,6 @@ function factForEpic(
     if (h === null) missing++;
     else total += h;
   }
-  void quiet;
   const res: Fact = {
     issue: number,
     title: issue.title,
@@ -4167,8 +2796,6 @@ function factForEpic(
     prs: [],
     commits: 0,
     diff: 0,
-    shared: [],
-    intervals: [],
     subtasks: parts,
     sub_missing: missing,
     details: [],
@@ -4182,10 +2809,6 @@ function factForEpic(
 
 function printFact(repo: Repo, res: Fact): void {
   console.log(`== ${repo.full}#${res.issue}: ${res.title}`);
-  if (res.is_pr)
-    console.log(
-      `WARNING: #${res.issue} is a PR, not an issue; the actual is computed for the PR itself, it can't be written`,
-    );
   if (res.epic) {
     console.log(
       `epic: ${res.subtasks!.length} ${plural(res.subtasks!.length, "subtask", "subtasks")}, without an actual: ${res.sub_missing}`,
@@ -4208,20 +2831,14 @@ function printFact(repo: Repo, res: Fact): void {
   if (res.closers?.length)
     console.log("closed by commit: " + res.closers.join(", "));
   if (!res.links?.length && !res.closers?.length)
-    console.log(
-      "no PRs or commits found — linking only by the branch / first prompt",
-    );
-  if (res.shared?.length)
-    console.log("WARNING: hours split between the tasks — " + sharedTxt(res));
+    console.log("no PRs or commits found");
   if (res.h === null) {
-    console.log("actual unavailable: no sessions found (coverage none)");
-  } else {
-    const raw =
-      res.shared?.length && res.h_raw !== null && res.h_raw !== undefined
-        ? ` (unsplit: ${fmtH(res.h_raw)} h)`
-        : "";
     console.log(
-      `actual: ${fmtH(res.h)} h active in ${AGENT}${raw}; ${res.sessions} sess., ${res.prompts} prompts, wall ${fmtH(res.wall, 1)} h, coverage ${res.cov}`,
+      `actual unavailable: no session is pinned to #${res.issue} (github task start) and no subagent's assignment names it (coverage none)`,
+    );
+  } else {
+    console.log(
+      `actual: ${fmtH(res.h)} h active in ${AGENT}; ${res.sessions} sess., ${res.prompts} prompts, wall ${fmtH(res.wall, 1)} h, coverage ${res.cov}`,
     );
   }
   if (res.tok) console.log(tokensTxt(res, "en"));
@@ -4237,39 +2854,21 @@ function printFact(repo: Repo, res: Fact): void {
     `secondary: PR ${res.prs.map((p) => `#${p}`).join(", ") || "none"}; commits ${res.commits}; diff ${diffTxt(res, "en")} (without lock files / snapshots / minified)`,
   );
   for (const d of res.details) {
-    const brs = Object.entries(d.branches)
-      .slice(0, 4)
-      .map(([b, h]) => `${b} ${h} h`)
-      .join(", ");
     const rules = Object.entries(d.rules)
       .map(([k, v]) => `${k}:${v}`)
       .join(", ");
     console.log(
-      `  session ${sidKey(d.sid)} ${fmtLocal(d.start)}: ${d.hours} h, ${d.prompts} prompts [${rules}] — ${brs}`,
+      `  session ${sidKey(d.sid)} ${fmtLocal(d.start)}: ${d.hours} h, ${d.prompts} prompts [${rules}]`,
     );
   }
-  for (const x of res.taken ?? [])
-    console.log(
-      `WARNING: Not counted again: ${fmtH(x.h)} h already in the actual of #${x.issue} (linked by the session name / first prompt); if that actual is wrong — est fact ${x.issue} --write, then this task again`,
-    );
-  for (const x of res.overlap ?? [])
-    console.log(
-      `WARNING: Overlap with the actual of #${x.issue}: ${fmtH(x.h)} h of this task (pinning, branch, subagent, commit) — recompute #${x.issue}: est fact ${x.issue} --write`,
-    );
 }
 
 /** Writes the actual (the comment and, where there's a board, its fields); returns the comment body. */
 function writeFact(repo: Repo, issue: Any, res: Fact): string {
-  if (res.is_pr)
-    throw new EstError(
-      `#${res.issue} is a PR, not an issue: an actual for a PR isn't written`,
-    );
   const existing = findMarkerComment(issue, "fact");
   const [manual, kept] = extractKeptLines(existing ? existing.body : "");
   const body = factCommentBody(res, kept, manual);
   const what = upsertComment(repo, issue, "fact", body);
-  if (res.iv && Object.keys(res.iv).length)
-    repo.recorded().set(res.issue, res.iv); // the sweep's next task sees this actual
   let msg = `«Actual» comment ${what}`;
   if (!repo.board()) {
     // the fields are the board's: without one the comment's marker holds the actual (#847)
@@ -4325,19 +2924,18 @@ export function factsRecorded(rows: Row[], since: number, now: number): Row[] {
 }
 
 /**
- * Why a recomputation doesn't overwrite a recorded actual: its transcripts are gone — fewer sessions than the marker
- * recorded (cleaned by cleanupPeriodDays) or none at all. null — overwrite.
+ * Why a recomputation doesn't overwrite a recorded actual: it finds fewer sessions than the marker recorded, or none —
+ * their transcripts are gone (cleanupPeriodDays), or the actual is from before the pins, when a branch or a commit linked
+ * a session too (#1013). null — overwrite.
  */
 export function recomputeKept(
   fm: Any,
   res: Pick<Fact, "cov" | "sessions" | "epic">,
 ): string | null {
   if (res.epic) return null;
-  if (res.cov === "none") return "no sessions found — transcripts gone";
   const was = typeof fm?.sessions === "number" ? fm.sessions : 0;
-  return res.sessions < was
-    ? `sessions ${was} → ${res.sessions} — transcripts gone`
-    : null;
+  if (res.cov !== "none" && res.sessions >= was) return null;
+  return `sessions ${was} → ${res.sessions} — transcripts gone or the session not pinned to the task`;
 }
 
 interface FactArgs {
@@ -4395,8 +2993,6 @@ function cmdFact(args: FactArgs): number {
     const stats: Record<string, number> = { full: 0, partial: 0, none: 0 };
     let total = 0.0;
     let epicsTotal = 0.0;
-    const counted: { h: number; iv?: Record<string, [number, number][]> }[] =
-      [];
     // one task's error — a line, and on down the list; a network that didn't come back over the retries — stop: the
     // following ones would wait through the same retries (#353)
     const failed: number[] = [];
@@ -4412,7 +3008,7 @@ function cmdFact(args: FactArgs): number {
       let issue: Any;
       let res: Fact;
       try {
-        [issue, res] = factForIssue(repo, r.number, args.gap, true);
+        [issue, res] = factForIssue(repo, r.number, args.gap);
       } catch (e) {
         if (failure(r, "error", e, i)) break;
         continue;
@@ -4422,10 +3018,7 @@ function cmdFact(args: FactArgs): number {
       if (h !== null) {
         if (res.epic)
           epicsTotal += h; // an epic is the sum of its subtasks, not in the overall total (otherwise double counting)
-        else {
-          total += h;
-          counted.push({ h, iv: res.iv });
-        }
+        else total += h;
       }
       let extra = res.epic
         ? "epic"
@@ -4433,8 +3026,6 @@ function cmdFact(args: FactArgs): number {
           ? "PR " + res.prs.map((p) => `#${p}`).join(", ")
           : "no PR";
       if (res.weak_links) extra += " (weak link)";
-      if (res.shared?.length)
-        extra += ` (share 1/${Math.max(...res.shared.map((s) => s.k))})`;
       // recomputing: the previous hours sit alongside so the difference is visible before --write
       if (args.recompute) extra += `; was ${fmtH(r.fact)} h`;
       // the recorded actual stays when its transcripts are gone: a recomputation would count only what's left of them
@@ -4464,8 +3055,6 @@ function cmdFact(args: FactArgs): number {
     console.log(
       `total: full ${stats.full}, partial ${stats.partial}, none ${stats.none}; sum of hours ${fmtH(total)} (without epics; epics ${fmtH(epicsTotal)} h — the sum of their subtasks)`,
     );
-    const warning = sweepOverlapWarning(counted);
-    if (warning) console.log(warning);
     if (!args.write) console.log("(nothing written without --write)");
     else if (failed.length || left.length) {
       const missed = [...failed, ...left.map((r) => r.number)];
@@ -4490,14 +3079,19 @@ function cmdFact(args: FactArgs): number {
   if (args.json) {
     const out: Any = { ...res };
     delete out.details;
-    delete out.intervals;
-    delete out.iv;
     console.log(JSON.stringify(out, null, 1));
   } else {
     printFact(repo, res);
   }
-  if (args.write) writeFact(repo, issue, res);
-  else if (!args.json) console.log("(nothing written without --write)");
+  if (!args.write) {
+    if (!args.json) console.log("(nothing written without --write)");
+    return 0;
+  }
+  // an actual whose sessions aren't found any more (recomputeKept) is worth more than «unavailable» over it
+  const was = parseMarker(findMarkerComment(issue, "fact")?.body, "fact");
+  if (res.h === null && typeof was?.h === "number")
+    console.log(`kept: ${fmtH(was.h)} h — ${recomputeKept(was, res)}`);
+  else writeFact(repo, issue, res);
   return 0;
 }
 
@@ -4607,23 +3201,21 @@ export function periodSummary(
     const agents = new Set<number>();
     const own: [number, number][] = [];
     let touched = false;
-    for (let i = 0; i < ev.length; i++) {
-      const e = ev[i]!;
-      const t = e[0] as number;
+    for (const [i, [t, input, uidx, agent]] of ev.entries()) {
       if (!inside(t)) continue;
       touched = true;
-      if (e[2] === INPUT_HUMAN) res.prompts++;
-      if (e[5] > 0) agents.add(e[5]);
+      if (input === INPUT_HUMAN) res.prompts++;
+      if (agent > 0) agents.add(agent);
       const j = prevOf[i]!;
       if (j >= 0 && ev[j]![0] >= since && agentTime(s, i, j, gap))
         own.push([ev[j]![0], t]);
-      const u = e.length > 4 && e[4] >= 0 ? s.usage?.[e[4]] : undefined;
+      const u = s.usage[uidx];
       if (!u || seen.has(u[0])) continue;
       seen.add(u[0]);
       res.steps++;
       res.tok += u[1] + u[2] + u[3] + u[4] + u[5];
       res.out += u[2];
-      const ks = turnKinds(s.call_kinds?.[e[4]]);
+      const ks = turnKinds(s.call_kinds?.[uidx]);
       for (const k of ks) res.kinds[k] += 1 / ks.length;
       const rw = rewritten.get(i);
       if (rw) {
@@ -4757,7 +3349,7 @@ interface PeriodArgs {
 
 function cmdPeriod(args: PeriodArgs): void {
   const repo = new Repo(repoOf(args.repo), loadRegistry());
-  const sessions = repo.periodSessions();
+  const sessions = repo.ownSessions();
   const prs = [...repo.prs().values()];
   console.log(
     `== ${repo.full}: all of the repository's sessions over the period, without linking to tasks`,
@@ -4773,7 +3365,7 @@ function cmdPeriod(args: PeriodArgs): void {
 // ----------------------------------------------------------------------------
 
 /**
- * A use of the flow in a transcript: [time, agent, id, kind, what, detail]. agent — as on a record (Session.ev[5]); id
+ * A use of the flow in a transcript: [time, agent, id, kind, what, detail]. agent — as on a record (Rec); id
  * — the tool call's id and the use's number in it: a resumed session copies the history, a use counts once. `call` and
  * `help` (with --help or -h) — a flow script's call: the script and its command words; `read` — a reference read: its
  * key (`github/reference.md`, `docs/testing.md`) and the file ("" — the Skill tool); `bypass` — a bypass of a flow
@@ -5008,7 +3600,7 @@ function usesOf(
 function scanUsageFile(file: string, agent: number, into: UsageSession): void {
   let first = Infinity;
   let last = -Infinity;
-  for (const raw of readFileSync(file, "utf8").split("\n")) {
+  for (const raw of linesOf(file)) {
     if (!raw.includes('"tool_use"')) continue;
     let r: Any;
     try {
@@ -5442,7 +4034,7 @@ function cmdUsage(args: UsageArgs): void {
   const files = new Set<string>();
   for (const full of repos) {
     for (const f of transcriptFilesIn(pathsOf(full))) files.add(f);
-    for (const f of pinnedTranscripts(full, pins)) {
+    for (const f of linkedTranscripts(full, pins)) {
       files.add(f);
       pinned.set(f, full);
     }
@@ -5479,8 +4071,10 @@ est fact --sweep --recompute [--since 90d] [--repo o/r] [--write]
 The actual of a task from session transcripts: all of its time except waits for the user's input — a pause longer than
 --gap minutes counts only inside a CI or checks wait — split by waits, and its tokens; --write — the actual comment and,
 where the repository has a board, its fields (github task close runs it). An epic — the sum of its subtasks.
+The task's work — the session pinned to it (github task start) and the subagents whose assignment names it («Task #N», of
+another repository's session — «Task #N in owner/repo»); a branch, a commit, a PR or the session's name links nothing.
 --sweep — the actuals of closed tasks without one; with --recompute — every recorded actual of the window and their
-epics (an actual whose transcripts are gone stays — «kept»).
+epics (an actual whose transcripts are gone or whose session isn't pinned stays — «kept»).
 A rerun updates the comment in place, the human's line «+ manually: N h» stays. No sessions found: <N> --write records
 «actual unavailable», --sweep --write skips the task. A gh network failure is retried after 2, 5 and 15 s; what didn't
 get written — «not written: …» with the command to retry, exit code 1.
