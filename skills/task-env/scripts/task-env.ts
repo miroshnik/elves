@@ -709,8 +709,9 @@ const SLOT_SCRIPT = fileURLToPath(
 /**
  * Bringing a stack up is heavy work of the machine — containers with databases and a broker start at once, on macOS in
  * one Docker VM — so it takes a place in the machine queue of the slot skill (tests/capabilities/task-env/stacks):
- * it waits while two heavy runs are going and prints whom it waits for, and gives the place back when `up --wait` is
- * over — the containers are healthy — not for the stack's whole life: the e2e command after it runs outside the slot.
+ * it waits while heavy runs hold all the machine's slots and prints whom it waits for, and gives the place back when
+ * `up --wait` is over — the containers are healthy — not for the stack's whole life: the e2e command after it runs
+ * outside the slot.
  *
  * The place is slot's `--for <PID>` of a holder — a shell that lives while this process does: `--for` holds the slot
  * until its process exits, and the holder is killed when the stack is up. The holder is a grandchild re-parented to
