@@ -186,13 +186,14 @@ Elves lives by its own flow: the spec — [`tests/`](tests), tasks — in [Issue
 
 ```bash
 bun install
-bun run test:standards     # Elves standards — tests/standards, once: test doesn't repeat them
+bun run test:standards # Elves standards — tests/standards, once: test doesn't repeat them
 bun run test          # fast level: script tests without standards, Docker and live servers
 bun run test --changed=origin/main   # before a commit — what the change affects; a changed script — its tests by path; in full — CI
 bun run test:slow     # slow level — *.slow.test.ts: Docker, live servers; CI runs both levels
+bun run test:all      # every test at once, as CI runs them, with a report in .test-report.xml
 bun run lint          # bun lint with Bun's defaults; the format — bun fmt, CI runs bun fmt --check
 bun run typecheck     # bun check — Bun's own type checker, the Bun of packageManager
-bun run spec:doc      # docs/spec from test names, --strict
+bun run spec:doc      # docs/spec from the names in that report, --strict
 ```
 
 The README is part of the flow too: a new skill, command, script subcommand or reference without a line here fails `bun test`, and so does a link to a renamed canon section ([`tests/standards/documents/readme`](tests/standards/documents/readme.md)).

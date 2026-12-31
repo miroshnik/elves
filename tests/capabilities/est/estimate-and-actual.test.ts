@@ -538,7 +538,7 @@ describe("Факт — всё время задачи, кроме ожидани
       ],
       ["bun --filter web test tests/x.test.ts", 3],
       ["bunx tsc --noEmit 2>&1 | head", 3],
-      ["bun --no-env-file skills/slot/scripts/slot.ts 'bun run spec:doc'", 3],
+      ["bun --no-env-file skills/slot/scripts/slot.ts 'bun run test:all'", 3],
       [". .agents/skills/slot/scripts/slot.sh && bun test", 3],
       ["bun test tests/capabilities/est", 3],
       [
