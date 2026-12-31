@@ -1384,8 +1384,8 @@ describe("Команда elves — из bin плагина: шима в ~/.local
   const marked = (dir: string, mark: string) =>
     elvesPackage(dir, {
       "bin/elves.ts": read(BIN).replace(
-        "elves — the rules and skills",
-        `elves ${mark} — the rules and skills`,
+        "elves — installs the Elves flow",
+        `elves ${mark} — installs the Elves flow`,
       ),
     });
   const NO_COMMAND_LINES =
@@ -1398,7 +1398,7 @@ describe("Команда elves — из bin плагина: шима в ~/.local
     const fromCopy = agentBash("elves --help");
     expect(fromCopy.stderr).toBe("");
     expect(fromCopy.stdout).toStartWith(
-      "elves копии — the rules and skills of the Elves flow",
+      "elves копии — installs the Elves flow",
     );
     // скрипт скилла — той же копии: без пути и без bunx
     expect(agentBash("elves slot --help").stdout).toStartWith(
@@ -1410,14 +1410,14 @@ describe("Команда elves — из bin плагина: шима в ~/.local
       elves(sb, ["install", "-g", "--link"], { bin: clone.bin }).code,
     ).toBe(0);
     expect(agentBash("elves --help").stdout).toStartWith(
-      "elves клона — the rules and skills of the Elves flow",
+      "elves клона — installs the Elves flow",
     );
     writeFileSync(
       clone.bin,
       read(clone.bin).replace("elves клона —", "elves клона с правкой —"),
     );
     expect(agentBash("elves --help").stdout).toStartWith(
-      "elves клона с правкой — the rules and skills of the Elves flow",
+      "elves клона с правкой — installs the Elves flow",
     );
   });
 

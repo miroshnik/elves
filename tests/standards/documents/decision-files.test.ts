@@ -85,7 +85,7 @@ const LIMITS: Record<string, Record<string, number>> = {
   },
   "standards/scripts": {
     "check-run-state": 160,
-    "cli-help": 150,
+    "cli-help": 210,
     "code-checks": 150,
     "config-dir": 100,
     "exception-files": 130,

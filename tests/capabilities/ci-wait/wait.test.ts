@@ -1305,10 +1305,11 @@ describe("Обзор справки ci-wait не зависит от гонки 
     const synopses = ["pr", "status", "merged", "run", "issue"].map(
       (m) => `  ${lines(help([m, "--help"]).stdout)[0]}`,
     );
+    const shown = (l: string) => l.startsWith("  ci-wait ");
     writeFileSync(path.join(sb.dir, "bash-env.sh"), PIPE_FLOOD);
     const r = help(["--help"], { BASH_ENV: path.join(sb.dir, "bash-env.sh") });
     expect([r.code, r.stderr]).toEqual([0, ""]);
-    expect(lines(r.stdout).filter((l) => l.startsWith("  "))).toEqual(synopses);
+    expect(lines(r.stdout).filter(shown)).toEqual(synopses);
     expect(lines(r.stdout).at(-1)).toStartWith("ci-wait <command> --help");
   });
 });

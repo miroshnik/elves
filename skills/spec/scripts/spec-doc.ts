@@ -912,15 +912,19 @@ const USAGE =
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-Builds the pages of docs/spec from runner reports — JUnit XML of bun test, Playwright JSON, told apart by content, several
-at once: README.md — the index, architecture.md — the module table of tests/architecture/model.ts, and a page per topic of
-tests/: <topic>.md, then each section's <section>.md, its describe headings with their JSDoc and the tests under them.
-Stale pages of its own are deleted, files of others stay. --stdout — one document, no files. --meta — the harness's run
-metadata: example code, reasons of exceptions, scenario diagrams.
---strict — code 1 for a test outside the three folders, a topic or a section without its md, a JSDoc header of a test
-file, a main file still named rule.*, a <!-- spec: … --> marker without its scenario; a name that isn't a statement is only
-a warning. Code 2 — a call error, an unreadable report or model; a report file that is missing — with CI set, locally a
-warning.
+Builds the pages of docs/spec, the readable specification, from the reports of a test run.
+It takes JUnit XML of bun test and JSON of Playwright, several files at once. README.md is the index, architecture.md has
+the modules of tests/architecture/model.ts, and each topic of tests/ gets a page: the text of its <topic>.md and
+<section>.md with the names of the tests under their describe headings. Old pages of its own are deleted, other files in the
+directory stay.
+
+  --stdout   Prints one document instead of writing files.
+  --meta     The harness's data about the run: example code, reasons of exceptions, diagrams of scenarios.
+  --strict   Fails on what is otherwise a warning: a test outside the three folders of tests/, a topic or a section without
+             its md, a JSDoc header of a test file, a file named rule.*, a <!-- spec: … --> marker without its scenario.
+
+Exit codes: 0 — built, 1 — a problem under --strict, 2 — a wrong call, or a report or the model can't be read. A missing
+report is an error in CI and a warning on a developer's machine.
 
 Examples:
   spec-doc .test-report.xml --strict

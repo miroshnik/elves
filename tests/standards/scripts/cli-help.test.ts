@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import {
@@ -23,7 +22,6 @@ import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
-const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 /** Процессов разом: справка стартует за 0,1 с, ~90 запусков — пара секунд. */
 const PARALLEL = 8;
 
@@ -207,6 +205,100 @@ function overview(h: Help) {
     );
 }
 
+const flat = (text: string) => text.replace(/\s+/g, " ");
+/** Первая фраза справки команды — начало абзаца после синтаксиса до точки; её же печатает обзор скрипта. */
+const leadOf = (help: string): string =>
+  flat(/^[\s\S]*?\.(?=\s|$)/.exec(help.split("\n\n")[1] ?? "")?.[0] ?? "");
+/** Слов в первой фразе: длиннее — это уже пересказ всей справки. */
+const LEAD_WORDS = 25;
+
+/** Справка начинается предложением «что команда делает» — с глагола в третьем лице — и называет коды выхода. */
+function described(h: Help) {
+  const lead = leadOf(h.help.stdout);
+  if (!/^[A-Z][a-z]+s\b/.test(lead))
+    throw new Error(
+      `${line(h)} --help: справка начинается не с того, что команда делает («Creates …», «Prints …»), а с «${lead || flat(h.help.stdout.split("\n\n")[1] ?? "").slice(0, 80)}»`,
+    );
+  if (lead.split(" ").length > LEAD_WORDS)
+    throw new Error(
+      `${line(h)} --help: первая фраза длиннее ${LEAD_WORDS} слов — «${lead}»`,
+    );
+  if (!/^Exit codes: \S/m.test(h.help.stdout))
+    throw new Error(`${line(h)} --help: нет строки «Exit codes: …»`);
+}
+
+/** Обзор и первые фразы справок его команд. */
+interface Overview {
+  name: string;
+  text: string;
+  leads: string[];
+}
+const OVERVIEWS: Overview[] = SCRIPTS.map((s) => ({
+  name: s.cli.name,
+  text: flat(s.help.stdout),
+  leads: COMMANDS.filter(
+    (c) =>
+      c.cli.name === s.cli.name &&
+      commandsOf(s.cli.name, s.help.stdout).includes(c.command),
+  ).map((c) => leadOf(c.help.stdout)),
+})).filter((o) => o.leads.length);
+
+/** Вызов команды в документе флоу: справка команды, её аргументы и где вызов стоит. */
+interface DocCall {
+  call: string;
+  file: string;
+  synopsis: string;
+  flags: string[];
+}
+
+/**
+ * Вызовы с флагами из кода документов флоу. Аргументы — до следующей команды (`|`, `;`, `&&`), комментария и `--`, за
+ * которым чужая команда; текст в кавычках — значение, а у `slot` после своей команды — её аргументы. Строка блока с `\`
+ * на конце продолжается следующей.
+ */
+function callsInDocs(): DocCall[] {
+  const names = CLIS.map((c) => escape(c.name)).join("|");
+  const re = new RegExp(
+    String.raw`(?:^\s*|scripts/|bin/|miroshnik/)(${names})(?:\.ts|\.sh)?((?: [^|;&#]*)?)`,
+    "g",
+  );
+  const all = [...COMMANDS, ...SCRIPTS];
+  return flowDocs().flatMap(({ file, text }) =>
+    codeOf(text.replace(/\\\n\s*/g, " ")).flatMap((code) =>
+      [...code.matchAll(re)].flatMap((m) => {
+        const args = m[2]!
+          .split(/ -- /)[0]!
+          .replace(/"[^"]*"|'[^']*'.*/g, "…")
+          .trim();
+        const found = [...args.matchAll(/(?<=^|[\s[(])--?[a-z][\w-]*/g)];
+        const help = all.find(
+          (h) =>
+            h.cli.name === m[1] &&
+            (h.command ? `${args} `.startsWith(`${h.command} `) : true),
+        );
+        return found.length && help
+          ? [
+              {
+                call: [m[1], args].join(" ").trim(),
+                file,
+                synopsis: help.help.stdout.split("\n\n")[0]!,
+                flags: found.map((f) => f[0]),
+              },
+            ]
+          : [];
+      }),
+    ),
+  );
+}
+
+/** Флаги вызова, которых нет в синтаксисе команды; справку понимает каждая. */
+const unknownFlags = (c: DocCall) =>
+  c.flags.filter(
+    (f) =>
+      !["--help", "-h"].includes(f) &&
+      !new RegExp(`(?<![\\w-])${escape(f)}(?![\\w-])`).test(c.synopsis),
+  );
+
 /** Исход запуска справки, как у честного скрипта: код 0, только stdout. */
 const clean = (stdout: string): Run => ({
   code: 0,
@@ -217,7 +309,8 @@ const clean = (stdout: string): Run => ({
   changed: [],
 });
 const fake: Cli = { file: "skills/x/scripts/x.ts", name: "x", run: [] };
-const GOOD = "x run <N> [--force]\n\nRuns it.\n\nExamples:\n  x run 42\n";
+const GOOD =
+  "x run <N> [--force]\n\nRuns it. The rest.\nExit codes: 0 — done.\n\nExamples:\n  x run 42\n";
 const helpOf = (
   command: string,
   help: Run,
@@ -372,5 +465,90 @@ describe("Скрипты флоу отвечают на --help и -h: синта
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * Справку ужимали под лимит слов до обрывков (#1021): «The dispatcher's queue: + a ready task with …» — что команда делает,
+ * читатель собирал сам, а коды выхода каждый скрипт называл по-своему.
+ */
+describe("Справка команды начинается предложением о том, что команда делает, и называет коды выхода", () => {
+  invariant(it, {
+    registry:
+      "команды скриптов — из обзора каждого скрипта и из вызовов в документах флоу",
+    rule: "описание",
+    items: COMMANDS,
+    key: (h) => line(h),
+    name: (h) =>
+      `${line(h)} --help: первая фраза — что команда делает, коды выхода — строкой «Exit codes:»`,
+    check: described,
+    violator: [
+      {
+        name: "обрывок вместо предложения",
+        item: helpOf("run", clean(GOOD.replace("Runs it.", "The run of it."))),
+      },
+      {
+        name: "первая фраза длиннее 25 слов",
+        item: helpOf(
+          "run",
+          clean(GOOD.replace("Runs it.", `Runs ${"it ".repeat(25)}all.`)),
+        ),
+      },
+      {
+        name: "без кодов выхода",
+        item: helpOf("run", clean(GOOD.replace("Exit codes: 0 — done.\n", ""))),
+      },
+    ],
+    includes: ["elves install", "elves slot", "github task new", "ci-wait pr"],
+  });
+});
+
+describe("Обзор скрипта говорит о каждой команде первой фразой её справки", () => {
+  invariant(it, {
+    registry: "скрипты с командами",
+    items: OVERVIEWS,
+    key: (o) => o.name,
+    name: (o) => `${o.name} --help говорит, что делает каждая команда`,
+    check: (o) => {
+      const missing = o.leads.filter((l) => !l || !o.text.includes(l));
+      if (missing.length)
+        throw new Error(
+          `${o.name} --help: в обзоре нет первой фразы справки — ${missing.map((l) => `«${l}»`).join(", ")}`,
+        );
+    },
+    violator: {
+      name: "обзор из одного синтаксиса",
+      item: { name: "x", text: "x run <N>", leads: ["Runs it."] },
+    },
+    includes: ["elves", "github", "actuals", "task-env", "ci-wait"],
+  });
+});
+
+describe("Вызов команды в документах флоу — только с флагами из её синтаксиса", () => {
+  invariant(it, {
+    registry: "вызовы с флагами в документах флоу",
+    items: [
+      ...new Map(
+        callsInDocs().map((c) => [`${c.file}: ${c.call}`, c]),
+      ).values(),
+    ],
+    key: (c) => `${c.file}: ${c.call}`,
+    name: (c) => `${c.file}: \`${c.call}\` — флаги есть у команды`,
+    check: (c) => {
+      const unknown = unknownFlags(c);
+      if (unknown.length)
+        throw new Error(
+          `${c.file}: в вызове «${c.call}» флаги не из синтаксиса команды — ${unknown.join(", ")}`,
+        );
+    },
+    violator: {
+      name: "вызов с флагом, которого у команды нет",
+      item: {
+        call: "x run 42 --dry-run",
+        file: "docs/x.md",
+        synopsis: "x run <N> [--force]",
+        flags: ["--dry-run"],
+      },
+    },
   });
 });

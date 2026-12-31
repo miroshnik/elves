@@ -37,11 +37,18 @@ const USAGE =
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-A CI shard's Playwright files by the durations of the last green run, not by the count of tests: greedily — the longest
-file into the lightest shard; the shard's filters (regular expressions) go to stdout, one per line (an empty shard —
-nothing). --list — playwright test --list --reporter=json; --report — the last green run's Playwright JSON, a missing
-one is skipped; no durations — the files are split equally by count, a file without a measurement gets the mean.
-bun test splits its files itself: bun test --shard=<k>/<n> --timings=<file>… --update-timings. Code 2 — a call error.
+Prints the Playwright test files that one CI shard should run, so that all shards take about the same time.
+The durations come from the reports of the last green run: the longest file goes to the shard with the least work. The files
+are printed as regular expressions, one per line, to be passed to playwright test instead of its own --shard option. If a
+shard gets no files, nothing is printed: don't start Playwright then, because without files it runs all tests.
+
+  --list     The output of playwright test --list --reporter=json, from a file or from stdin (-).
+  --report   A Playwright JSON report of the last green run. A missing file is skipped. A test file without a duration
+             counts as an average one; without any durations each shard gets the same number of files.
+  --root     The directory where the runner is started, the current one by default.
+
+bun test does this by itself: bun test --shard=<k>/<n> --timings=<file> --update-timings.
+Exit codes: 0 — printed, 2 — a wrong call.
 
 Examples:
   test-shard --shard 1/2 --runner playwright --list .test-files.json --report .test-last/.test-playwright.json`;

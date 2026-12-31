@@ -38,11 +38,18 @@ const USAGE = [
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-Can the check fail: applies the break, runs the test command, expects red and always rolls the break back; ✅ — failed,
-❌ — didn't. --find occurs in the file exactly once. --plan — JSON [{ name, file, find, replace, cmd? }], a run per break;
-cmd — for sh -c, instead of the command after --. First a baseline run without a break, --no-baseline skips it.
-A run killed before the rollback — the next one or --restore puts the file back, unless it was edited since.
-Code 0 — failed on every break, 1 — some didn't, 2 — a call error, a red baseline, the file not put back.
+Proves that a check can fail: breaks the code, runs the test command, expects it to fail and restores the code.
+A ✅ line means that the command failed on the break, a ❌ line that it didn't notice it.
+
+  --file, --find, --replace   The break: in this file the fragment, which must occur exactly once, is replaced.
+  --plan                      Several breaks from a JSON file, [{ name, file, find, replace, cmd? }], with a run for each.
+                              cmd is a shell command to run instead of the one after --.
+  --no-baseline               Skips the first run without a break, which must be green.
+  --restore                   Restores the file after a run that was killed. The next run does it too. A file that has been
+                              edited since is left alone.
+
+Exit codes: 0 — the command failed on every break, 1 — some break wasn't noticed, 2 — a wrong call, a failed run without a
+break, or a file that couldn't be restored.
 
 Examples:
   test-break --file src/audit.ts --find "writeAudit(" --replace "void (" -- bun test tests/standards/audit

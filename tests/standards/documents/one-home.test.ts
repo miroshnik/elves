@@ -31,8 +31,11 @@ const PARALLEL = 4;
 interface Doc {
   name: string;
   text: string;
-  /** Строк синтаксиса в начале справки команды: флаги у команд одного скрипта общие, и синтаксис синтаксису — не повтор. */
-  syntax?: number;
+  /**
+   * Строки синтаксиса и кодов выхода в справке команды: флаги и коды у команд одного скрипта общие, и одно другому — не
+   * повтор.
+   */
+  syntax?: Set<number>;
 }
 
 /**
@@ -113,16 +116,17 @@ function indexOf(docs: Doc[]): Index {
     for (let i = 0; i + RUN <= words.length; i++) {
       const key = sequence(words, i);
       const at = index.get(key) ?? new Map<string, Place>();
-      const line = words[i]!.line;
       if (at.get(d.name)?.syntax ?? true)
-        at.set(d.name, { line, syntax: isSyntax(d, line) });
+        at.set(d.name, { line: words[i]!.line, syntax: isSyntax(d, words, i) });
       index.set(key, at);
     }
   }
   return index;
 }
 
-const isSyntax = (d: Doc, line: number) => line <= (d.syntax ?? 0);
+/** Последовательность слов начинается или кончается в синтаксисе или в кодах выхода. */
+const isSyntax = (d: Doc, words: Word[], at: number) =>
+  [words[at]!, words[at + RUN - 1]!].some((w) => d.syntax?.has(w.line));
 
 /** Повтор: строка документа, второе место и первые слова. */
 interface Repeat {
@@ -142,7 +146,8 @@ function repeatsOf(doc: Doc, index: Index): Repeat[] {
     const here = new Set<string>();
     const line = words[i]!.line;
     for (const [other, place] of index.get(key) ?? []) {
-      if (other === doc.name || (place.syntax && isSyntax(doc, line))) continue;
+      if (other === doc.name || (place.syntax && isSyntax(doc, words, i)))
+        continue;
       here.add(other);
       if (!before.has(other))
         out.push({ line, other, otherLine: place.line, words: key });
@@ -232,12 +237,15 @@ async function helps(): Promise<Doc[]> {
     )),
   ];
 }
-/** Справка команды: первый абзац — синтаксис (стандарт cli-help). */
-const command = (name: string, text: string): Doc => ({
-  name: `${name} --help`,
-  text,
-  syntax: text.split("\n\n")[0]!.split("\n").length,
-});
+/** Справка команды: первый абзац — синтаксис, «Exit codes: …» до пустой строки — коды выхода (стандарт cli-help). */
+function command(name: string, text: string): Doc {
+  let inside = true;
+  const syntax = text.split("\n").flatMap((l, i) => {
+    inside = l.startsWith("Exit codes: ") || (inside && l !== "");
+    return inside ? [i + 1] : [];
+  });
+  return { name: `${name} --help`, text, syntax: new Set(syntax) };
+}
 
 const DOCS: Doc[] = [...files(), ...(await helps())];
 const INDEX = indexOf(DOCS);
@@ -372,6 +380,20 @@ describe("У каждого факта один дом: текст одного 
       expect(withoutSynopses(overview, ["x run"])).toBe(
         "x — tools\n\n\n\n  y is prose\n\nx <command> --help",
       );
+    });
+
+    it("общие коды выхода в справках двух команд — не повтор, они же в SKILL.md — повтор", () => {
+      const codes = "Exit codes: 0 — done, 1 — an error, 2 — a wrong call.";
+      const all = [
+        command("x a", `x a\n\nRuns a.\n${codes}\n\nExamples:\n  x a\n`),
+        command("x b", `x b\n\nRuns b.\n${codes}\n\nExamples:\n  x b\n`),
+      ];
+      expect(repeats(all)).toEqual([]);
+      expect(
+        repeats([...all, { name: "skills/x/SKILL.md", text: codes }]).map(
+          (r) => r.other,
+        ),
+      ).toEqual(["skills/x/SKILL.md"]);
     });
 
     it("общие флаги в синтаксисе двух команд — не повтор, тот же синтаксис в SKILL.md — повтор", () => {

@@ -26,7 +26,7 @@ const skill = (name: string): Part => ({
   name: `скилл ${name} — со ссылкой на skills/${name}/SKILL.md`,
   mention: new RegExp(`\\]\\(skills/${escape(name)}/SKILL\\.md\\)`),
 });
-// в README команда — строкой запуска: `bunx @miroshnik/elves check -g` или `bun …/bin/elves.ts release`
+// в README команда установщика — строкой запуска: `bunx @miroshnik/elves check -g` или `bun …/bin/elves.ts release`
 const command = (name: string): Part => ({
   key: `elves ${name}`,
   name: `команда установщика ${name} названа`,
@@ -69,7 +69,11 @@ function parts(): Part[] {
   const skills = readdirSync(path.join(ROOT, "skills")).filter((n) =>
     existsSync(path.join(ROOT, "skills", n, "SKILL.md")),
   );
-  const commands = commandsOf("elves", OVERVIEWS.get("elves") ?? "");
+  // скрипт скилла в обзоре `elves` — не команда установщика: README называет его у скилла, а как его звать — один раз
+  const own = new Set(SKILL_CLIS.map((c) => c.name));
+  const commands = commandsOf("elves", OVERVIEWS.get("elves") ?? "").filter(
+    (c) => !own.has(c.split(" ")[0]!),
+  );
   const scripts = SKILL_CLIS.map((c) => script(c.file.split("/")[1]!, c.name));
   const references = readdirSync(path.join(ROOT, "docs")).filter((n) =>
     n.endsWith(".md"),
@@ -253,7 +257,7 @@ describe("README называет всё, что ставит флоу, и не 
     const elves = clis().find((c) => c.name === "elves")!;
     for (const command of ["install", "check", "update"]) {
       const text = (await isolated(elves, [command, "--help"])).stdout;
-      expect({ command, codes: text.includes("Exit code: 0 — ") }).toEqual({
+      expect({ command, codes: text.includes("Exit codes: 0 — ") }).toEqual({
         command,
         codes: true,
       });

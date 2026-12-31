@@ -68,13 +68,16 @@ const USAGE =
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-Red on base: the tests the head adds (spec-diff, statically) run against the code of the merge-base, in a
-temporary worktree with the head's tests/, and must fail there; green — ❌ with the test's name. A test of existing behavior
-carries a mark right before its it or describe — // spec-existing #N: reason — and must be green there; red — ❌, the mark isn't
-needed. --also REF — a second base, a batch's release base: an added test green on the base runs on its code too; red
-there — it checks what the base adds to REF: passes without the mark, with the mark — ❌. The runner — bun test; e2e
-(Playwright) — not checked. Code 0 — no ❌,
-1 — a ❌, 2 — a call error or the run didn't finish.
+Checks that the tests added by a branch fail on the code before it, so that each of them checks the change.
+The code of the merge-base goes into a temporary worktree together with the tests/ folder of the branch, and the added tests
+run there. A test that passes gets a ❌ line. A test of behavior that existed before needs a comment right before its it or
+describe: // spec-existing #N: reason. Such a test must pass there; if it fails, the comment is wrong and gets a ❌ line.
+Playwright tests aren't checked.
+
+  --also   A second base, for a PR into a batch: the default branch. If another task of the batch brought the behavior
+           already, an added test passes on the first base; it is enough that it fails on this one.
+
+Exit codes: 0 — no ❌ line, 1 — at least one, 2 — a wrong call, or the run didn't finish.
 
 Examples:
   test-red

@@ -1253,13 +1253,19 @@ const USAGE =
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-The spec section of a PR body, ready to paste whole: test names removed, changed (renames) and added since the merge-base
-with --base, then the architecture model, exceptions and harness checks that changed. Reads the sources at both revisions,
-runs nothing; git fetch origin first, or the base is stale.
---worktree — uncommitted files too. --no-merge-base — against the tip of the base. --scenarios — the task body (a file, - —
-stdin): each scenario and the added or changed test of the same name, ❌ — none. More than --limit tests — a table by
-folder, --full — every name. --json — the same as data. Code 0 — printed, a ❌ scenario too, 2 — a call error, no such
-revision.
+Prints the specification section of a PR body: which test names the branch removes, renames and adds.
+After the names come the changes of the architecture model, of the exceptions and of the checks made with harness.ts. The
+command compares the sources at the two revisions and runs no tests. Call git fetch origin first, otherwise the base is
+stale.
+
+  --base            The branch to compare with. The comparison starts at the merge-base, with --no-merge-base at its tip.
+  --worktree        Takes uncommitted files too.
+  --scenarios       The task's description, from a file or from stdin (-). Each scenario is shown with the test of the same
+                    name, or with ❌ if there is none.
+  --limit, --full   More tests than the limit are shown as a table by folder; --full lists every name.
+  --json            Prints the same as data.
+
+Exit codes: 0 — printed, even if a scenario has no test, 2 — a wrong call, or there is no such revision.
 
 Examples:
   spec-diff

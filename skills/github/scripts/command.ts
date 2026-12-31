@@ -1,8 +1,19 @@
 /**
  * The whole command ready for the shell (#841) and gh's refusal in the Claude Code sandbox (#868) — one for the flow's
  * scripts on `gh`: `github`, `actuals`, `ci-last-green` and the installer import it, `ci-wait.sh` keeps a copy of the
- * pattern and the line (tests/standards/scripts/gh-sandbox holds every script on gh to the same line).
+ * pattern and the line (tests/standards/scripts/gh-sandbox holds every script on gh to the same line). And a command's
+ * lines in the overview of a script's commands.
  */
+
+/**
+ * A command in a script's overview: the synopsis of its help and, indented under it, the first sentence of the text — what
+ * the command does (tests/standards/scripts/cli-help). task-env.ts and ci-wait.sh import no other skill and keep a copy.
+ */
+export function overviewEntry(help: string): string {
+  const [synopsis, about = ""] = help.split("\n\n");
+  const lead = /^[\s\S]*?\.(?=\s|$)/.exec(about)?.[0] ?? "";
+  return `${synopsis}\n    ${lead.replace(/\n/g, " ")}`.replace(/^/gm, "  ");
+}
 
 /** An argument for the shell: as is without the shell's special characters, otherwise quoted — single quotes first. */
 export function shellArg(a: string): string {
