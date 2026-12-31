@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# wait-ci.sh — waiting for the checks of a PR or a commit with visible progress and the full set
+# wait-ci.sh — waiting for the checks of a PR or a commit, or for an Actions run, with visible progress and the full set
 # of outcomes. Run from the repository directory (gh resolves {owner}/{repo}), with --repo owner/repo or GH_REPO.
 #
-#   wait-ci.sh pr <N> | status <sha> | merged <N> | issue <N> [options] — the modes and options: wait-ci.sh --help,
-#   a mode's — wait-ci.sh <mode> --help (the help() function below).
+#   wait-ci.sh pr <N> | status <sha> | merged <N> | run <id> | issue <N> [options] — the modes and options:
+#   wait-ci.sh --help, a mode's — wait-ci.sh <mode> --help (the help() function below).
 #
 # An Actions run at the SHA that failed without a single job (workflow not parsed, not started) — FAIL with the file path:
 # it gives no check-run, and without it the outcome came down to hosting statuses alone. An unfinished run without
@@ -48,15 +48,22 @@ help() {
       "Waits for all checks of the PR's merge commit (like status): takes the SHA from the PR itself — don't look it up" \
       "after the merge. PR not merged — ERROR." \
       "$exits" "" "Examples:" "  wait-ci merged 57" "  wait-ci merged 57 --context Vercel" ;;
+    run) printf '%s\n' \
+      "wait-ci run <id> [--repo owner/repo] [--interval 30] [--timeout 1800]" "" \
+      "Waits for one Actions run by its id — started by hand (gh workflow run prints its URL, the id is at the end), on a" \
+      "schedule or re-run (gh run rerun): always the run's latest attempt. The outcome is the run's own once it has finished:" \
+      "success — PASS, any other — FAIL with the failed jobs; no such run — ERROR. A PR's CI — wait-ci pr: one run isn't" \
+      "all its checks." \
+      "$exits" "" "Examples:" "  wait-ci run 1234567890" "  wait-ci run 1234567890 --timeout 3600" ;;
     issue) printf '%s\n' \
       "wait-ci issue <N> [--repo owner/repo] [--interval 60] [--timeout 7200]" "" \
       "Waits for an issue to close — the bug on a red main (github pr premerge, main red): PASS when it is closed; no such" \
       "issue — ERROR." \
       "$exits" "" "Examples:" "  wait-ci issue 61" ;;
     *) printf '%s\n' \
-      "wait-ci — waiting for the checks of a PR or a commit with visible progress and the full set of outcomes; the" \
-      "repository — --repo owner/repo (as in the github scripts), otherwise GH_REPO or the current directory's." ""
-      for m in pr status merged issue; do synopsis=$(help "$m"); printf '  %s\n' "${synopsis%%$'\n'*}"; done
+      "wait-ci — waiting for the checks of a PR or a commit, or for an Actions run, with visible progress and the full set of" \
+      "outcomes; the repository — --repo owner/repo (as in the github scripts), otherwise GH_REPO or the current directory's." ""
+      for m in pr status merged run issue; do synopsis=$(help "$m"); printf '  %s\n' "${synopsis%%$'\n'*}"; done
       printf '%s\n' "" "Exit: 0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR or a wrong call — the outcome is the exit code; stdout — a state line when" \
         "the state changes and the final line RESULT: PASS|FAIL|TIMEOUT|ERROR …, stderr — gh errors and notes." \
         "" "wait-ci <command> --help — the command's details and examples" ;;
@@ -133,17 +140,18 @@ api() {
 # without this line the outcome came down to hosting statuses (#360).
 # The state of each check-run name (jq check_states over REST check-runs): no conclusion — pending, whatever the status
 # (GitHub may leave a finished job in_progress with its conclusion set, #931); success — pass;
-# neutral, skipped — skipping; cancelled — cancel; any other conclusion — fail. Reruns of one name — the last check-run
-# of each app (the id grows with creation), not the best one and not the order of the response; several apps — the
-# worst of their states. A copy — in the github skill (checkStates: task show, project check): both answer by one table,
+# neutral, skipped — skipping; cancelled — cancel; any other conclusion — fail (jq check_state, a run's jobs by it too).
+# Reruns of one name — the last check-run of each app (the id grows with creation), not the best one and not the order of
+# the response; several apps — the worst of their states. A copy — in the github skill (checkStates: task show, project check): both answer by one table,
 # tests/standards/scripts/check-run-state.
-CHECK_STATES='def check_states:
-  group_by([.name, .app.id]) | map(max_by(.id))
-  | map({ name, bucket: (if .conclusion == null then "pending"
-                         elif .conclusion == "success" then "pass"
-                         elif .conclusion == "neutral" or .conclusion == "skipped" then "skipping"
-                         elif .conclusion == "cancelled" then "cancel"
-                         else "fail" end) })
+CHECK_STATES='def check_state:
+  if .conclusion == null then "pending"
+  elif .conclusion == "success" then "pass"
+  elif .conclusion == "neutral" or .conclusion == "skipped" then "skipping"
+  elif .conclusion == "cancelled" then "cancel"
+  else "fail" end;
+def check_states:
+  group_by([.name, .app.id]) | map(max_by(.id)) | map({ name, bucket: check_state })
   | group_by(.name) | map(min_by(.bucket as $b | ["fail", "cancel", "pending", "skipping", "pass"] | index($b)));'
 ran='[]'
 # checks <sha> <branch> — the checks of that branch's runs only (merged: the PR's base, #732): an Actions run of another
@@ -316,6 +324,35 @@ case "$mode" in
         label="${context:-merge#$target}@${merge_sha:0:7}"
       fi
       checks "$merge_sha" "$merge_base"
+    }
+    ;;
+  run)
+    [[ "$target" =~ ^[0-9]+$ ]] || finish "ERROR run id expected, got: $target" 3
+    : "${interval:=30}" "${timeout:=1800}"
+    # the outcome is the run's conclusion, not the first failed job's: a job with continue-on-error fails in a run that
+    # succeeds, and a run can't be re-run until it has finished
+    wait_all=1
+    label="run#$target"
+    poll() {
+      local run jobs attempt
+      run=$(api "repos/{owner}/{repo}/actions/runs/$target") || {
+        out=$run; [[ "$run" == *"HTTP 404"* ]] && { out="run $target not found: $run"; return 2; }; return 1; }
+      # the API answers with the run's latest attempt, and the jobs are its jobs. Right after gh run rerun it may still be
+      # the previous one: no outcome comes from one poll — the loop below waits for the next one to repeat it
+      attempt=$(jq -r '.run_attempt // 1' <<<"$run")
+      [ "$attempt" -gt 1 ] && label="run#$target attempt $attempt"
+      jobs=$(api "repos/{owner}/{repo}/actions/runs/$target/jobs?per_page=100") || { out=$jobs; return 1; }
+      # the run itself — an item where its jobs don't tell its state: it goes on with no job pending (the next ones wait
+      # for `needs` and aren't in the list yet), it ended without a failed job, or not by a failure
+      out=$(jq -n --argjson r "$run" --argjson j "$jobs" "$CHECK_STATES"'
+        [($j.jobs // [])[] | { name, bucket: check_state }] as $jobs
+        | ($jobs | map(select(.bucket != "pending"))) as $done
+        | if $r.conclusion == null then
+            $jobs + (if $jobs == $done then [{ name: "run \($r.status)", bucket: "pending" }] else [] end)
+          elif $r.conclusion == "success" then
+            if $done == [] then [{ name: "run", bucket: "pass" }] else $done | map(.bucket = "pass") end
+          elif $r.conclusion == "failure" and any($done[]; .bucket == "fail") then $done
+          else [{ name: "run \($r.conclusion): \($r.html_url)", bucket: "fail" }] + $done end' 2>&1) || return 1
     }
     ;;
   issue)
