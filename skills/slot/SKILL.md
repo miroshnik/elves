@@ -97,7 +97,7 @@ The defaults are a guess, so check them on the machine:
 
 - `slot --log` sums up the past runs. If the wait grows with the number of
   neighbors, there are too few slots. If the duration grows with the load while
-  the neighbors are the same, the machine is busy outside the queue. If little
-  memory is free, reduce the executors, not the slots.
+  the neighbors are the same, the machine is busy outside the queue. If
+  `free mem p10` falls to a few percent, reduce the executors, not the slots.
 - `slot --measure` with the heaviest command (`bun run typecheck` or the full
   test run) prints the `slots` to set. Nothing else should run meanwhile.
