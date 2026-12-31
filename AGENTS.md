@@ -6,28 +6,29 @@ The Elves canon: each rule names the mechanism that holds it or stands in
 ## This file and skills
 
 - **Elves is for Claude Code, Bun and GitHub.** `elves check` gives ❌ to a
-  project off Bun, a package Bun's own tool replaces and Playwright under
-  Node.
+  project that isn't on Bun, to a package that a built-in tool of Bun replaces
+  and to Playwright under Node.
 - **The canon lives in Elves.** The rules, skills and references come from
   miroshnik/elves by `elves install -g`; another project's session changes
   them by a task in Elves without that project's names, not in a clone.
-- **References load by themselves.** `elves install -g` links those with
-  `paths:` into `~/.claude/rules`, and Claude Code loads each with its files.
+- **References load by themselves.** `elves install -g` links the references
+  that have `paths:` into `~/.claude/rules`, and Claude Code loads each together
+  with the files it is about.
 
 ## First step of a session
 
-- **The SessionStart hook checks the flow.** Its `elves check --hook` lines
-  say whether the machine or the project is behind and name the project's
-  mode and language; I do what they say, tell the user what an update
+- **The SessionStart hook checks the flow.** Its `elves check --hook` lines say
+  whether the flow on the machine or in the project is out of date and name the
+  project's mode and language; I do what they say, tell the user what an update
   changed and re-read the updated files.
 
 ## Language
 
 - **The project language.** I talk to the user and write issues, subagent
-  prompts, documents, commit and PR descriptions and test names in the
-  language the SessionStart hook names; code, identifiers and terms stay in
-  English, and the names scripts parse back come exactly from the locales of
-  the `elves:github` skill.
+  prompts, documents, commit and PR descriptions and test names in the language
+  the SessionStart hook names; code, identifiers and terms stay in English, and
+  the names that scripts read back are written exactly as in the locales of the
+  `elves:github` skill.
 
 ## What I do without asking and what needs a yes
 
@@ -64,17 +65,17 @@ The Elves canon: each rule names the mechanism that holds it or stands in
 - **The dispatcher runs the queue.** "Do all tasks of epic #M" or "fix all
   High bugs" makes any session a dispatcher: `github task queue` prints each
   executor's prompt and, after each answer, the next step.
-- **The actual comes from transcripts.** `github task close` writes it; the
-  work is linked to the task by the session's pin (`github task start`) and
-  by «Task #N», in the project language, at the start of every subagent's
-  prompt.
+- **The actual comes from transcripts.** `github task close` writes it, the
+  hours and the tokens; the work is linked to the task by the session's pin
+  (`github task start`) and by «Task #N», in the project language, at the start
+  of every subagent's prompt.
 
 ## Git, PRs and merging
 
 - **A branch from a fresh base.** The task branch `<type>/<N>-<slug>` starts
-  from a fresh `origin/main`, and `github task start --branch` renames a
-  branch a worktree tool named; into `main` only through a PR, on which
-  `github project fix` sets the `elves` ruleset with required checks and
+  from a fresh `origin/main`, and `github task start --branch` renames a branch
+  that a worktree tool named. Changes get into `main` only through a PR:
+  `github project fix` sets the `elves` ruleset there, with required checks and
   the rebase-only merge.
 - **Before a commit — `elves precommit`.** One call runs the project's
   checks and the affected tests; the full run is CI's.
