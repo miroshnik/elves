@@ -10479,8 +10479,9 @@ const taskEnvScript = (io: Io) =>
  * The task's stacks (task-env, epic #392) live until someone takes them down — `task close` does: `task-env down <N>`
  * in the checkout takes the dev and e2e stacks down with their volumes and prints a line per stack (`+`, `○`, `!`) —
  * printed as is; it failed without a line — its error as a `!` line. A failure doesn't stop the close: a stack left
- * behind is found by `task-env prune`. Docker doesn't work in the Claude Code sandbox — task close is an unsandboxed
- * call (SKILL.md). A batch's task (#765) closes only with the release — its stack goes at the merge into the batch:
+ * behind is found by `task-env prune`. In the Claude Code sandbox task close stops at its first `gh` call with the whole
+ * command (#868); Docker alone denied — task-env's line names the command that takes the stacks down (#1015). A batch's
+ * task (#765) closes only with the release — its stack goes at the merge into the batch:
  * `task finish` of the executor, and the dispatcher's `task queue` as insurance (`quiet`: only `+` and `!` lines).
  */
 function takeDownStacks(io: Io, number: number, quiet = false): void {
@@ -13080,8 +13081,7 @@ Examples:
 
 The last step, after the merge and the deploy, or for an issue closed without a PR: writes the actual (est fact --write), sets
 Done, closes the epic and the milestone nothing is open in, takes the task's stacks down, removes the merged branches and an agent's worktree
-on one (--no-git — leaves both). Finds a merged PR that GitHub didn't link. Prints how to end the session. Calls Docker and
-gh: run it outside the sandbox.
+on one (--no-git — leaves both). Finds a merged PR that GitHub didn't link. Prints how to end the session.
 Codes: 0 — closed (a ! line — a part that failed), 2 — refused, nothing changed: the PR isn't merged or is only in a batch, or
 the epic has open tasks and no refresh report yet.
 
