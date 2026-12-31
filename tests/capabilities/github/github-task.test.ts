@@ -3282,7 +3282,7 @@ describe("epic refresh делает механику актуализации б
     );
     // проверка 5 канона, которую задание цитирует: сначала открытая задача эпика того же рода в Бэклоге, затем — новая
     expect(CHECKS[4]!.replace(/\s+/g, " ")).toContain(
-      "First — an open task of the epic of the same kind (the same helper, module or standard) in Backlog: the finding is an item in its «What to do»",
+      "First look for an open task of the epic about the same helper, module or standard. If it is in Backlog, add the finding to its «What to do»",
     );
     expect(r.out).toContain(CHECKS[4]!);
     // итог называет, куда ушла находка
@@ -3324,7 +3324,7 @@ describe("epic refresh делает механику актуализации б
       "PR #80 открыт — задача уже идёт: находку-повтор того же рода сюда не дописывать, а завести новой задачей.",
     );
     expect(CHECKS[4]!.replace(/\s+/g, " ")).toContain(
-      "one In progress or with an open PR is already going — a new task",
+      "If it is In progress or has an open PR, file a new task",
     );
   });
 
@@ -9578,7 +9578,7 @@ describe("Другая задача — вопрос о постановке в 
  */
 describe("Предел исполнителей диспетчера — мощность машины", () => {
   const LIMIT =
-    "at most the machine's executors at once, the owner's number replaces it";
+    "at most as many executors as the machine allows; a number from the owner replaces this limit";
 
   it("предел исполнителей диспетчера — мощность машины — называет SKILL.md скилла github, справочник его не повторяет", () => {
     expect(
@@ -9601,44 +9601,45 @@ describe("Предел исполнителей диспетчера — мощ�
  * названо по длине — так окно, которое тариф добавит, тоже останавливает запуск.
  */
 describe("Диспетчер · лимит перед запуском исполнителя — по окнам get_usage", () => {
-  /** Правило лимита в справочнике — от «Before each launch — `get_usage`» до следующего раздела. */
+  /** Правило лимита в справочнике — от «Before each launch call `get_usage`» до следующего раздела. */
   const RULE =
-    /Before each launch — `get_usage`.*?(?= ## )/.exec(
+    /Before each launch call `get_usage`.*?(?= ## )/.exec(
       flowText("skills/github/reference.md"),
     )?.[0] ?? "";
 
   it("Диспетчер не запускает нового исполнителя, когда общее недельное окно на пороге или выше", () => {
-    expect(RULE).toContain("a window of `plan.windows` at 85% and more");
-    expect(RULE).toContain("— no new executors, the running ones finish");
+    expect(RULE).toContain(
+      "**A window is at 85% or more:** start no new executors and let the running ones finish.",
+    );
     expect(flowText("skills/github/SKILL.md")).toContain(
-      'First the plan\'s limit — `reference.md`, "The plan limit before a launch"',
+      'Check the limits of the plan first: `reference.md`, "The plan limit before a launch"',
     );
   });
 
   it("Окно модели, на которой исполнители не идут, запуск не останавливает", () => {
     expect(RULE).toContain(
-      "any but the window of a model the executors don't run on (`Weekly · <model>`; theirs — the dispatcher's own unless the launch names another)",
+      "The window of a model that the executors don't run on (`Weekly · <model>`) doesn't count. They run on the dispatcher's model unless the launch names another.",
     );
   });
 
   it("Исчерпанные окна при включённом extra usage останавливают запуск; после «да» владельца на extra usage — по порогу месячного лимита", () => {
     expect(RULE).toContain(
-      "Extra usage doesn't lift the stop: money past the plan is the owner's decision",
+      "**Extra usage doesn't lift the stop,** because money past the plan is the owner's decision.",
     );
     expect(RULE).toContain(
-      "after the owner's «yes» to it — launches until `plan.extraUsage.percentUsed` is at 85%",
+      "After the owner's «yes» launch until `plan.extraUsage.percentUsed` is at 85%",
     );
   });
 
   it("Без данных о лимитах (`not_applicable`) диспетчер запускает исполнителей по ёмкости машины", () => {
     expect(RULE).toContain(
-      "`not_applicable` (an API key, Bedrock, Vertex, a gateway) — no plan limits: executors by the machine's capacity",
+      "**`not_applicable`** (an API key, Bedrock, Vertex, a gateway) means that the plan has no limits; the machine's capacity sets the number of executors.",
     );
   });
 
   it("Без данных о лимитах (`unavailable`, повтор не помог) диспетчер новых исполнителей не запускает", () => {
     expect(RULE).toContain(
-      "`unavailable` — asked again if its note says that helps, otherwise no new executors, the running ones finish, `Remaining: N tasks, limits unavailable`",
+      "**`unavailable`:** ask again if its note says that this helps. Otherwise start no new executors, let the running ones finish and write `Remaining: N tasks, limits unavailable`.",
     );
   });
 
@@ -9671,14 +9672,19 @@ describe("Диспетчер · лимит перед запуском испо�
  * называет `github task queue` (#846).
  */
 describe("Диспетчер архивирует свои завершённые сессии-исполнители в режиме auto", () => {
-  const PLACES = ["skills/github/SKILL.md"];
+  /** Правило — предложениями в `SKILL.md`, те же три части печатает шаг очереди. */
+  const RULE = {
+    archive:
+      "In an auto project the dispatcher archives an executor session whose task is closed",
+    busy: "unless it still works in the background or waits for the owner's answer",
+    owner: "Outside auto the owner closes it",
+  };
   const ARCHIVE =
     "an executor session whose task closed — the dispatcher archives it in an auto project";
   const BUSY =
     "not one still working in the background or awaiting the owner's answer";
   const OWNER = "outside auto the owner closes it";
-  const missing = (phrase: string) =>
-    PLACES.filter((f) => !flowText(f).includes(phrase));
+  const skill = flowText("skills/github/SKILL.md");
   /** Каталог с языком проекта, но не чекаут: очередь не трогает worktree репозитория, где запущен тест. */
   const projectDir = () => {
     const dir = scratch();
@@ -9704,7 +9710,7 @@ describe("Диспетчер архивирует свои завершённы�
     });
 
   it("Диспетчер в режиме auto архивирует сессию-исполнителя, чья задача закрыта, а сессия осталась в списке", () => {
-    expect(missing(ARCHIVE)).toEqual([]);
+    expect(skill).toContain(RULE.archive);
     const [ready, running, empty] = steps();
     expect(ready).toStartWith("Next: each ready task above");
     expect(running).toStartWith("Next: no ready tasks");
@@ -9719,12 +9725,12 @@ describe("Диспетчер архивирует свои завершённы�
   });
 
   it("Сессию-исполнителя проекта не в режиме auto диспетчер не архивирует — её закрывает владелец", () => {
-    expect(missing(OWNER)).toEqual([]);
+    expect(skill).toContain(RULE.owner);
     expect(steps().filter((l) => !l.includes(OWNER))).toEqual([]);
   });
 
   it("Сессию, которая ждёт ответа владельца или ещё работает в фоне, диспетчер не архивирует", () => {
-    expect(missing(BUSY)).toEqual([]);
+    expect(skill).toContain(RULE.busy);
     expect(steps().filter((l) => !l.includes(BUSY))).toEqual([]);
   });
 
@@ -9738,7 +9744,7 @@ describe("Диспетчер архивирует свои завершённы�
     ).toEqual([]);
     // ядро канона — в бюджете слов: исполнителей диспетчера по видам называет скилл `github`
     expect(flowText("skills/github/SKILL.md")).toContain(
-      "another project's task — an app session in its folder",
+      "**A task of another project** gets an app session in that project's folder",
     );
   });
 

@@ -184,7 +184,7 @@ const HOLDERS: Record<string, Holder> = {
     kind: "скилл",
     name: "`elves:spec`",
     where: "skills/spec/canon.md",
-    find: "No check — no decision",
+    find: "no decision means no code",
   },
   "The check comes first, red": script(
     "test-red",

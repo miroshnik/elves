@@ -49,7 +49,9 @@ describe("Справка docs/ для агента — правило Claude Cod
       .split(/^## /m)
       .find((s) => s.startsWith("Framework: three questions"))!;
     expect(section.match(/^\d\. /gm)).toHaveLength(3); // вопросы, без ответов
-    expect(section).toContain("answer from its framework's documentation");
+    expect(section.replace(/\s+/g, " ")).toContain(
+      "look up each answer in its framework's documentation",
+    );
     expect(md).not.toMatch(/Next\.js|NEXT_PUBLIC|SvelteKit|Nuxt/);
   });
 

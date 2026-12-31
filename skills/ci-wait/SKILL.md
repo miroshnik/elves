@@ -1,15 +1,15 @@
 ---
 name: ci-wait
-description: Waiting for all checks of a PR or commit (CI in GitHub Actions, the host's deploy, an external check) with a script that shows progress and has the outcomes PASS / FAIL / TIMEOUT / ERROR. When — after a push, before merging a PR; after a merge, before reporting "done", if the merge triggers a deploy (`merged <N>` — the script takes the merge SHA itself); whenever you need to wait for CI or a deploy, instead of `sleep` in a loop and manual polling; `run <id>` — one Actions run started by hand, on a schedule or re-run; `issue <N>` — until the red-`main` bug that `github pr premerge` names in its `Next` line is closed.
+description: Waits for the checks of a PR or a commit (CI in GitHub Actions, the host's deploy, an external check), for one Actions run or for an issue to close; shows the progress and ends with PASS / FAIL / TIMEOUT / ERROR. When — after a push, before merging a PR; after a merge that triggers a deploy, before reporting "done" (`merged <N>` finds the merge commit itself); whenever you need to wait for CI or a deploy, instead of `sleep` in a loop and manual polling; for an Actions run that you or a schedule started (`run <id>`); until the bug that made `main` red is closed (`issue <N>`, named by `github pr premerge` in its `Next` line).
 allowed-tools: Bash(bash *skills/ci-wait/scripts/ci-wait.sh *) Bash(gh pr checks *) Bash(gh pr view *) Bash(git rev-parse *)
 ---
 
 # ci-wait — wait for checks, don't guess
 
-`scripts/ci-wait.sh` next to this file waits; the agent only reads the
-outcome. Options and what each mode waits for — `ci-wait.sh --help` and
-`ci-wait.sh <mode> --help`; why it waits this way —
-`tests/capabilities/ci-wait/wait.md` in Elves.
+`scripts/ci-wait.sh` next to this file does the waiting; the agent only reads
+the result. The options are in `ci-wait.sh --help`, and what each command
+waits for is in `ci-wait.sh <command> --help`. The reasons are in
+`tests/capabilities/ci-wait/wait.md` of Elves.
 
 ```bash
 bash <skill dir>/scripts/ci-wait.sh pr <N>
@@ -21,76 +21,81 @@ bash <skill dir>/scripts/ci-wait.sh issue <N>
 
 Run it as a background command:
 
-- **without `| tail` or other filters** — a filter holds the state lines back
-  until the end;
-- from a directory that outlives the wait (the main checkout, not a worktree
-  about to be removed): a removed one gives `ERROR getcwd`;
-- one wait per PR at a time.
+- **Without `| tail` or another filter:** a filter holds the state lines back
+  until the end.
+- **From a directory that outlives the wait,** such as the main checkout. In a
+  worktree that is removed meanwhile the wait ends with `ERROR getcwd`.
+- **One wait per PR at a time.**
 
-A background wait dies with the app's process: a resumed session gets the
-command to restart it from the `SessionStart` hook.
+A background wait ends together with the app. When the session is resumed, the
+`SessionStart` hook prints the command to start it again.
 
 ## What to run when
 
-| Moment                                                    | Command                                                                                                                                            |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pushed the PR branch, before merging                      | `pr <N>`. A PR into a dispatcher's batch branch runs no CI — no wait: `github pr premerge` decides                                                 |
-| Merged, and the merge triggers a deploy or CI on `main`   | `merged <N>`, in the same turn as `github epic refresh`                                                                                            |
-| My own commit without a PR                                | `status <sha>` — the full SHA: for a short or nonexistent one the API returns an empty status, and the wait ends in TIMEOUT                        |
-| One check of a commit is needed (the deploy among others) | `--context <name>` with `merged` or `status`: a status context or an Actions job; the names are in the state lines of a run without it             |
-| An Actions run started by hand, on a schedule or re-run   | `run <id>` — its latest attempt; `gh workflow run` prints the run's URL, the id is at its end, a scheduled one's — `gh run list --workflow <file>` |
-| `github pr premerge` — `main` is red                      | `issue <N>` with the bug of its `Next:`, then `premerge` again                                                                                     |
+| Moment                                                 | Command                                                                                                                             |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| The PR branch is pushed                                | `pr <N>`. A PR into a dispatcher's batch branch has no CI, so don't wait: `github pr premerge` decides                              |
+| The PR is merged, and the merge starts a deploy or CI  | `merged <N>`, in the same turn as `github epic refresh`                                                                             |
+| Your own commit without a PR                           | `status <sha>` with the full SHA. For a short or wrong one the API returns an empty status, and the wait ends with TIMEOUT          |
+| Only one check of a commit matters, such as the deploy | `--context <name>` with `merged` or `status`. It is a status or an Actions job; the state lines of a wait without it show the names |
+| An Actions run that isn't a PR's CI                    | `run <id>`. The URL that `gh workflow run` prints ends with the id; for a scheduled run use `gh run list --workflow <file>`         |
+| `github pr premerge` says that `main` is red           | `issue <N>` with the bug that its `Next:` line names, then `premerge` again                                                         |
 
-Don't fetch the SHA of your own merge — `merged` takes it from the PR: with
-parallel merges `git rev-parse origin/main` returns someone else's commit.
+Don't look up the SHA of your own merge, `merged` takes it from the PR. When
+others merge at the same time, `git rev-parse origin/main` returns their
+commit.
 
 ## How to read the result
 
-**The result is the exit code: don't read the output file** — neither while
-waiting nor after code `0`; only a non-zero code sends you to its `RESULT:`
-line.
+**The result is the exit code, so don't read the output file** while waiting or
+after code `0`. After another code read its last line, `RESULT:`.
 
-- **`0`, PASS** — before a merge `github pr premerge <N>`, after it
-  `github task close`. The state lines named only the host's checks while the
-  repository has CI in Actions — suspicious: `gh run list --commit <sha>`.
-- **`1`, FAIL** — came on the first failed check, the others may still be
-  running (`run <id>` — once the whole run has finished). Read its logs
-  (`gh run view <id> --log-failed`), fix the cause; a red first build is
-  re-run (`gh run rerun <id> --failed`, my own run only) and waited out, not
-  merged. `workflow not parsed: <path>` — the file's YAML on this SHA;
-  `workflow failed without jobs` — a reference to a nonexistent reusable
-  workflow or a policy ban, the reason is on the run's page. The annotation
-  "recent account payments have failed" — the owner's billing: tell the owner,
-  the merge waits.
-- **`2`, TIMEOUT** — neither a success nor a failure; the line names what was
-  awaited: `no checks yet`; `waiting: …` — a long job or a stuck runner;
-  `waiting: workflow queued: <path>` — no runner took it; `missing required` — a
-  required check's workflow didn't start or was renamed;
-  `no run of workflow: <path>` — Actions disabled, an incident, a fork's file
-  that doesn't parse. A long job — again with a larger `--timeout`.
-- **`3`, ERROR** — `conflict with base`: rebase onto `origin/<base>`,
-  `git push --force-with-lease`, wait again. Otherwise access or the call: the
-  repository, `gh` permissions, the number, the SHA.
+- **`0`, PASS.** Before a merge run `github pr premerge <N>`, after it
+  `github task close`. If the repository has CI in Actions but the state lines
+  named only the host's checks, something is wrong: look at
+  `gh run list --commit <sha>`.
+- **`1`, FAIL.** The wait ends at the first failed check, and others may still
+  run. Read the log (`gh run view <id> --log-failed`) and fix the cause.
+  Special cases:
+  - The first build of a project is red: run your own run again
+    (`gh run rerun <id> --failed`) and wait; don't merge.
+  - `workflow not parsed: <path>`: the YAML of this file is wrong at this SHA.
+  - `workflow failed without jobs`: a reusable workflow doesn't exist or a
+    policy forbids it. The page of the run has the reason.
+  - "recent account payments have failed": this is about the owner's billing.
+    Tell the owner; the merge waits.
+- **`2`, TIMEOUT.** It is neither a success nor a failure. The line says what
+  was missing:
+  - `no checks yet`, or `waiting: …` with a long job or a stuck runner. For a
+    long job wait again with a larger `--timeout`.
+  - `waiting: workflow queued: <path>`: no runner took it.
+  - `missing required`: the workflow of a required check didn't start or was
+    renamed.
+  - `no run of workflow: <path>`: Actions is disabled or has an incident, or
+    the file in a fork doesn't parse.
+- **`3`, ERROR.** `conflict with base`: rebase onto `origin/<base>`, run
+  `git push --force-with-lease` and wait again. Otherwise check the call and
+  the access: the repository, the permissions of `gh`, the number, the SHA.
 
 ## Rules around the wait
 
-- **Merge only with all checks green,** the preview deploy among them.
+- **Merge only when all checks are green,** the preview deploy too.
   `gh pr merge --auto` doesn't replace the wait: without branch protection it
   merges at once.
-- **A merge that deploys isn't the end of the task:** "done" comes after
-  `merged <N>`. A failed deploy — its logs and a fix at once: it blocks the
-  report and the task's close.
-- **A deploy is judged by the commit's status, not by polling the site:**
-  frequent requests turn on the host's bot protection. Need to see the page —
-  one request after a green status.
-- **A wait in a subagent:** its cache lives 5 minutes unless the owner chose
-  the hour (`docs/prompt-cache.md`), and the turn after a longer wait writes
-  its whole context again. So calls of at most 4 minutes (`--timeout 240`,
-  TIMEOUT — call it again); with `subagentPromptCacheTtl: "1h"` — one call of
-  up to 9 (`--timeout 540`).
-- **An event of the app's CI monitor** (`claude/CLAUDE.md`, "Auto-fix is off")
-  came anyway: handle it as ERROR or FAIL above, the base is never merged in.
-  One about an executor's PR isn't the dispatcher's step.
-- **`gh pr checks` by hand:** `no checks reported` with exit 1 right after a
-  push means "not registered yet"; exit codes 1 (failed) and 8 (pending) are
-  set only without `--json`.
+- **If a merge deploys, the task isn't done yet.** Say "done" after
+  `merged <N>`. If the deploy failed, read its log and fix it at once; until
+  then the task isn't closed.
+- **Judge a deploy by the status of the commit, don't poll the site:** many
+  requests turn on the host's protection from bots. To see the page, make one
+  request after the status is green.
+- **In a subagent** the prompt cache lives 5 minutes unless the owner chose an
+  hour (`docs/prompt-cache.md`), and after a longer wait the whole context is
+  written again. So make calls of at most 4 minutes (`--timeout 240`) and
+  repeat them after a TIMEOUT. With `subagentPromptCacheTtl: "1h"` one call may
+  take 9 minutes (`--timeout 540`).
+- **If an event of the app's CI monitor comes anyway** (`claude/CLAUDE.md`,
+  "Auto-fix is off"), handle it as the ERROR or FAIL above and never merge the
+  base in. An event about an executor's PR isn't for the dispatcher.
+- **`gh pr checks` by hand:** right after a push `no checks reported` with exit
+  code 1 means that they aren't registered yet. The codes 1 (failed) and 8
+  (pending) are set only without `--json`.

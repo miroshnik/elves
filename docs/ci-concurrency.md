@@ -5,22 +5,22 @@ paths:
 
 # CI: parallel tasks — the rule and workflow fragments
 
-A rule Claude Code loads with GitHub Actions workflows. Every branch and PR
-runs independently; a queue — only where there is a shared resource (a deploy
-environment, a shared database, an external service with limits).
+Claude Code loads this rule with GitHub Actions workflows. Branches and PRs run
+independently. A queue is only for a shared resource: a deploy environment, a
+shared database, an external service with limits.
 
-- **Branches and PRs** — a `concurrency` group by PR number or branch,
-  `cancel-in-progress: true`: only the branch's own stale run is cancelled.
-  With batches (`"batch": true`) — `branches-ignore: ['batch/**']` on
+- **Branches and PRs** have a `concurrency` group by PR number or branch with
+  `cancel-in-progress: true`, so a push cancels only the branch's own old run.
+  With batches (`"batch": true`) add `branches-ignore: ['batch/**']` to
   `pull_request`.
-- **`main`, tags and manual runs are never cancelled:** an interrupted deploy
-  is worse than an extra run. `queue: max` instead: by default GitHub keeps one
-  pending run and evicts it with the next.
-- **A deploy job** — the group `deploy-<env>`, shared by all workflows of the
-  repository, and `queue: max` too.
-- **CI and deploy — in different workflows:** `queue: max` is incompatible
-  with `cancel-in-progress: true`. It holds up to 100 pending runs and works
-  on `jobs.<id>.concurrency` as well, a job with `uses:` included.
+- **Runs on `main`, tags and manual runs are never cancelled,** because an
+  interrupted deploy is worse than an extra run. Give them `queue: max`: by
+  default GitHub keeps only one waiting run and drops it for the next.
+- **A deploy job** has the group `deploy-<env>`, shared by all workflows of the
+  repository, and `queue: max`.
+- **CI and deploy are different workflows,** because `queue: max` can't be used
+  with `cancel-in-progress: true`. It holds up to 100 waiting runs and works in
+  `jobs.<id>.concurrency` too, also for a job with `uses:`.
 
 ```yaml
 # ci.yml — branches and PRs in parallel; a branch's stale run is cancelled
@@ -49,7 +49,7 @@ jobs:
       queue: max # the next deploy doesn't evict a pending one
 ```
 
-If CI and deploy are in one workflow (they can't be split right now):
+If you can't split CI and deploy now:
 
 ```yaml
 concurrency:
@@ -57,7 +57,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-A running deploy on `main` won't be interrupted this way, but of three merges
-in a row the third run evicts the pending second one — the third deploys
-everything together, and the second commit is left without a CI status on
-`main`.
+This doesn't interrupt a running deploy on `main`. But of three merges in a row
+the third run drops the second one, which is still waiting: the third deploys
+both, and the second commit has no CI status on `main`.
