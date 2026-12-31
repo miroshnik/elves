@@ -111,6 +111,8 @@ export class FakeGitHub {
       commits?: string[];
     }
   > = {};
+  /** Коммит головы PR, который создаст REST, — настоящий, если premerge берёт голову с origin; null — `sha<номер>`. */
+  createdSha: string | null = null;
   /** Задача → числовые поля проекта по имени поля (IssueShow): факт, старая оценка. */
   numbers: Record<number, Record<string, number>> = {};
   /** Задача → id milestone (IssueRef.milestone); открытые задачи milestone считаются по состоянию записей. */
@@ -1087,6 +1089,7 @@ export class FakeGitHub {
       model: null,
       state: "OPEN",
       title: p.title,
+      ...(this.createdSha ? { sha: this.createdSha } : {}),
     };
     return {
       id: 5000 + number,

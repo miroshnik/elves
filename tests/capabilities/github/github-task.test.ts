@@ -1390,8 +1390,9 @@ describe("task status берёт в работу одну задачу на се
 });
 
 // чекаут сессии — worktree от origin/main с upstream, как его заводит инструмент: .git/config — общий с основным чекаутом;
-// `auto` — режим проекта в его манифесте
-function worktree(name = REPO, auto = false) {
+// `auto` — режим проекта в его манифесте, `at` — каталог чекаута: у исполнителя диспетчера — worktree агента (`EXECUTOR`)
+const EXECUTOR = "main/.claude/worktrees/agent-a0008f7e219bfb5c5";
+function worktree(name = REPO, auto = false, at = "wt") {
   const { dir, cleanup } = tmpDir();
   temp.push(cleanup);
   const origin = path.join(dir, `${name}.git`);
@@ -1409,7 +1410,7 @@ function worktree(name = REPO, auto = false) {
   );
   repo.git("remote", "add", "origin", origin);
   repo.git("push", "-q", "-u", "origin", "main");
-  const work = path.join(dir, "wt");
+  const work = path.join(dir, at);
   repo.git(
     "worktree",
     "add",
@@ -2004,6 +2005,20 @@ describe("task start берёт задачу одним вызовом", () => {
       "○ no scenarios in «## Сценарии» — a code task gets them in the description before code",
     );
     expect(n.out).not.toContain("ToolSearch");
+  });
+
+  // #1011: сессию называет и архивирует диспетчер, PR исполнителя к ней не привязан — загружать исполнителю нечего
+  it("task start исполнителя не печатает строку ToolSearch с инструментами приложения", () => {
+    const f = new FakeGitHub(REC);
+    f.issue(49).body = BODY;
+    const r = start(f, ["49", "--branch", "fix/49-invoice-export"], {
+      cwd: worktree(REPO, false, EXECUTOR).work,
+      env: { CLAUDECODE: "1" },
+    });
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Branch: fix/49-invoice-export");
+    expect(r.out).not.toContain("ToolSearch");
   });
 
   // следующий шаг — готовой командой с номером задачи (#841): синтаксис task edit и task answer агент не угадывает
@@ -9836,8 +9851,9 @@ describe("task finish доводит задачу от ветки до закр�
     branch = "feat/49-invoice-export",
     subject = "feat(github): экспорт счёта в PDF",
     auto = true,
+    at?: string,
   ) {
-    const { work, main } = worktree(REPO, auto);
+    const { work, main } = worktree(REPO, auto, at);
     git(work, "switch", "-q", "-c", branch, "--no-track", "origin/main");
     gitRepo(work, { init: false }).commit({ "export.txt": "pdf\n" }, subject);
     return { work, main };
@@ -10094,7 +10110,7 @@ describe("task finish доводит задачу от ветки до закр�
       "○ PR #1 is new: the Claude Code app binds it to its CI monitor with Auto-fix on",
     );
     expect(r.last).toBe(
-      "Next: set_monitor with auto_fix: false and the PR's url https://github.com/miroshnik/elves/pull/1 — Auto-fix's conflict event wants the base merged in; refused as not bound to this session — nothing to turn off; " +
+      "Next: set_monitor with auto_fix: false and the PR's url https://github.com/miroshnik/elves/pull/1 — Auto-fix's conflict event wants the base merged in; " +
         `then ${RUN}task finish 49 in the background — it waits for the CI, then runs pr premerge`,
     );
     // повтор находит PR открытым — шаг не повторяется, дальше ожидание CI и premerge
@@ -10109,9 +10125,39 @@ describe("task finish доводит задачу от ветки до закр�
     const batched = finishIn(new FakeGitHub(REC), live, config, claude);
     expect(batched.code).toBe(1);
     expect(batched.out.split("\n").at(-1)).toBe(
-      "Next: set_monitor with auto_fix: false and the PR's url https://github.com/miroshnik/elves/pull/1 — Auto-fix's conflict event wants the base merged in; refused as not bound to this session — nothing to turn off; " +
+      "Next: set_monitor with auto_fix: false and the PR's url https://github.com/miroshnik/elves/pull/1 — Auto-fix's conflict event wants the base merged in; " +
         `then ${RUN}task finish 49 — it runs pr premerge`,
     );
+  });
+
+  /**
+   * #1011: PR исполнителя к сессии не привязан — `set_monitor` отвечал ему отказом, а стоил лишнего вызова `task finish`.
+   * Исполнителя отличает его worktree: переменные окружения Claude Code у него те же, что у сессии.
+   */
+  it("task finish исполнителя после создания PR не печатает set_monitor и ведёт сразу к ожиданию CI", () => {
+    const f = new FakeGitHub(REC);
+    const { work } = onBranch(undefined, undefined, true, EXECUTOR);
+    const r = finish(f, ["49"], { cwd: work, env: { CLAUDECODE: "1" } });
+    expect(r.err).toBe("");
+    expect(created(f)).toHaveLength(1);
+    expect(r.out).not.toContain("set_monitor");
+    expect(r.out).not.toContain("Auto-fix");
+    expect(r.waits.map((w) => w.slice(0, 2))).toEqual([["pr", "1"]]);
+    expect(r.last).toContain("gh pr merge 1 --rebase");
+  });
+
+  it("task finish исполнителя после создания PR в ветку пачки ведёт сразу к premerge", () => {
+    const { work } = worktree(REPO, true, EXECUTOR);
+    const config = releasedBatch(work, { released: false });
+    taskOn(work, `origin/${BATCH}`);
+    const f = new FakeGitHub(REC);
+    f.createdSha = git(work, "rev-parse", "HEAD");
+    const r = finishIn(f, work, config, { CLAUDECODE: "1" });
+    expect(created(f).map((p) => p.base)).toEqual([BATCH]);
+    expect(r.out).not.toContain("set_monitor");
+    // CI у PR в пачку нет: его ворота — premerge, и он уже пройден
+    expect(r.out).toContain("✅ PR #1 is ready to merge");
+    expect(r.out.split("\n").at(-1)).toContain("gh pr merge 1 --rebase");
   });
 
   it("повторный task finish продолжает с шага, на котором остановился", () => {

@@ -4,8 +4,8 @@ What only Claude Code has; `elves install -g` links it with `AGENTS.md`
 into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
 `~/.claude/skills/elves`.
 
-- **The app's tools load at once.** `github task start` prints one
-  `ToolSearch` line for the tools the flow calls: `set_session_title` names
+- **The app's tools load at once.** In a session `github task start` prints
+  one `ToolSearch` line for the tools the flow calls: `set_session_title` names
   the session `#<N> <task title>`; in auto mode `archive_session` with `self`
   is the last action after the "can be closed" line, once `TaskStop` stopped
   my own background tasks, and a dispatcher archives an executor session with
@@ -14,9 +14,9 @@ into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
   and Claude Code deletes them after `cleanupPeriodDays`: `elves check -g`
   names one under 365 with the owner's command — I pass it on, not run it.
 - **Auto-fix is off.** Its conflict event wants the base merged in, which
-  breaks the rebase merge: `github task finish` stops right after opening
-  the PR for `set_monitor` — its url and `auto_fix: false` — and on a
-  conflict I rebase onto a fresh `origin/main`.
+  breaks the rebase merge: in a session `github task finish` stops after
+  opening the PR for `set_monitor` — its url and `auto_fix: false` — and on
+  a conflict I rebase onto a fresh `origin/main`.
 - **CI waits are background commands.** `ci-wait` runs with
   `run_in_background`, and its completion wakes the session; the PreToolUse
   hook denies `gh run watch` and its like, and I put no

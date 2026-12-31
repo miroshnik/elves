@@ -4025,7 +4025,7 @@ function setTaskStatus(
 /**
  * The app's deferred tools the flow calls in a task in Claude Code (claude/CLAUDE.md): naming the session, the PR
  * monitor without auto-fix, stopping own background tasks and archiving the session — one `ToolSearch` loads them all,
- * not one per call (#666).
+ * not one per call (#666). A session's: an executor gets no line (#1011).
  */
 export const APP_TOOLS = [
   "mcp__ccd_session_mgmt__set_session_title",
@@ -4079,8 +4079,8 @@ function projectChecked(io: Io, slug: string): boolean {
  * blocked by, the external blocker label; one merged into this executor's batch doesn't hold), open questions of the task or its epic (they are asked first,
  * AGENTS.md, "Task tracking"), parallel work (an open PR of the task or its branch `*\/N-*` that isn't this checkout's
  * — continue it or wait for its merge); then `task status N "In progress" --branch` and what the agent needs next:
- * the session name, the branch, the scenarios and, in
- * Claude Code, one `ToolSearch` line for the app tools the flow calls. Code 1 — stopped, the task isn't taken.
+ * the session name, the branch, the scenarios and, in Claude Code, one `ToolSearch` line for the app tools the flow
+ * calls — not to an executor (#1011). Code 1 — stopped, the task isn't taken.
  * `resume` — an executor's restart (#709, the assignment's restart line): the task's branch and open PR are the
  * previous executor's work to continue, not a stop; the current branch isn't renamed — the work goes on in the branch's
  * worktree or the branch checked out here. Nothing to continue — refused before any change: a first take is `--branch`.
@@ -4219,8 +4219,7 @@ export function cmdTaskStart(
       ? `Scenarios: ${scenarios.length} in ${q(N.sections.scenarios)} — the future it names`
       : `○ no scenarios in ${q(N.sections.scenarios)} — a code task gets them in the description before code: ${ready(["task", "edit", number, "--add", N.sections.scenarios, "<scenario>", "--repo", slug])}`,
   );
-  if (io.env["CLAUDECODE"] === "1")
-    io.out(`ToolSearch select:${APP_TOOLS.join(",")}`);
+  if (inAppSession(io)) io.out(`ToolSearch select:${APP_TOOLS.join(",")}`);
   nextOfTask(io, slug, number);
   return code;
 }
@@ -6757,6 +6756,17 @@ const AGENT_BRANCH = /^worktree-agent-/;
 /** Claude Code's lock of an agent's worktree: `claude agent agent-<id> (pid N start …)` — N is the app's process (#899). */
 const APP_LOCK = /^claude agent \S+ \(pid \d+\b/;
 
+/** The root of the command's checkout; outside a checkout — empty. */
+const checkoutTop = (io: Io): string =>
+  git(io, io.cwd, "rev-parse", "--show-toplevel").stdout.trim();
+/**
+ * The command runs for a Claude Code session itself — the steps with the app's tools are its own. A dispatcher's executor
+ * (its worktree — `AGENT_WORKTREE`) gets none (#1011): its PR isn't bound to the session, and the session's name and
+ * archiving are the dispatcher's.
+ */
+const inAppSession = (io: Io): boolean =>
+  io.env["CLAUDECODE"] === "1" && !AGENT_WORKTREE.test(checkoutTop(io));
+
 /** What `pruneAgentWorktrees` removes. */
 interface PruneScope {
   /** An executor's worktree whose handed-out task is live — not touched (#533). */
@@ -6925,7 +6935,7 @@ function pruneAgentWorktrees(io: Io, slug: string, scope: PruneScope): void {
   const listed = git(io, io.cwd, "worktree", "list", "--porcelain");
   if (listed.status !== 0) return;
   const all = worktreeList(listed.stdout);
-  const here = git(io, io.cwd, "rev-parse", "--show-toplevel").stdout.trim();
+  const here = checkoutTop(io);
   const base =
     git(
       io,
@@ -7602,8 +7612,7 @@ export function cmdTaskAssignment(
   const file = handedOutFile(io);
   const own = pinnedTask(io)?.task;
   // the executor's worktree — the checkout it calls the assignment in: the queue keeps it while the task is open (#533)
-  const top = git(io, io.cwd, "rev-parse", "--show-toplevel");
-  const worktree = top.status === 0 ? top.stdout.trim() : "";
+  const worktree = checkoutTop(io);
   const alive = worktree ? livePredecessors(io, slug, number, worktree) : [];
   if (alive.length) {
     for (const line of alive) io.out(line);
@@ -9076,8 +9085,8 @@ function withOwnSection(was: string, own: string): string {
  * as a separate command (#1008: Claude Code asks the owner by its text and doesn't see a push inside the script); the PR
  * (the title — a conventional commit: `--title`, otherwise the branch type's first commit; the body — spec-diff and
  * `Closes #N` in a section of its own; an existing PR — that section updated, `withOwnSection`), decision labels
- * (`pr labels`), a PR opened in Claude Code — a stop with the `set_monitor` step (Auto-fix off, #866), the CI wait
- * (ci-wait), `pr premerge` — then the merge command: the merge stays a separate `gh pr merge <N> --rebase` call — the owner's permission rule in auto mode matches it
+ * (`pr labels`), a PR a Claude Code session opened — a stop with the `set_monitor` step (Auto-fix off, #866; an
+ * executor's goes on, #1011), the CI wait (ci-wait), `pr premerge` — then the merge command: the merge stays a separate `gh pr merge <N> --rebase` call — the owner's permission rule in auto mode matches it
  * (claude/CLAUDE.md). After the merge (the task is open or already closed by «Closes #N» — the tail is over only by
  * `task close`'s Status Done and actual, #761): the deploy wait on the merge SHA, the epic refresh's mechanics and its subagent's
  * prompt, `task close` once its report is on the epic. A PR into a batch branch (#676): no CI to wait for, and
@@ -9313,8 +9322,9 @@ export function cmdTaskFinish(
     if (!(e instanceof GhError)) throw e;
     io.out(`! pr labels ${pr}: ${e.message} — the PR goes on without them`);
   }
-  // a PR opened in Claude Code (#866): Auto-fix off before anything waits on the PR — a repeat finds it open and goes on
-  if (!open && io.env["CLAUDECODE"] === "1") {
+  // a PR a Claude Code session opened (#866): Auto-fix off before anything waits on the PR — a repeat finds it open and
+  // goes on; an executor's PR isn't bound to the session (#1011) — nothing to turn off, no stop
+  if (!open && inAppSession(io)) {
     const then = isBatchBranch(base)
       ? `${again} — it runs pr premerge`
       : STEP.ciWait("", again).next;
@@ -9818,14 +9828,13 @@ const STEP = {
     who: "agent",
   }),
   /**
-   * Auto-fix of a PR just opened in Claude Code off (#866, claude/CLAUDE.md "Auto-fix is off"): the app binds the new PR
-   * to its CI monitor with Auto-fix on, and its conflict event wants the base merged in — the rebase merge breaks.
+   * Auto-fix of a PR a Claude Code session just opened off (#866, claude/CLAUDE.md "Auto-fix is off"): the app binds the
+   * new PR to its CI monitor with Auto-fix on, and its conflict event wants the base merged in — the rebase merge breaks.
    * `then` — the same `task finish` with what it does next: into a batch — premerge, otherwise the CI wait.
    */
   monitor: (state: string, url: string, then: string): NextStep => ({
     state,
-    // an executor subagent's PR isn't bound to its session: the app refuses it — nothing to turn off there
-    next: `set_monitor with auto_fix: false and the PR's url ${url} — Auto-fix's conflict event wants the base merged in; refused as not bound to this session — nothing to turn off; then ${then}`,
+    next: `set_monitor with auto_fix: false and the PR's url ${url} — Auto-fix's conflict event wants the base merged in; then ${then}`,
     who: "agent",
   }),
   ciRed: (state: string, pr: number, again: string): NextStep => ({
@@ -10670,7 +10679,7 @@ function cleanupBranches(
       );
     } else io.out(`○ remote branch ${branch} is already gone`);
   }
-  const top = git(io, io.cwd, "rev-parse", "--show-toplevel").stdout.trim();
+  const top = checkoutTop(io);
   const common = git(io, io.cwd, "rev-parse", "--git-common-dir").stdout.trim();
   if (
     !top ||
