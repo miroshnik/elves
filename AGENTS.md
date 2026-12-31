@@ -65,8 +65,8 @@ The Elves canon: each rule names the mechanism that holds it or stands in
   High bugs" makes any session a dispatcher: `github task queue` prints each
   executor's prompt and, after each answer, the next step.
 - **The actual comes from transcripts.** `github task close` writes it; the
-  work is linked to the task by the session name, the branch, `Closes #N`
-  and «Task #N», in the project language, at the start of every subagent's
+  work is linked to the task by the session's pin (`github task start`) and
+  by «Task #N», in the project language, at the start of every subagent's
   prompt.
 
 ## Git, PRs and merging
