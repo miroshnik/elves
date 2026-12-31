@@ -26,7 +26,7 @@ import {
   proxyName,
   proxyPort,
 } from "../../../skills/task-env/scripts/task-env.ts";
-import { elves, sandbox, type Sandbox } from "../../lib/elves.ts";
+import { elves, REPO, sandbox, type Sandbox } from "../../lib/elves.ts";
 import { packageProject } from "../../lib/npm.ts";
 import { exitOf, NO_LOAD_WAIT, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir, writeTree } from "../../lib/spec.ts";
@@ -35,6 +35,8 @@ import {
   COMPOSE,
   FAKE_GH,
   run,
+  SANDBOX_DOCKER,
+  sandboxedDocker,
   SCRIPT,
   untilAnswer,
 } from "../../lib/task-env.ts";
@@ -605,12 +607,13 @@ describe("Проверить нечего или нечем — проверка
 
 /**
  * Подставной docker: пишет аргументы в журнал FAKE_DOCKER_LOG; списки контейнеров, томов и сетей — пустые, FAKE_DOCKER=down
- * — демон не отвечает.
+ * — демон не отвечает, FAKE_DOCKER=sandbox — сокет закрыт песочницей Claude Code.
  */
 const FAKE_DOCKER = [
   "#!/bin/sh",
   'printf \'%s\\n\' "$*" >> "$FAKE_DOCKER_LOG"',
   'if [ "$FAKE_DOCKER" = down ]; then echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1; fi',
+  `if [ "$FAKE_DOCKER" = sandbox ]; then echo "${SANDBOX_DOCKER}" >&2; exit 1; fi`,
   "",
 ].join("\n");
 
@@ -630,8 +633,12 @@ describe("Снять нечего или нечем — строка ○, а н�
   const fakeDocker = () =>
     writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
   /** task-env в проекте proj (не репозиторий git: проект — «proj»); PATH — подставные docker и gh впереди. */
-  function taskEnvIn(args: string[], env: Record<string, string> = {}) {
-    const r = spawnSync(process.execPath, [SCRIPT, ...args], {
+  function taskEnvIn(
+    args: string[],
+    env: Record<string, string> = {},
+    script = [SCRIPT],
+  ) {
+    const r = spawnSync(process.execPath, [...script, ...args], {
       cwd: proj,
       encoding: "utf8",
       env: {
@@ -680,6 +687,31 @@ describe("Снять нечего или нечем — строка ○, а н�
     expect(r.code).toBe(2);
     expect(r.stdout).toStartWith(
       "! stacks proj-42, proj-42-e2e: not removed — Docker unavailable: Cannot connect to the Docker daemon",
+    );
+  });
+
+  it("Docker закрыт песочницей — строка отказа с командой целиком для запуска вне неё (#1015)", () => {
+    composeFile("services:\n  db:\n    image: postgres\n");
+    fakeDocker();
+    const env = { FAKE_DOCKER: "sandbox" };
+    const down = taskEnvIn(["down", "42"], env);
+    expect(down.code).toBe(2);
+    expect(down.stdout).toBe(
+      `! stacks proj-42, proj-42-e2e: not removed — Docker unavailable: ${sandboxedDocker(`bun --no-env-file ${SCRIPT} down 42`)}\n`,
+    );
+    // аргументы команды прогона — в кавычках: строку запускают как есть
+    const e2e = taskEnvIn(["e2e", "--", "sh", "-c", "echo it's $HOME"], env);
+    expect(e2e.code).toBe(2);
+    expect(e2e.stdout.trimEnd()).toEndWith(
+      sandboxedDocker(
+        `bun --no-env-file ${SCRIPT} e2e -- sh -c 'echo it'\\''s $HOME'`,
+      ),
+    );
+    // из пакета проекта — этот же вызов: bin пакета, а не путь к файлу скилла
+    const elvesBin = path.join(REPO, "bin/elves.ts");
+    const packaged = taskEnvIn(["down", "42"], env, [elvesBin, "task-env"]);
+    expect(packaged.stdout.trimEnd()).toEndWith(
+      sandboxedDocker(`bun --no-env-file ${elvesBin} task-env down 42`),
     );
   });
 

@@ -39,6 +39,13 @@ export const FAKE_GH = [
   "",
 ].join("\n");
 
+/** Отказ docker в песочнице Claude Code: сокет закрыт. */
+export const SANDBOX_DOCKER =
+  "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock";
+/** Строка отказа task-env на закрытом сокете (#1015): причина и команда целиком для запуска вне песочницы. */
+export const sandboxedDocker = (command: string) =>
+  `${SANDBOX_DOCKER} — an agent's sandbox? Docker doesn't work in it (SKILL.md, «Docker and the sandbox»): run the whole command outside it, a separate call with dangerouslyDisableSandbox: ${command}`;
+
 /** Журнал подставной команды: строки вызовов. */
 export const calls = (log: string) =>
   readFileSync(log, "utf8").split("\n").filter(Boolean);

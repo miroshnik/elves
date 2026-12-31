@@ -19,6 +19,7 @@ import {
   setDefaultTimeout,
 } from "bun:test";
 
+import { sandboxRefusal } from "../../../skills/github/scripts/command.ts";
 import { main, realRun } from "../../../skills/github/scripts/github.ts";
 import type { Io } from "../../../skills/github/scripts/github.ts";
 import {
@@ -36,6 +37,11 @@ import {
   tmpDir,
   writeTree,
 } from "../../lib/spec.ts";
+import {
+  SANDBOX_DOCKER,
+  sandboxedDocker,
+  SCRIPT as TASK_ENV,
+} from "../../lib/task-env.ts";
 
 // модель архитектуры скилл читает отдельным процессом bun
 setDefaultTimeout(SPAWN_TIMEOUT);
@@ -4314,6 +4320,49 @@ describe("task close снимает стеки задачи", () => {
       "! task-env down: error: Cannot find module 'node:fs'",
     );
     expect(statusSet(crashed.f)).toEqual([[49, "Готово"]]);
+  });
+
+  it("task close со стеком задачи в песочнице печатает команду целиком для запуска вне неё", () => {
+    const { work, cleanup } = checkout("fix/49-x");
+    temp.push(cleanup);
+    const bin = scratch();
+    writeTree(work, { "compose.yaml": "services:\n  db:\n    image: x\n" });
+    writeFileSync(
+      path.join(bin, "docker"),
+      `#!/bin/sh\necho "${SANDBOX_DOCKER}" >&2\nexit 1\n`,
+      { mode: 0o755 },
+    );
+    const f = new FakeGitHub(REC);
+    merged(f);
+    const PATH = `${bin}:${process.env.PATH}`;
+    const io: Partial<Io> = {
+      cwd: work,
+      // task-env — настоящий, docker у него — закрытый песочницей
+      run: (cmd, args, cwd) =>
+        isTaskEnv(args)
+          ? realRun(cmd, args, cwd, { PATH })
+          : noEst(cmd, args, cwd),
+    };
+    // первый же вызов gh закрыт песочницей: отказ до изменений — само закрытие целиком
+    const refused = task(f, ["close", "49"], REPO, {
+      ...io,
+      gh: () => {
+        throw sandboxRefusal("x509: OSStatus -26276")!;
+      },
+    });
+    expect(refused.code).toBe(2);
+    expect(refused.out).toBe("");
+    expect(refused.err).toEndWith(
+      `a separate call with dangerouslyDisableSandbox: ${RUN}task close 49 --repo miroshnik/elves`,
+    );
+    expect(f.mutations).toEqual([]);
+    // gh работает, закрыт один Docker: задача закрыта, а строка стеков — с командой их снятия, а не ошибка Docker
+    const r = task(f, ["close", "49"], REPO, io);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      `! stacks elves-49, elves-49-e2e: not removed — Docker unavailable: ${sandboxedDocker(`bun --no-env-file ${TASK_ENV} down 49`)}`,
+    );
+    expect(statusSet(f)).toEqual([[49, "Готово"]]);
   });
 
   it("task close задачи с уже снятым стеком проходит без ошибки — стек пачки снят при мерже в неё (#765)", () => {
