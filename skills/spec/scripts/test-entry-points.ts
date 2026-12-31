@@ -52,14 +52,24 @@ const USAGE =
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-Every entry point of the registry is called by at least one capability test (the harness's journal). Code 0 — everything
-is claimed, 1 — there are unclaimed ones or exception errors, 2 — a call error. --since <ref> — only the entry points
-the branch adds to the registry of its merge-base with the ref, by the log of a part of the tests, no report; code 3 —
-no registry there to compare with. --ids — the registry's ids as a JSON line.
+Checks that every entry point of the project is called by at least one capability test.
+Entry points are routes, pages, jobs and commands. The project lists them from its code in the file of --entries: a JSON
+array of strings, or a module that exports the array or a function returning it. The calls come from the log that journal()
+of harness.ts writes during the run.
+
+  --journal      The directory with the logs, .test-journal by default.
+  --exceptions   The directory with the entry points that have no test yet, a file with a task for each.
+  --standard, --section, --report
+                 Where the result goes in the specification, and the JUnit file for spec-doc.
+  --since        Checks only the entry points that the branch adds since its merge-base with <ref>, and writes no report.
+  --ids          Prints the names of all entry points as a JSON line.
+
+Exit codes: 0 — every entry point is called, 1 — some aren't, or an exception is wrong, 2 — a wrong call, 3 — with --since:
+the base has no list to compare with.
 
 Examples:
   test-entry-points --entries tests/standards/entry-points/entries.ts
-  test-entry-points --entries tests/standards/routes/entry-points.entries.ts   # report: tests/standards/routes/entry-points.test.ts
+  test-entry-points --entries tests/standards/routes/entry-points.entries.ts   # in the specification: topic routes, section entry-points
   test-entry-points --entries entries.json --journal .test-journal --report .test-entry-points.xml
   test-entry-points --entries tests/standards/entry-points/entries.ts --since origin/main`;
 const CAPABILITIES = "tests/capabilities/";

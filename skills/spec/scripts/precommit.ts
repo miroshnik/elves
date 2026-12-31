@@ -90,19 +90,23 @@ const USAGE = "precommit [--base <ref>]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-The checks before a commit in one call: the project's package.json scripts lint, typecheck, test:standards and test of what
-the change affects (test --changed=<base>, by default origin/main; in a batch — origin/<batch branch>), and the format
-of the files changed since the base (bun fmt --check; a ❌ names the files, bun fmt <file> fixes, or the [fmt] it took
-from a bunfig.toml above the checkout) — all at once, a script through its machine queue. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
-the import graph doesn't see a test reading it at run time — runs by path the test files that name its file name: one
-more test check, after the first test run. Prints a line per check as it finishes, then the details of the failed
-ones only: their output without the passed tests and the file with the whole output. A test check's result is the
-runner's summary (bun test, Playwright), not the exit code: no summary — the run didn't finish. A script
-the project doesn't have — an ○ line. A check green earlier whose inputs didn't change since — «already green on <sha>»,
-not run again; test after a small edit — only what the edit affects (the marks — elves-precommit.json in the git
-directory; delete it to run everything, e.g. after a change of .env). The project has test:entry-points — an entry point the
-branch adds that no capability test calls is a ❌. Interrupted — the last line names the checks without a result. The machine slept during the failed checks (macOS, pmset -g log) — the
-summary line names the sleep: run the same checks again. Code 0 — all green, 1 — a check failed, 2 — a call error, 128 + N — interrupted by signal N.
+Runs all checks before a commit in one call and prints the details of the failed ones only.
+The checks are the scripts lint, typecheck and test:standards of package.json, the tests that the change affects
+(test --changed=<base>) and the format of the changed files (bun fmt --check). They run at the same time, as far as the
+machine queue (slot) lets them. A script that the project doesn't have gets a ○ line.
+
+  --base   What to compare with, origin/main by default. In a batch pass origin/<batch branch>.
+
+A test may read a file that isn't a module: .tf, .yaml, .sql, .json, .md. If such a file has changed, the test files that
+name it run too, as one more check. If the project has a test:entry-points script, an entry point that the branch adds and
+no capability test calls is a failure.
+A test check is judged by the runner's summary (bun test, Playwright), not by its exit code: without a summary the run
+didn't finish. If the computer slept during a failed check (seen only on macOS), the last line says so: run the command
+again. A check that was green isn't repeated until something it depends on changes, and after a small edit only the tests
+affected by that edit run. To forget the green checks, for example after a change of .env, delete elves-precommit.json in
+the git directory.
+Exit codes: 0 — all green, 1 — a check failed, 2 — a wrong call, 128 + N — interrupted by signal N; the last line names the
+checks without a result.
 
 Examples:
   precommit

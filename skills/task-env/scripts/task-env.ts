@@ -54,15 +54,20 @@ import { fileURLToPath } from "node:url";
 export const HELP: Record<string, string> = {
   up: `task-env up [<N>] [--profile <p>]...
 
-Brings the task's stack up — the Compose project <project>-<N> by the branch <type>/<N>-slug, <project> without a
-number (in the middle of a rebase — the branch being rebased; a linked worktree without a task branch — the task of
-ELVES_TASK=<N>, without it refused: give N) — and prints its addresses: env.http services of .agents/elves.json through the proxy, published ports on
-127.0.0.1; the HTTP addresses go to the compose file's interpolation in TASK_ENV_<SERVICE>_URL; --profile — Compose
-profiles. The bring-up takes a place in the machine queue (slot) until the containers are healthy. A stack not running
-yet that the Docker VM can't fit — env.memoryMb of .agents/elves.json, without it a reserve, against its available
-memory and free swap — isn't brought up: the numbers and the stacks on the VM. Code 0 — up, 1 — a service failed (its
-state and log), 2 — not tried; not up — the reason is appended to the file of ELVES_TASK_ENV_FAILED, if given (pr
-premerge of the github skill: «couldn't check», not a red check).
+Starts the Docker Compose stack of a task and prints the addresses of its services.
+The stack is the Compose project <project>-<N>, with the number from the branch <type>/<N>-slug. The main checkout has the
+stack <project>. A linked worktree whose branch names no task needs <N> or ELVES_TASK=<N>.
+The services in env.http of .agents/elves.json, such as {"web": 3000}, get addresses like http://web.42.shop.localhost
+through the machine's proxy, which is started if it isn't running. Published ports are on 127.0.0.1. The compose file can
+use the HTTP addresses as TASK_ENV_<SERVICE>_URL.
+
+  --profile   A Compose profile to start too; the option may be repeated.
+
+The start waits for its place in the machine queue and holds it until the containers are healthy. A new stack isn't started
+if Docker's virtual machine has too little free memory for it (env.memoryMb of .agents/elves.json says how much it needs);
+the output shows the numbers and the running stacks.
+Exit codes: 0 — the stack is up, 1 — a service failed, with its state and log, 2 — not tried. If ELVES_TASK_ENV_FAILED names
+a file, the reason of a failure is added to it.
 
 Examples:
   task-env up
@@ -70,66 +75,83 @@ Examples:
   task-env up --profile worker`,
   e2e: `task-env e2e [--profile <p>]... [-- <command>...]
 
-The e2e stack <project>-<N>-e2e anew with clean volumes (its own addresses in the interpolation), then the command with
-its addresses in TASK_ENV_PROJECT, TASK_ENV_<SERVICE>_URL, TASK_ENV_<SERVICE>_<PORT>; the exit code is the command's,
-a stack that isn't up — as in up; the stack stays until the next run. The queue and the Docker VM's memory — as in up;
-the command itself runs outside the queue.
+Starts a separate stack for e2e tests with empty volumes and runs the command against it. The stack is <project>-<N>-e2e
+with its own addresses, and without a command it is only started. The command gets the addresses in TASK_ENV_PROJECT,
+TASK_ENV_<SERVICE>_URL and TASK_ENV_<SERVICE>_<PORT>. The start uses the machine queue and checks the memory as up does; the
+command itself runs outside the queue. The stack stays until the next run or down.
+Exit codes: the command's own; if the stack didn't start, 1 or 2 as in up.
 
 Examples:
   task-env e2e -- bun run test:e2e
   task-env e2e --profile worker -- bun test e2e`,
   down: `task-env down [<N>]
 
-Takes the stacks of task N (default — the branch's) down with their volumes and the images they built (pulled ones
-stay): dev and e2e; a line per stack: + down, ○ none, ! not removed (code 2); an image another container still uses —
-left, named by a ○ line; no compose file in the checkout — nothing to take down, Docker isn't called; task close of the
-github skill calls it.
+Removes the stacks of a task, dev and e2e, with their volumes and the images they built. Without <N> it is the task of the
+branch. Pulled images stay, and so does an image that another container uses.
+A + line is a removed stack, a ○ line is nothing to remove, a ! line is a stack that wasn't removed. github task close runs
+this command.
+Exit codes: 0 — removed or nothing to remove, 2 — something wasn't removed, or Docker isn't available.
 
 Examples:
   task-env down
   task-env down 42`,
   prune: `task-env prune
 
-Takes down the stacks of the project's closed tasks left on the machine (orphans) with their volumes and built images —
-a stack left with its images only too: the task's state — by GitHub (gh); stacks of open tasks, of the main checkout,
-of numbers that aren't tasks and of another repository with the same name — left.
+Removes the stacks that closed tasks of this project left on the machine, with their volumes and built images. GitHub says
+which tasks are closed. It leaves the stacks of open tasks, of the main checkout and of another project with the same name.
+Exit codes: 0 — done or nothing to remove, 2 — something wasn't removed or checked, or Docker isn't available.
 
 Examples:
   task-env prune`,
   check: `task-env check [<dir>]
 
-Holds the compose file in <dir> (default — the current directory) to the task isolation rules: no container_name, no
-fixed host port, volumes and networks without name and external, code by paths relative to the compose file; one ❌ line
-per violation. A ! line — a service addresses an env.http service by its short name (a variable, command, entrypoint, a
-mounted config): that name isn't guaranteed to stay in the stack, the container name \${COMPOSE_PROJECT_NAME}-<service>-1
-is; the code doesn't change. Code 0 — the rules hold or there is no compose file, 1 — violations, 2 — not checked (no
-docker compose, the config doesn't parse).
+Checks that the compose file lets the stacks of several tasks run side by side. <dir> is the current directory by default.
+The rules: no container_name, no fixed host port, no name or external on volumes and networks, and paths to the code
+relative to the compose file. Each violation is a ❌ line.
+A ! line is a warning: a service calls an env.http service by its short name, which another stack may answer. Use the name
+that Compose gives the container there, \${COMPOSE_PROJECT_NAME}-<service>-1.
+Exit codes: 0 — no violation (warnings don't count) or no compose file, 1 — violations, 2 — not checked: no docker compose,
+or the file doesn't parse.
 
 Examples:
   task-env check
   task-env check services/api`,
   "proxy up": `task-env proxy up
 
-Starts the machine's proxy (Traefik) or brings it to the skill's compose file and waits until it is healthy; port 80 busy
-— another one in ELVES_PROXY_PORT.
+Starts the machine's proxy, which gives the services of all stacks their *.localhost addresses, and waits until it is
+healthy. The proxy is Traefik in Docker, one for all projects. If it runs already, it is brought to the current version of
+its compose file. ELVES_PROXY_PORT sets another port when 80 is taken.
+Exit codes: 0 — the proxy is running, 2 — it didn't start, with the reason.
 
 Examples:
   task-env proxy up`,
   "proxy down": `task-env proxy down
 
-Stops and removes the proxy and its network.
+Stops the machine's proxy and removes it with its network. The stacks connected to it must be taken down first.
+Exit codes: 0 — removed, 2 — not removed, with the reason.
 
 Examples:
   task-env proxy down`,
 };
 
-/** `task-env --help`: what the script is and the synopsis of each command. */
+/**
+ * A command in the overview: its synopsis and the first sentence of its help. A copy of `overviewEntry` of
+ * skills/github/scripts/command.ts: task-env imports no other skill (tests/standards/scripts/skill-imports), and
+ * tests/standards/scripts/cli-help holds every overview to the same.
+ */
+function overviewEntry(help: string): string {
+  const [synopsis, about = ""] = help.split("\n\n");
+  const lead = /^[\s\S]*?\.(?=\s|$)/.exec(about)?.[0] ?? "";
+  return `${synopsis}\n    ${lead.replace(/\n/g, " ")}`.replace(/^/gm, "  ");
+}
+
+/** `task-env --help`: what the script is and each command in a line. */
 export const OVERVIEW = [
-  "task-env — a task's environment: its Docker Compose stack and the machine's proxy of *.localhost addresses",
+  "task-env — a task's environment on this machine: its own Docker Compose stack with *.localhost addresses",
   "",
-  ...Object.values(HELP).map((h) => h.split("\n\n")[0]!.replace(/^/gm, "  ")),
+  ...Object.values(HELP).map(overviewEntry),
   "",
-  "task-env <command> --help — the command's details and examples",
+  "task-env <command> --help — options, exit codes and examples",
 ].join("\n");
 
 /** The command the arguments start with: `proxy up`, `down`; none — undefined. */

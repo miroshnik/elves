@@ -24,49 +24,63 @@
 # Exit:  0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR or a wrong call. The outcome is the exit code.
 set -uo pipefail
 
-# help [mode]: the mode's synopsis, what it does and examples, otherwise the overview (tests/standards/scripts/cli-help);
-# printf is a builtin — help runs no commands. The overview takes a mode's first line by command substitution, not a
-# pipeline (#495): `help "$m" | { read -r line; … }` — the reader leaves after one line, bash writes stdout line by line,
-# and the writer got SIGPIPE under load; with pipefail the last mode's 141 broke the && chain, and the tail was lost
+# help [mode]: the mode's synopsis, what it does, the exit codes and examples, otherwise the overview: under each mode's
+# synopsis — the first sentence of its help, as overviewEntry of skills/github/scripts/command.ts
+# (tests/standards/scripts/cli-help). printf is a builtin — help runs no commands. The overview takes a mode's help by command
+# substitution, not a pipeline (#495): `help "$m" | { read -r line; … }` — the reader leaves after one line, bash writes
+# stdout line by line, and the writer got SIGPIPE under load; with pipefail the last mode's 141 broke the && chain, and the
+# tail was lost
 help() {
-  local m synopsis exits="Exit codes — ci-wait --help."
+  local m text about nl=$'\n' exits="Exit codes: 0 — PASS, 1 — FAIL, 2 — TIMEOUT, 3 — ERROR or a wrong call."
   case "${1:-}" in
     pr) printf '%s\n' \
       "ci-wait pr <N> [--repo owner/repo] [--interval 30] [--timeout 1800] [--expect 0] [--wait-all]" "" \
-      "Waits for the checks of the PR head (like status), the base branch's required checks — by name, and the run of each" \
-      "workflow that, by its on: at the head SHA, fires on the PR (needs bun). A conflict with the base — ERROR once the next" \
-      "poll of the same head confirms it: CI won't start on such a PR; right after a push GitHub still reports the previous" \
-      "head's conflict. The first failed check — FAIL right away; --wait-all — FAIL when all have finished." \
+      "Waits for all checks of a PR's last commit. These are the checks at the commit, the checks that the base branch" \
+      "requires, and a run of every workflow that this PR starts by its on: section (reading the workflows needs bun)." \
+      "A conflict with the base branch is an ERROR, because CI doesn't start on such a PR. The next poll has to confirm it:" \
+      "right after a push GitHub still reports the conflict of the previous commit." \
       "$exits" "" "Examples:" "  ci-wait pr 57" "  ci-wait pr 57 --repo octo/app --timeout 3600 --wait-all" ;;
     status) printf '%s\n' \
       "ci-wait status <sha> [--repo owner/repo] [--context <name>] [--interval 20] [--timeout 1200] [--expect 0] [--wait-all]" "" \
-      "Waits for all checks of a commit: commit statuses (hosting, external services) and check-runs (GitHub Actions)." \
-      "--context — one check by name, among both. The SHA is the full one, from git." \
+      "Waits for all checks of a commit: check runs of GitHub Actions and commit statuses of the hosting and other services." \
+      "Give the full SHA." \
       "$exits" "" "Examples:" "  ci-wait status \"\$(git rev-parse HEAD)\"" "  ci-wait status \"\$(git rev-parse HEAD)\" --context Vercel --timeout 600" ;;
     merged) printf '%s\n' \
       "ci-wait merged <N> [--repo owner/repo] [--context <name>] [--interval 20] [--timeout 1200] [--expect 0] [--wait-all]" "" \
-      "Waits for all checks of the PR's merge commit (like status): takes the SHA from the PR itself — don't look it up" \
-      "after the merge. PR not merged — ERROR." \
+      "Waits for all checks of the commit that a merged PR became, such as the deploy. The command finds the commit by the" \
+      "PR's number. A PR that isn't merged is an ERROR." \
       "$exits" "" "Examples:" "  ci-wait merged 57" "  ci-wait merged 57 --context Vercel" ;;
     run) printf '%s\n' \
       "ci-wait run <id> [--repo owner/repo] [--interval 30] [--timeout 1800]" "" \
-      "Waits for one Actions run by its id — started by hand (gh workflow run prints its URL, the id is at the end), on a" \
-      "schedule or re-run (gh run rerun): always the run's latest attempt. The outcome is the run's own once it has finished:" \
-      "success — PASS, any other — FAIL with the failed jobs; no such run — ERROR. A PR's CI — ci-wait pr: one run isn't" \
-      "all its checks." \
+      "Waits for one run of GitHub Actions by its id. The run may have been started by gh workflow run, whose output ends with" \
+      "the id, by a schedule, or again by gh run rerun: the latest attempt counts. A run that didn't succeed is a FAIL with" \
+      "the names of the failed jobs, a run that doesn't exist is an ERROR. For the CI of a PR use ci-wait pr, because one run" \
+      "isn't all its checks." \
       "$exits" "" "Examples:" "  ci-wait run 1234567890" "  ci-wait run 1234567890 --timeout 3600" ;;
     issue) printf '%s\n' \
       "ci-wait issue <N> [--repo owner/repo] [--interval 60] [--timeout 7200]" "" \
-      "Waits for an issue to close — the bug on a red main (github pr premerge, main red): PASS when it is closed; no such" \
-      "issue — ERROR." \
-      "$exits" "" "Examples:" "  ci-wait issue 61" ;;
-    *) printf '%s\n' \
-      "ci-wait — waiting for the checks of a PR or a commit, or for an Actions run, with visible progress and the full set of" \
-      "outcomes; the repository — --repo owner/repo (as in the github scripts), otherwise GH_REPO or the current directory's." ""
-      for m in pr status merged run issue; do synopsis=$(help "$m"); printf '  %s\n' "${synopsis%%$'\n'*}"; done
-      printf '%s\n' "" "Exit: 0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR or a wrong call — the outcome is the exit code; stdout — a state line when" \
-        "the state changes and the final line RESULT: PASS|FAIL|TIMEOUT|ERROR …, stderr — gh errors and notes." \
-        "" "ci-wait <command> --help — the command's details and examples" ;;
+      "Waits until an issue is closed. This is for the bug that broke the default branch: github pr premerge names it when a" \
+      "merge has to wait. An issue that doesn't exist is an ERROR." \
+      "Exit codes: 0 — PASS, 2 — TIMEOUT, 3 — ERROR or a wrong call." "" "Examples:" "  ci-wait issue 61" ;;
+    *) printf '%s\n' "ci-wait — waits for CI and deploys, shows the progress and ends with one of four results" ""
+      for m in pr status merged run issue; do
+        text=$(help "$m"); about=${text#*"$nl$nl"}; about=${about%%.[[:space:]]*}
+        printf '  %s\n      %s.\n' "${text%%"$nl"*}" "${about//"$nl"/ }"
+      done
+      printf '%s\n' "" "Options:" \
+        "  --repo       The repository; without it GH_REPO or that of the current directory." \
+        "  --interval   Seconds before the second poll. The pauses grow with the wait, up to 5 minutes." \
+        "  --timeout    Seconds to wait at most; after that the result is TIMEOUT." \
+        "  --expect     The fewest checks there must be for a PASS. Without any check there is never a PASS." \
+        "  --context    Waits only for the check with this name." \
+        "  --wait-all   Reports a FAIL when all checks have finished, not at the first failed one." \
+        "" "The result is the exit code and the last line of stdout, RESULT: …:" \
+        "  PASS (0)      Everything is green, or the issue is closed." \
+        "  FAIL (1)      A check failed; the line names it." \
+        "  TIMEOUT (2)   The time ran out." \
+        "  ERROR (3)     The PR has a conflict or isn't merged, GitHub doesn't answer, or the call is wrong." \
+        "Until then stdout gets a line each time the state changes. Errors of gh go to stderr." \
+        "" "ci-wait <command> --help — more about it, with examples" ;;
   esac
 }
 usage() { help "${mode:-}" >&2; exit 3; }

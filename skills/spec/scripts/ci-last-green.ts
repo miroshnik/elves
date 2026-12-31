@@ -29,10 +29,12 @@ const USAGE = "ci-last-green --artifact <name>";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-The newest green run of this repository with an unexpired artifact of that name, without waiting: its id to stdout, for
-gh run download (CI shards take their durations from it); none — code 0, stdout empty, the reason in stderr.
-In Actions (GITHUB_RUN_ID) — green by the start of this run's first attempt: one answer for all of its shards. Code 2 —
-a call error.
+Prints the id of the newest green CI run of this repository that still has an artifact of the given name.
+CI shards download that artifact with gh run download to learn how long each test file took. The command doesn't wait for a
+run in progress. In GitHub Actions all shards of a run get the same answer: only runs that were green when the first attempt
+of the current run started are considered.
+If there is no such run, stdout is empty and stderr has the reason.
+Exit codes: 0 — found, or there is none, 2 — a wrong call, or gh failed.
 
 Examples:
   ci-last-green --artifact test-reports`;

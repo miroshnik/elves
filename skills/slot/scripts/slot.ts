@@ -64,25 +64,27 @@ slot --capacity
 slot --log
 slot --measure '<command>' [copies]
 
-Runs the command through sh, the arguments appended to its end, as with bun run; waits while the machine's slots are
-taken by heavy runs, then runs with ELVES_SLOT_CPUS — its share of half of the cores. --for — takes a slot for the shell
-<PID> of a package.json script, held until the shell exits, and prints the export of ELVES_SLOT, ELVES_SLOT_CPUS for
-it — the project's shim runs it: ". .agents/slot.sh && <command>". A process the run started and left in its process group
-is stopped when the run ends, with a line that names it; --for prints an EXIT trap that does it (slot --stop-left <ticket>).
-One that moved to a process group of its own is named, not stopped. --capacity — the machine's capacity as one JSON line:
-slots, cores per slot, the dispatcher's executors and where each comes from. Slots and executors — machine.json of the
-personal configuration ({"slots": N, "executors": M}), otherwise by the cores and memory. No queue in CI and inside a
-slot. A run at the head of the queue also waits while the machine's load average (1 min) is at the limit per core or
-above — machine.json {"load": L, "loadWait": S}, 1 and 300 s by default, ELVES_SLOT_LOAD replaces L; past S seconds it
-goes and prints the machine's load at its start and end. The exit code is the command's; with --for — 0, nothing
-printed without the queue.
+Runs a heavy command when one of the machine's slots is free, so that parallel sessions don't overload the machine.
+The command is run by sh with the arguments added at its end. While other runs hold all slots, it waits in the order of
+arrival. It gets its share of the cores in ELVES_SLOT_CPUS; all slots together take half of the cores. In CI and inside a
+slot the command runs at once.
 
-Every run in the queue goes to the run log runs.jsonl next to slots/: the wait in the queue, the duration, the load
-average at the start and the end, free memory, the neighbors in slots, the command and the directory; the log keeps the
-newest runs. --log — its summary: the median and the 90th percentile of the wait and the duration by the number of
-neighbors and by the load per core. --measure — the command by 1, 2, … copies (4 by default) at once, outside the queue,
-each with its share of cores: the time of one run at each count and the slots for machine.json — the most copies before
-the time grows by half; run it on an idle machine. Exit code — 1 if a copy failed.
+  --for        Takes a slot for a script of package.json, whose shell has this PID, until that shell exits. It prints the
+               variables for the shell to export. The project's shim calls it: ". .agents/slot.sh && <command>".
+  --capacity   Prints as JSON how many slots, cores per slot and dispatcher's executors the machine has, and where each
+               number comes from.
+  --log        Sums up the last runs: the median and the 90th percentile of the wait and of the duration, by the number of
+               neighbors and by the load per core. The runs are kept in runs.jsonl next to the queue's slots/.
+  --measure    Finds how many slots the machine holds: runs the command by 1, 2, … copies at once (up to 4 by default) and
+               names the most copies at which a run takes at most 1.5 times as long as alone. Use an idle machine.
+
+~/.config/elves/machine.json sets the numbers: {"slots": N, "executors": M}. Without it they come from the cores
+and the memory. The run that is next also waits while the load average per core is at the limit, {"load": 1, "loadWait":
+300} by default; after loadWait seconds it starts anyway and says that the machine is overloaded. ELVES_SLOT_LOAD replaces
+the load limit.
+When the run ends, processes that it left running are stopped and named; one that moved to its own process group is only
+named. For a script of package.json an EXIT trap does this (slot --stop-left <ticket>).
+Exit codes: the command's own; 0 — with an option, 1 — with --measure, if a copy failed, 2 — a wrong call.
 
 Examples:
   slot 'bun test'

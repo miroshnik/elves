@@ -18,9 +18,13 @@ const USAGE = "lint-rules [--write] [--root <directory>]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-[lint] of bunfig.toml against the lint rule fragments of tests/ (eslint.ts, <section>.eslint.ts); --write — assemble it
-from them, the rest of the file stays; values are compared, so bun fmt may format the file. Code 0 — they match, 1 —
-they differ or a config next to bunfig.toml overrides it, 2 — a call error.
+Checks that the [lint] section of bunfig.toml matches the lint rules kept next to the project's standards.
+The rules are the fragments eslint.ts and <section>.eslint.ts in tests/. Values are compared, not the text, so bun fmt may
+format the file.
+
+  --write   Writes the section from the fragments and leaves the rest of the file as it is.
+
+Exit codes: 0 — they match, 1 — they differ, or another lint config next to bunfig.toml overrides it, 2 — a wrong call.
 
 Examples:
   lint-rules --write

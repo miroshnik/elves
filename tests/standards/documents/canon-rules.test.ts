@@ -239,7 +239,7 @@ const HOLDERS: Record<string, Holder> = {
   "A merge in auto mode is a separate call": script(
     "github task finish",
     GITHUB,
-    "separate gh pr merge <PR> --rebase",
+    "it prints gh pr merge <PR> --rebase as the step to run in a separate call",
   ),
   "Another task is a background executor": script(
     "github task queue",
