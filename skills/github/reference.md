@@ -37,7 +37,7 @@ project in another language has those of `locales/<language>.json`.
 ## Project (GitHub Projects)
 
 The board is optional and made for a human. Without one a task's status is
-read from facts, and the actual is est's comment. With one:
+read from facts, and the actual is a comment. With one:
 
 - exactly one project per repository, named as the repository, with every epic
   and task; an area is an epic, not a project of its own;
@@ -46,7 +46,7 @@ read from facts, and the actual is est's comment. With one:
 - `Status`: `Backlog` → `In progress` → `Done`. The commands set it; a task
   closed without being done leaves the project, or it would count as Done and
   in the epic's actual. A reopened task reopens its closed epic and milestone;
-- `Actual, h` and `Tokens, M` — written by `est` only, an epic's is the sum;
+- `Actual, h` and `Tokens, M` — written by `actuals` only, an epic's is the sum;
 - `Priority` — the organization's built-in issue field, not a project field:
   `Medium` unless the owner said otherwise, an epic's no lower than its most
   urgent open subtask's. A personal account keeps none.
@@ -71,7 +71,7 @@ has to be tracked as a whole.
 ## Epic refresh on task close
 
 A subagent with a fresh context brings the epic's open tasks in line with what
-shipped: `task actualize` prints its prompt and quotes checks 1, 3 and 5 into
+shipped: `epic refresh` prints its prompt and quotes checks 1, 3 and 5 into
 its assignment, the mechanics of the rest is the script's. Five checks:
 
 1. **Done is closed.** No open tasks that are already part of what shipped

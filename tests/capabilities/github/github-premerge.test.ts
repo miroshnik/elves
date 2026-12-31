@@ -604,7 +604,7 @@ function premerge(
 }
 /** Шаг красного main: не вливать, ждать закрытия его бага, затем снова premerge — код 1, а не отдельный код (#842). */
 const MAIN_RED_NEXT =
-  "Next: the close of the bug on the red base — its wait above (wait-ci.sh issue <N>, a background command), then ";
+  "Next: the close of the bug on the red base — its wait above (ci-wait.sh issue <N>, a background command), then ";
 
 const worktrees = (work: string) =>
   execFileSync("git", ["worktree", "list", "--porcelain"], {
@@ -1135,7 +1135,7 @@ describe("pr premerge: скрипт стандартов проекта — по
 
 const WAIT = path.resolve(
   import.meta.dir,
-  "../../../skills/ci-wait/scripts/wait-ci.sh",
+  "../../../skills/ci-wait/scripts/ci-wait.sh",
 );
 const GITHUB = path.resolve(
   import.meta.dir,
@@ -1334,7 +1334,7 @@ describe("pr premerge: main красный — не этот PR: не влива
     expect(found.last).toBe(MAIN_RED);
     expect(found.next).toBe(
       `Next: the bug's executor past the batch — task queue with the bug in its group prints its prompt with --main (into ${BATCH} its merge would wait for this release); ` +
-        `then the close of the bug on the red base — its wait above (wait-ci.sh issue <N>, a background command), then bun --no-env-file ${GITHUB} pr premerge ${PR}`,
+        `then the close of the bug on the red base — its wait above (ci-wait.sh issue <N>, a background command), then bun --no-env-file ${GITHUB} pr premerge ${PR}`,
     );
     // бага нет — его заведение, вопрос владельцу и та же выдача мимо пачки
     const none = release([]);
@@ -2056,7 +2056,7 @@ describe("Выпуск пачки — один PR в main", () => {
   const BATCH = "batch/2026-10-02-1";
   const WAIT = path.resolve(
     import.meta.dir,
-    "../../../skills/ci-wait/scripts/wait-ci.sh",
+    "../../../skills/ci-wait/scripts/ci-wait.sh",
   );
 
   it("PR в выпущенную пачку без следующей пачки диспетчера переходит в main — задача выходит из пачки", () => {

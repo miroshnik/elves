@@ -187,7 +187,7 @@ describe("Репозиторий чекаута по origin определяет
     registry: "скрипты скиллов с разбором origin",
     items: parsers,
     key: (c) => c.skill,
-    includes: ["est", "github", "task-env"],
+    includes: ["actuals", "github", "task-env"],
     name: (c) => `${c.skill} разбирает origin по таблице`,
     check: (c) => {
       const wrong = parseMismatches(c.fn);

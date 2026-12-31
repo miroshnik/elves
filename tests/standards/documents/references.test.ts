@@ -67,16 +67,16 @@ describe("Справка docs/ для агента — правило Claude Cod
 describe("Справки, которую агент не открывает, у скилла нет", () => {
   const skills = path.join(ROOT, "skills");
 
-  it("У скиллов `ci-wait`, `est` и `task-env` нет `reference.md`: нужное агенту — в `SKILL.md`, описание команд — в `--help`", () => {
+  it("У скиллов `ci-wait`, `actuals` и `task-env` нет `reference.md`: нужное агенту — в `SKILL.md`, описание команд — в `--help`", () => {
     const md = (skill: string) =>
       readdirSync(path.join(skills, skill)).filter((f) => f.endsWith(".md"));
     expect({
       "ci-wait": md("ci-wait"),
-      est: md("est"),
+      actuals: md("actuals"),
       "task-env": md("task-env"),
     }).toEqual({
       "ci-wait": ["SKILL.md"],
-      est: ["SKILL.md"],
+      actuals: ["SKILL.md"],
       "task-env": ["SKILL.md"],
     });
     // то, без чего агент ошибается, переехало, а не пропало
@@ -88,7 +88,7 @@ describe("Справки, которую агент не открывает, у 
     expect(text("ci-wait")).toContain(
       "calls of at most 4 minutes (`--timeout 240`",
     );
-    expect(text("est")).toContain(
+    expect(text("actuals")).toContain(
       "**Not the task's time** — a pause that ends with input",
     );
     expect(text("task-env")).toContain("isn't necessarily its own limit");

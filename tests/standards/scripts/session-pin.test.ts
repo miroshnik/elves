@@ -104,7 +104,7 @@ const unanchored: Parse = (text) => {
   return m ? task(m[1]!, Number(m[2])) : null;
 };
 
-// каталог закреплений в коде: сегмент "sessions" сразу под каталогом — path.join(<каталог>, "sessions", …) — или PINS_DIR est
+// каталог закреплений в коде: сегмент "sessions" сразу под каталогом — path.join(<каталог>, "sessions", …) — или PINS_DIR actuals
 const PINS_DIR =
   /path\.join\(\s*[\w$.]+(?:\([^()]*\))?\s*,\s*["'`]sessions["'`]|\bPINS_DIR\b/;
 const readsPins = (f: SourceFile): boolean =>
@@ -112,12 +112,12 @@ const readsPins = (f: SourceFile): boolean =>
 
 const registry = await copies();
 
-describe("Закрепление разбирается одинаково в github и est: owner/repo#N — задача, другое — не закрепление", () => {
+describe("Закрепление разбирается одинаково в github и actuals: owner/repo#N — задача, другое — не закрепление", () => {
   invariant(it, {
     registry: "скрипты скиллов с разбором закрепления",
     items: registry,
     key: (c) => c.skill,
-    includes: ["est", "github"],
+    includes: ["actuals", "github"],
     name: (c) => `${c.skill}: owner/repo#N — задача, другое — не закрепление`,
     check: (c) => {
       const wrong = mismatches(c.parse);
@@ -154,7 +154,10 @@ describe("Скрипт, читающий каталог sessions/, разбир�
     registry: "скрипты скиллов, которые читают каталог закреплений sessions/",
     items: sources(ROOT, ["skills"]).filter(readsPins),
     key: (f) => f.file,
-    includes: ["skills/est/scripts/est.ts", "skills/github/scripts/github.ts"],
+    includes: [
+      "skills/actuals/scripts/actuals.ts",
+      "skills/github/scripts/github.ts",
+    ],
     name: (f) => `${f.file} разбирает закрепление через sessionPin`,
     check: (f) => {
       if (!/\bsessionPin\(/.test(codeOnly(f.text, f.file)))
@@ -167,11 +170,11 @@ describe("Скрипт, читающий каталог sessions/, разбир�
         name: "скрипт берёт строку файла закрепления как есть",
         item: source(
           "skills/x/scripts/x.ts",
-          'const task = readFileSync(path.join(EST_DIR, "sessions", id), "utf8").trim();\n',
+          'const task = readFileSync(path.join(STATE_DIR, "sessions", id), "utf8").trim();\n',
         ),
       },
       {
-        name: "скрипт обходит PINS_DIR est своим разбором",
+        name: "скрипт обходит PINS_DIR actuals своим разбором",
         item: source(
           "skills/x/scripts/x.ts",
           'for (const id of readdirSync(PINS_DIR)) out.push(read(id).split("#"));\n',

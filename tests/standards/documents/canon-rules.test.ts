@@ -162,7 +162,7 @@ const HOLDERS: Record<string, Holder> = {
   "The actual comes from transcripts": script(
     "github task close",
     GITHUB,
-    "est fact --write",
+    "actuals fact --write",
   ),
   "A branch from a fresh base": {
     kind: "ruleset",

@@ -10,7 +10,7 @@ into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
   is the last action after the "can be closed" line, once `TaskStop` stopped
   my own background tasks, and a dispatcher archives an executor session with
   its id; a refused archive is left to the owner.
-- **Transcripts are the actuals.** `est` reads them in `~/.claude/projects/`,
+- **Transcripts are the actuals.** `actuals` reads them in `~/.claude/projects/`,
   and Claude Code deletes them after `cleanupPeriodDays`: `elves check -g`
   names one under 365 with the owner's command — I pass it on, not run it.
 - **Auto-fix is off.** Its conflict event wants the base merged in, which

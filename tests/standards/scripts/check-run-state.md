@@ -2,13 +2,13 @@
 check-runs — status, conclusion и перезапуски — оба скрипта отвечают по одной таблице, а запросы `github` берут чеки
 головы одним фрагментом.
 
-Состояние чека читают три места: `task show` (✅, ⏳, ❌ у PR задачи), `project check` (требуемые чеки — зелёные на
-каждом из последних влитых PR) и `wait-ci.sh` (PASS или FAIL ожидания). Правило жило в трёх копиях, связанных только
-смыслом, и они разошлись (#492): из перезапусков `task show` брал лучший прогон, `project check` — любой зелёный,
-`wait-ci.sh` — последний. Чек зелёный, потом красный на перезапуске — `task show` показывал ✅, а ожидание давало FAIL:
-агент видит зелёный PR, который не влить. Теперь в `github.ts` правило одно — `checkStates`, его берут и `task show`, и
-`project check`; копия — `CHECK_STATES` в `skills/ci-wait/scripts/wait-ci.sh`. Общего модуля нет: `github` и `ci-wait`
-других скиллов не импортируют (стандарт `scripts#skill-imports`), а `wait-ci.sh` — bash и jq, импорта TypeScript у него нет.
+Состояние чека читают три места: `task show` (✅, ⏳, ❌ у PR задачи), `project check` (требуемые чеки — зелёные на каждом
+из последних влитых PR) и `ci-wait.sh` (PASS или FAIL ожидания). Правило жило в трёх копиях, связанных только смыслом, и
+они разошлись (#492): из перезапусков `task show` брал лучший прогон, `project check` — любой зелёный, `ci-wait.sh` —
+последний. Чек зелёный, потом красный на перезапуске — `task show` показывал ✅, а ожидание давало FAIL: агент видит
+зелёный PR, который не влить. Теперь в `github.ts` правило одно — `checkStates`, его берут и `task show`, и `project
+check`; копия — `CHECK_STATES` в `skills/ci-wait/scripts/ci-wait.sh`. Общего модуля нет: `github` и `ci-wait` других
+скиллов не импортируют (стандарт `scripts#skill-imports`), а `ci-wait.sh` — bash и jq, импорта TypeScript у него нет.
 
 ## Правило
 
@@ -21,7 +21,7 @@ check-runs — status, conclusion и перезапуски — оба скри�
 - одно имя у разных приложений — порознь: у каждого его последний check-run, а имя получает худшее из их состояний
   (`fail`, `cancel`, `pending`, `skipping`, `pass`) — упавший чек одного приложения не скрыть зелёным другого.
 
-Что из состояния следует, решает читатель. `task show`: `pass` и `skipping` — ✅, `cancel` и `fail` — ❌. `wait-ci.sh`:
+Что из состояния следует, решает читатель. `task show`: `pass` и `skipping` — ✅, `cancel` и `fail` — ❌. `ci-wait.sh`:
 FAIL на `fail` и `cancel`. `project check` строже: требуемым он предлагает только `pass` — пропущенный по условию или
 нейтральный чек ничего не проверил. Строгость — своя строка таблицы (`skipping` отдельно от `pass`), а не третья копия
 правила.
@@ -29,7 +29,7 @@ FAIL на `fail` и `cancel`. `project check` строже: требуемым �
 Реестр копий — скрипты скиллов с правилом: `export function checkStates` в `.ts` и `CHECK_STATES='…'` в `.sh`. Каждая
 отвечает по таблице в формате своего API и своим движком: `checkStates` — узлы `statusCheckRollup` GraphQL (перечисления
 в верхнем регистре, id — `databaseId`, приложение — `checkSuite.app.databaseId`), `CHECK_STATES` — определение jq
-`check_states` над check-runs REST, как в `wait-ci.sh`.
+`check_states` над check-runs REST, как в `ci-wait.sh`.
 
 Выборка чеков головы — фрагмент `HEAD_CHECKS` в `github.ts`: каждый запрос `Q` со `statusCheckRollup` берёт его. Без id
 прогона и приложения в выборке перезапуски не различить, и правило молча читало бы порядок ответа.

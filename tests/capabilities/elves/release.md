@@ -33,5 +33,5 @@ trusted publisher — GitHub Actions, `miroshnik/elves`, workflow `npm.yml` — 
 CI: новая настройка без успешной публикации за 2 дня истекает, её удаляют и создают заново; после релиза заглушку по
 желанию — `npm deprecate`.
 
-Оставить, потому что (#934, отчёт `est usage`): `elves pack` зовёт CI на теге релиза (`.github/workflows/npm.yml`), а
+Оставить, потому что (#934, отчёт `actuals usage`): `elves pack` зовёт CI на теге релиза (`.github/workflows/npm.yml`), а
 не агент, — в транскриптах вызовов нет.

@@ -63,20 +63,23 @@ const EXECUTOR_AGENT =
   'the plugin\'s agent elves:executor (Agent with subagent_type: "elves:executor" — its own worktree, in the background)';
 
 let pauses = 0;
-/** Вызов скрипта task-env (снятие стеков задачи в `task close`) — подпроцесс bun, как est. */
+/** Вызов скрипта task-env (снятие стеков задачи в `task close`) — подпроцесс bun, как actuals. */
 const isTaskEnv = (args: string[]) =>
   args.some((a) => /skills\/task-env\/scripts\/task-env\.ts$/.test(a));
 /** Аргументы вызова task-env без пути к скрипту: флаги bun и команда. */
 const taskEnvArgs = (args: string[]) => args.filter((a) => !isTaskEnv([a]));
-// est — подпроцесс bun (внешний край): по умолчанию молчит и ничего не пишет, git — настоящий; тесты est подменяют его сами
-const silentEst = (cmd: string, args: string[], cwd?: string) =>
+// actuals — подпроцесс bun (внешний край): по умолчанию молчит и ничего не пишет, git — настоящий; тесты actuals подменяют его сами
+const silentActuals = (cmd: string, args: string[], cwd?: string) =>
   cmd === "bun"
     ? { status: 0, stdout: "", stderr: "" }
     : realRun(cmd, args, cwd);
-// est по умолчанию — в каталоге вне git: рядом со скриптом лежал бы est клона, который прогоняет тесты, и task close
+// actuals по умолчанию — в каталоге вне git: рядом со скриптом лежал бы actuals клона, который прогоняет тесты, и task close
 // подтягивал бы его (#517) — сетью и с правкой чужого чекаута; клон скриптов тестам подставляют их тесты
 const { dir: OUTSIDE_GIT, cleanup: outsideGit } = tmpDir();
-const OUTSIDE_EST = path.join(OUTSIDE_GIT, "skills/est/scripts/est.ts");
+const OUTSIDE_ACTUALS = path.join(
+  OUTSIDE_GIT,
+  "skills/actuals/scripts/actuals.ts",
+);
 /** slot клона: мощность машины для очереди диспетчера (#779). */
 const SLOT_SCRIPT = fileURLToPath(
   new URL("../../../skills/slot/scripts/slot.ts", import.meta.url),
@@ -84,11 +87,19 @@ const SLOT_SCRIPT = fileURLToPath(
 // spec-diff выпуска пачки — там же: процесс подменён, скрипт только должен быть
 const OUTSIDE_SPEC = path.join(OUTSIDE_GIT, "skills/spec/scripts/spec-diff.ts");
 writeTree(OUTSIDE_GIT, {
-  "skills/est/scripts/est.ts": "",
+  "skills/actuals/scripts/actuals.ts": "",
   "skills/spec/scripts/spec-diff.ts": "",
 });
 afterAll(outsideGit);
-function task(
+const task = (f: FakeGitHub, args: string[], repo?: string, io?: Partial<Io>) =>
+  github(f, ["task", ...args], repo, io);
+const epicRefresh = (
+  f: FakeGitHub,
+  args: string[],
+  repo?: string,
+  io?: Partial<Io>,
+) => github(f, ["epic", "refresh", ...args], repo, io);
+function github(
   f: FakeGitHub,
   args: string[],
   repo = REPO,
@@ -97,14 +108,18 @@ function task(
   const out: string[] = [];
   const err: string[] = [];
   // каталог конфигурации — временный, если тест не дал свой: метки finish и premerge (#842) и пины — не из ~/.config/elves
-  const code = main(["task", ...args, "--repo", repo], {
+  const code = main([...args, "--repo", repo], {
     gh: f.gh,
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     sleep: () => void pauses++,
-    run: silentEst,
+    run: silentActuals,
     ...io,
-    env: { ELVES_EST: OUTSIDE_EST, ELVES_CONFIG_DIR: scratch(), ...io.env },
+    env: {
+      ELVES_ACTUALS: OUTSIDE_ACTUALS,
+      ELVES_CONFIG_DIR: scratch(),
+      ...io.env,
+    },
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
@@ -391,7 +406,7 @@ describe("task new заводит задачу со всем сразу", () => 
 
 /**
  * Задачу больше не оценивают (#835): оценка по аналогам попадала в ×0,5…×2 от факта в половине задач, а задачи идут
- * 15–30 минут. `task new` не зовёт est и не пишет комментарий «Оценка»; тип ветки ей был нужен только для аналогов.
+ * 15–30 минут. `task new` не зовёт actuals и не пишет комментарий «Оценка»; тип ветки ей был нужен только для аналогов.
  */
 describe("task new — без оценки", () => {
   const spy =
@@ -428,7 +443,7 @@ const issueLabels = (f: FakeGitHub, n: number) =>
 
 const CAP = "0E8A16";
 
-/** Метка решения ставится при создании: по ней задачу находят из спеки, а `est` — аналоги по тому же решению. */
+/** Метка решения ставится при создании: по ней задачу находят из спеки, а `actuals` — аналоги по тому же решению. */
 describe("task new ставит метки решений — по имени решения, новое решение — `вид:имя`", () => {
   it("--labels ставит метки решений по имени; метки нет — создаётся с цветом вида", () => {
     const f = new FakeGitHub(REC);
@@ -523,7 +538,7 @@ describe("task new ставит метки решений — по имени р
   it("эпик у предела меток — ставит эпику, что помещается, остальное печатает, не падает", () => {
     const f = new FakeGitHub(REC);
     Object.assign(f.tree, {
-      capabilities: ["billing", "est"],
+      capabilities: ["billing", "export"],
       standards: ["audit"],
     });
     // у эпика 99 меток: epic и 98 решений прежних подзадач
@@ -535,17 +550,17 @@ describe("task new ставит метки решений — по имени р
       "--epic",
       "45",
       "--labels",
-      "est,billing,audit",
+      "export,billing,audit",
     ]);
     expect(r.code).toBe(0);
-    expect(issueLabels(f, 561)).toEqual(["est", "billing", "audit"]);
+    expect(issueLabels(f, 561)).toEqual(["export", "billing", "audit"]);
     expect(issueLabels(f, 45)).toHaveLength(100);
     expect(issueLabels(f, 45).at(-1)).toBe("audit");
     expect(r.out).toContain("+ epic #45: audit");
     expect(r.out).toContain(
       "○ epic #45: 3 new decision labels, room for 1 (GitHub puts at most 100 on an issue, it has 99) — alphabetically, as many as fit",
     );
-    expect(r.out).toContain("○ epic #45: no room — not set: billing, est");
+    expect(r.out).toContain("○ epic #45: no room — not set: billing, export");
   });
 
   // метка-разрез (описание «Разрез: …») — разрез задач проекта, а не метка решения, хотя имя у них одно (#343)
@@ -922,20 +937,20 @@ describe("pr labels ставит задаче метки решений по д�
 
   it("эпик задачи получает метки подзадачи — объединение", () => {
     const f = new FakeGitHub(REC);
-    f.label("est", CAP, "Решение: tests/capabilities/est");
-    f.labelIssue(45, "est");
+    f.label("export", CAP, "Решение: tests/capabilities/export");
+    f.labelIssue(45, "export");
     f.prs[120] = {
       files: [
         "tests/capabilities/billing/billing.test.ts",
-        "tests/capabilities/est/est.test.ts",
+        "tests/capabilities/export/export.test.ts",
       ],
       closes: [47],
       head: HEAD,
       model: null,
     };
     const r = prLabels(f, 120);
-    expect(issueLabels(f, 47)).toEqual(["billing", "est"]);
-    expect(issueLabels(f, 45)).toEqual(["epic", "est", "billing"]);
+    expect(issueLabels(f, 47)).toEqual(["billing", "export"]);
+    expect(issueLabels(f, 45)).toEqual(["epic", "export", "billing"]);
     expect(r.out).toContain("+ epic #45: billing");
   });
 
@@ -1009,7 +1024,7 @@ describe("pr labels ставит задаче метки решений по д�
     for (let i = 0; i < 98; i++) f.labelIssue(45, `прежнее-${i}`);
     const files = [
       "tests/capabilities/billing/billing.test.ts",
-      "tests/capabilities/est/est.test.ts",
+      "tests/capabilities/export/export.test.ts",
       "tests/standards/audit/audit.test.ts",
     ];
     const body = [
@@ -1025,20 +1040,20 @@ describe("pr labels ставит задаче метки решений по д�
       // исключение — не утверждение решения
       "**Исключения — добавлено (1):**",
       "",
-      "- `tests/capabilities/est` · importLegacy (#12) — старый импорт",
+      "- `tests/capabilities/export` · importLegacy (#12) — старый импорт",
       "",
       "## Прочее",
       "",
-      "- `tests/capabilities/est` · вне раздела спеки — не имя теста",
+      "- `tests/capabilities/export` · вне раздела спеки — не имя теста",
     ].join("\n");
     f.prs[120] = { files, closes: [47], body, head: HEAD, model: null };
     const r = prLabels(f, 120);
     expect(r.code).toBe(0);
-    expect(issueLabels(f, 47)).toEqual(["audit", "billing", "est"]);
+    expect(issueLabels(f, 47)).toEqual(["audit", "billing", "export"]);
     expect(issueLabels(f, 45)).toHaveLength(100);
     expect(issueLabels(f, 45).at(-1)).toBe("audit");
     expect(r.out).toContain(
-      "○ epic #45: 3 new decision labels, room for 1 (GitHub puts at most 100 on an issue, it has 99) — only decisions whose <topic>.md, <section>.md or test names the PR changes; test bodies and code only, no label: est",
+      "○ epic #45: 3 new decision labels, room for 1 (GitHub puts at most 100 on an issue, it has 99) — only decisions whose <topic>.md, <section>.md or test names the PR changes; test bodies and code only, no label: export",
     );
     expect(r.out).toContain("○ epic #45: no room — not set: billing");
   });
@@ -1210,7 +1225,7 @@ describe("task status двигает задачу по доске, эпик — 
 });
 
 /**
- * Сессия ведёт одну задачу: по сессии `est` считает факт, а вторая задача в той же сессии отдаёт своё время первой.
+ * Сессия ведёт одну задачу: по сессии `actuals` считает факт, а вторая задача в той же сессии отдаёт своё время первой.
  * Правило прозой не держалось, поэтому первая задача «В работе» закрепляется за сессией файлом
  * `<каталог конфигурации>/sessions/<CLAUDE_CODE_SESSION_ID>`, другой задаче скрипт отказывает до изменений. Закрепление
  * не снимает ни одна команда: ошибочное убирает человек, удалив файл.
@@ -1260,7 +1275,7 @@ describe("task status берёт в работу одну задачу на се
     ]);
   });
 
-  // строку не по форме est не считает закреплением — сессия свободна и для github (tests/standards/scripts/session-pin)
+  // строку не по форме actuals не считает закреплением — сессия свободна и для github (tests/standards/scripts/session-pin)
   it("файл закрепления не по форме owner/repo#N — сессия свободна: «В работе» перезаписывает его задачей со строкой ○", () => {
     const f = new FakeGitHub(REC);
     const config = scratch();
@@ -1461,7 +1476,7 @@ describe("task status --branch переименовывает ветку worktre
       f,
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: work },
+      { run: noActuals, cwd: work },
     );
     expect(r.code).toBe(0);
     expect(statusSet(f)).toEqual([[49, "В работе"]]);
@@ -1482,7 +1497,7 @@ describe("task status --branch переименовывает ветку worktre
       f,
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: work },
+      { run: noActuals, cwd: work },
     );
     expect(r.code).toBe(0);
     expect(git(work, "branch", "--show-current")).toBe("fix/49-config-lock");
@@ -1499,7 +1514,7 @@ describe("task status --branch переименовывает ветку worktre
       new FakeGitHub(REC),
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: work, sleep },
+      { run: noActuals, cwd: work, sleep },
     );
     expect(r.code).toBe(0);
     expect(waits).toBe(2);
@@ -1522,7 +1537,7 @@ describe("task status --branch переименовывает ветку worktre
       f,
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: work, sleep: () => void waits++ },
+      { run: noActuals, cwd: work, sleep: () => void waits++ },
     );
     expect(r.code).toBe(1);
     expect(waits).toBe(19);
@@ -1547,7 +1562,7 @@ describe("task status --branch переименовывает ветку worktre
     let locked = 0;
     let waitedMs = 0;
     const run = (cmd: string, args: string[], cwd?: string) => {
-      const r = noEst(cmd, args, cwd);
+      const r = noActuals(cmd, args, cwd);
       if (cmd !== "git" || !/could not lock config file/.test(r.stderr))
         return r;
       const opts: string[] = [];
@@ -1589,7 +1604,7 @@ describe("task status --branch переименовывает ветку worktre
       new FakeGitHub(REC),
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: work, sleep: () => void waits++ },
+      { run: noActuals, cwd: work, sleep: () => void waits++ },
     );
     expect(r.code).toBe(1);
     expect(waits).toBe(0);
@@ -1602,8 +1617,11 @@ describe("task status --branch переименовывает ветку worktre
   it("повторный вызов на ветке задачи — без изменений: строка =", () => {
     const { work } = worktree();
     const args = ["status", "49", "В работе", "--branch", "fix/49-config-lock"];
-    task(new FakeGitHub(REC), args, REPO, { run: noEst, cwd: work });
-    const r = task(new FakeGitHub(REC), args, REPO, { run: noEst, cwd: work });
+    task(new FakeGitHub(REC), args, REPO, { run: noActuals, cwd: work });
+    const r = task(new FakeGitHub(REC), args, REPO, {
+      run: noActuals,
+      cwd: work,
+    });
     expect(r.code).toBe(0);
     expect(r.out).toContain("= branch fix/49-config-lock");
   });
@@ -1622,7 +1640,7 @@ describe("task status --branch переименовывает ветку worktre
         f,
         ["status", "49", "В работе", "--branch", branch],
         REPO,
-        { run: noEst, cwd: work },
+        { run: noActuals, cwd: work },
       );
       expect(r.code).toBe(2);
       expect(r.err).toBe(
@@ -1640,7 +1658,7 @@ describe("task status --branch переименовывает ветку worktre
       f,
       ["status", "49", "Бэклог", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: work },
+      { run: noActuals, cwd: work },
     );
     expect(backlog.code).toBe(2);
     expect(backlog.err).toBe(
@@ -1650,7 +1668,7 @@ describe("task status --branch переименовывает ветку worktre
       f,
       ["status", "45", "В работе", "--branch", "fix/45-config-lock"],
       REPO,
-      { run: noEst, cwd: work },
+      { run: noActuals, cwd: work },
     );
     expect(epic.code).toBe(2);
     expect(epic.err).toBe(
@@ -1666,7 +1684,7 @@ describe("task status --branch переименовывает ветку worktre
       new FakeGitHub(REC),
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: main },
+      { run: noActuals, cwd: main },
     );
     expect(onMain.code).toBe(0);
     expect(onMain.out).toContain(
@@ -1678,7 +1696,7 @@ describe("task status --branch переименовывает ветку worktre
       new FakeGitHub(REC),
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: work },
+      { run: noActuals, cwd: work },
     );
     expect(detached.code).toBe(0);
     expect(detached.out).toContain(
@@ -1693,7 +1711,7 @@ describe("task status --branch переименовывает ветку worktre
       f,
       ["status", "49", "В работе", "--branch", "fix/49-config-lock"],
       REPO,
-      { run: noEst, cwd: elsewhere() },
+      { run: noActuals, cwd: elsewhere() },
     );
     expect(r.code).toBe(0);
     expect(statusSet(f)).toEqual([[49, "В работе"]]);
@@ -1711,16 +1729,16 @@ describe("task status --branch переименовывает ветку worktre
 describe("task start берёт задачу одним вызовом", () => {
   const BODY =
     "Что сделать.\n\n## Сценарии\n\n1. экспорт в PDF\n2. экспорт пустого счёта\n\n## Вопросы\n";
-  // est — подпроцесс bun: вызовы записываются, git — настоящий во временном worktree
+  // actuals — подпроцесс bun: вызовы записываются, git — настоящий во временном worktree
   function start(
     f: FakeGitHub,
     args: string[],
     o: { config?: string; cwd?: string; env?: Record<string, string> } = {},
   ) {
-    const est: string[][] = [];
+    const actuals: string[][] = [];
     const run = githubOrigin((cmd: string, a: string[], cwd?: string) =>
       cmd === "bun"
-        ? (est.push(a), { status: 0, stdout: "", stderr: "" })
+        ? (actuals.push(a), { status: 0, stdout: "", stderr: "" })
         : realRun(cmd, a, cwd),
     );
     const config = o.config ?? scratch();
@@ -1733,7 +1751,7 @@ describe("task start берёт задачу одним вызовом", () => {
         ...o.env,
       },
     });
-    return { ...r, est, config };
+    return { ...r, actuals, config };
   }
 
   it("task start берёт задачу без открытых вопросов: статус «В работе», закрепление за сессией, ветка по типу и названию", () => {
@@ -1969,8 +1987,8 @@ describe("task start берёт задачу одним вызовом", () => {
     expect(r.out).toContain(
       "Branch: continue PR #80 (fix/49-earlier), branch fix/49-earlier — checked out in another worktree (git worktree list): work in that one; in none — git switch it here",
     );
-    // задачу не оценивают (#835): est при взятии не зовётся
-    expect(r.est).toEqual([]);
+    // задачу не оценивают (#835): actuals при взятии не зовётся
+    expect(r.actuals).toEqual([]);
 
     const nothing = new FakeGitHub(REC);
     nothing.issue(49).body = BODY;
@@ -2003,7 +2021,7 @@ describe("task start берёт задачу одним вызовом", () => {
       "ToolSearch select:mcp__ccd_session_mgmt__set_session_title,mcp__ccd_pr__set_monitor,TaskStop,mcp__ccd_session_mgmt__archive_session",
       `Next: the task's code and tests — the scenarios are their it names; the checks before a commit (elves precommit), git commit; then ${RUN}task finish 49 --repo miroshnik/elves`,
     ]);
-    expect(r.est).toEqual([]);
+    expect(r.actuals).toEqual([]);
 
     const bare = new FakeGitHub(REC);
     const n = start(bare, ["49", "--branch", "fix/49-invoice-export"]);
@@ -2348,7 +2366,7 @@ describe("task show печатает задачу одним выводом", ()
         url: "c1",
         createdAt: at(9),
       },
-      // человек начал словом оценки — маркера est нет: это его текст, а не комментарий флоу
+      // человек начал словом оценки — маркера actuals нет: это его текст, а не комментарий флоу
       {
         body: "Оценка: по-моему, тут на час.",
         url: "c2",
@@ -2907,10 +2925,10 @@ describe("task edit правит описание задачи одним выз
  *
  * Субагент сам собирал то, что знает скрипт (#435): в одном проекте 248 запусков, ~35 вызовов на запуск, из них 40% —
  * `gh`. Механику — blocked by на выполненных задачах, метку вопросов без открытых вопросов, milestone без открытых задач
- * — делает `task actualize`; тексты задач эпика и файлы PR кладёт в задание, его печатает `--assignment` — первым
+ * — делает `epic refresh`; тексты задач эпика и файлы PR кладёт в задание, его печатает `--assignment` — первым
  * вызовом субагента: сессия на пиковом контексте не переписывает десятки КБ в вызов субагента.
  */
-describe("task actualize делает механику актуализации блока и печатает задание субагенту", () => {
+describe("epic refresh делает механику актуализации блока и печатает задание субагенту", () => {
   const REFERENCE = readFileSync(
     new URL("../../../skills/github/reference.md", import.meta.url),
     "utf8",
@@ -2942,17 +2960,17 @@ describe("task actualize делает механику актуализации 
   it("сессия получает от скрипта короткий промпт субагенту: строка «Задача #N (эпик #M)» и команда, которая печатает задание", () => {
     const f = new FakeGitHub(REC);
     merged46(f);
-    const r = task(f, ["actualize", "46"]);
+    const r = epicRefresh(f, ["46"]);
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     const lines = r.out.split("\n");
     expect(lines.at(-3)).toBe(
       "Next: a subagent in the background — the two lines below are its whole prompt, pass them as is.",
     );
-    // номер задачи — после слова «Задача»: est привязывает работу субагента к задаче, эпик после «эпик» — нет
+    // номер задачи — после слова «Задача»: actuals привязывает работу субагента к задаче, эпик после «эпик» — нет
     expect(lines.at(-2)).toBe(LEAD);
     expect(lines.at(-1)).toMatch(
-      /^Задание целиком — тексты открытых задач эпика, файлы PR, .* печатает `bun --no-env-file \S+\/skills\/github\/scripts\/github\.ts task actualize 46 --assignment --repo miroshnik\/elves`: позови первым; задачи и PR сам не собирай/,
+      /^Задание целиком — тексты открытых задач эпика, файлы PR, .* печатает `bun --no-env-file \S+\/skills\/github\/scripts\/github\.ts epic refresh 46 --assignment --repo miroshnik\/elves`: позови первым; задачи и PR сам не собирай/,
     );
     // механике нечего править — ни мутаций, ни комментария к эпику
     expect(f.mutations).toEqual([]);
@@ -2980,7 +2998,7 @@ describe("task actualize делает механику актуализации 
     );
     f.closed(Number(closed));
     const before = f.mutations.length;
-    const r = task(f, ["actualize", "46", "--assignment"]);
+    const r = epicRefresh(f, ["46", "--assignment"]);
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     const lines = r.out.split("\n");
@@ -3021,11 +3039,11 @@ describe("task actualize делает механику актуализации 
     expect(f.mutations.length).toBe(before);
   });
 
-  it("blocked by на закрытой задаче снимает сам task actualize, на открытой — оставляет", () => {
+  it("blocked by на закрытой задаче снимает сам epic refresh, на открытой — оставляет", () => {
     const f = new FakeGitHub(REC);
     merged46(f);
     f.blockedBy[47] = [46, 49];
-    const r = task(f, ["actualize", "46"]);
+    const r = epicRefresh(f, ["46"]);
     expect(byOp(f, "RemoveBlockedBy")).toEqual([
       { issueId: f.issue(47).id, blockingIssueId: f.issue(46).id },
     ]);
@@ -3045,7 +3063,7 @@ describe("task actualize делает механику актуализации 
     };
     const next = subtask(f, "Экспорт", "--blocked-by", "47");
     expect(f.blockedBy[Number(next)]).toEqual([47]);
-    const r = task(f, ["actualize", "47"]);
+    const r = epicRefresh(f, ["47"]);
     expect(f.blockedBy[Number(next)]).toEqual([]);
     expect(r.out).toContain(`+ #${next}: blocked by #47 (merged) removed`);
   });
@@ -3061,7 +3079,7 @@ describe("task actualize делает механику актуализации 
       id: `I_ext${number}`,
     });
     f.blockedBy[47] = [other(7, "CLOSED"), other(46, "OPEN")];
-    const r = task(f, ["actualize", "46"]);
+    const r = epicRefresh(f, ["46"]);
     expect(byOp(f, "RemoveBlockedBy")).toEqual([
       { issueId: f.issue(47).id, blockingIssueId: "I_ext7" },
     ]);
@@ -3073,7 +3091,7 @@ describe("task actualize делает механику актуализации 
     );
   });
 
-  it("метку вопросов у задачи эпика без открытых вопросов снимает сам task actualize, с открытым вопросом — оставляет", () => {
+  it("метку вопросов у задачи эпика без открытых вопросов снимает сам epic refresh, с открытым вопросом — оставляет", () => {
     const f = new FakeGitHub(REC);
     merged46(f);
     f.labelIssue(47, "вопросы");
@@ -3089,7 +3107,7 @@ describe("task actualize делает механику актуализации 
     );
     // метка на английском (проект сменил язык) — тоже метка вопросов; раздела нет — открытых вопросов нет
     f.labelIssue(45, "questions");
-    const r = task(f, ["actualize", "46"]);
+    const r = epicRefresh(f, ["46"]);
     expect(byOp(f, "RemoveLabels")).toEqual([
       { labelableId: f.issue(45).id, labelIds: [f.labelId("questions")] },
       { labelableId: f.issue(47).id, labelIds: [f.labelId("вопросы")] },
@@ -3101,7 +3119,7 @@ describe("task actualize делает механику актуализации 
     );
   });
 
-  it("milestone задач эпика без открытых задач закрывает сам task actualize, milestone самой задачи оставляет task close", () => {
+  it("milestone задач эпика без открытых задач закрывает сам epic refresh, milestone самой задачи оставляет task close", () => {
     const f = new FakeGitHub(REC);
     merged46(f);
     const own = f.milestone("GitHub · 0 · Проект");
@@ -3112,7 +3130,7 @@ describe("task actualize делает механику актуализации 
     f.closed(done);
     const later = f.milestone("GitHub · 2 · Дальше");
     f.issueMilestones[47] = later.id;
-    const r = task(f, ["actualize", "46"]);
+    const r = epicRefresh(f, ["46"]);
     expect(f.closedMilestones).toEqual([stage.number]);
     expect(r.out).toContain(
       "+ milestone «GitHub · 1 · Задачи» closed: no open tasks left",
@@ -3124,7 +3142,7 @@ describe("task actualize делает механику актуализации 
     merged46(f);
     f.blockedBy[47] = [46];
     f.labelIssue(47, "вопросы");
-    const r = task(f, ["actualize", "46"]);
+    const r = epicRefresh(f, ["46"]);
     expect(byOp(f, "AddComment")).toEqual([
       {
         subjectId: f.issue(45).id,
@@ -3133,7 +3151,7 @@ describe("task actualize делает механику актуализации 
     ]);
     expect(r.out).toContain("+ epic #45: a comment with the script's fixes");
     const before = f.mutations.length;
-    task(f, ["actualize", "46"]);
+    epicRefresh(f, ["46"]);
     expect(f.mutations.length).toBe(before);
   });
 
@@ -3154,9 +3172,9 @@ describe("task actualize делает механику актуализации 
         url: "https://github.com/miroshnik/elves/issues/47#issuecomment-2",
       },
     ];
-    expect(task(f, ["actualize", "46"]).out).not.toContain("+ ");
+    expect(epicRefresh(f, ["46"]).out).not.toContain("+ ");
     expect(f.mutations).toEqual([]);
-    const r = task(f, ["actualize", "46", "--assignment"]);
+    const r = epicRefresh(f, ["46", "--assignment"]);
     expect(r.out).toContain(
       "## Копии связей в тексте — убрать: связи держит GitHub (sub-issue, blocked by)\n- #45: «- #46 «Проект»»\n- #45: «- [ ] #47 «Задача»»\n- #47: «После #46 — сначала проект.»\n- #47: «⛔ ждёт решения»",
     );
@@ -3171,9 +3189,20 @@ describe("task actualize делает механику актуализации 
     expect(f.mutations).toEqual([]);
   });
 
+  // имя команды зовёт дать ей номер эпика, а у эпика своего эпика нет: ответ был бы «не нужна» (#1018)
+  it("номер самого эпика вместо влитой задачи — ошибка, а не «актуализация не нужна»", () => {
+    const f = new FakeGitHub(REC);
+    const r = epicRefresh(f, ["45"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(
+      "#45 is an epic — epic refresh takes the numbers of its shipped tasks",
+    );
+    expect(f.mutations).toEqual([]);
+  });
+
   it("у задачи без эпика скрипт пишет, что актуализация не нужна", () => {
     const f = new FakeGitHub(REC);
-    const r = task(f, ["actualize", "49"]);
+    const r = epicRefresh(f, ["49"]);
     expect(r.code).toBe(0);
     expect(r.out).toBe(
       "○ refresh not needed: #49 has no epic. Next: task close 49 — after the deploy, where the merge deploys.",
@@ -3192,13 +3221,13 @@ describe("task actualize делает механику актуализации 
     };
     const stage = f.milestone("GitHub · 0 · Проект");
     f.issueMilestones[46] = stage.id;
-    const r = task(f, ["actualize", "47"]);
+    const r = epicRefresh(f, ["47"]);
     expect(r.code).toBe(0);
     expect(f.closedMilestones).toEqual([stage.number]);
     expect(r.out.split("\n").at(-1)).toBe(
       "○ refresh not needed: epic #45 has no open tasks besides #47. Next: task close 47 — after the deploy, where the merge deploys.",
     );
-    expect(task(f, ["actualize", "47", "--assignment"]).out).toBe(
+    expect(epicRefresh(f, ["47", "--assignment"]).out).toBe(
       "○ refresh not needed: epic #45 has no open tasks besides #47. Next: task close 47 — after the deploy, where the merge deploys.",
     );
   });
@@ -3207,7 +3236,7 @@ describe("task actualize делает механику актуализации 
     const f = new FakeGitHub(REC);
     f.issue(45).body =
       "## План\n\n- #48 «GitHub · Старая задача из плана»\n- #49 «GitHub · Задача без эпика»";
-    const r = task(f, ["actualize", "46", "--assignment"]);
+    const r = epicRefresh(f, ["46", "--assignment"]);
     expect(r.out).toContain(
       "### #47 «GitHub · Задача одной командой — github task»",
     );
@@ -3218,7 +3247,7 @@ describe("task actualize делает механику актуализации 
   it("новая открытая подзадача эпика попадает в задание", () => {
     const f = new FakeGitHub(REC);
     subtask(f, "Экспорт счетов");
-    const r = task(f, ["actualize", "47", "--assignment"]);
+    const r = epicRefresh(f, ["47", "--assignment"]);
     expect(r.out).toContain("### #561 «GitHub · Экспорт счетов»");
     expect(r.out).not.toContain("### #47 ");
   });
@@ -3241,7 +3270,7 @@ describe("task actualize делает механику актуализации 
     merged46(f);
     f.status(47, "Бэклог");
     const before = f.mutations.length;
-    const r = task(f, ["actualize", "46", "--assignment"]);
+    const r = epicRefresh(f, ["46", "--assignment"]);
     expect(r.code).toBe(0);
     expect(
       underHeading(
@@ -3279,7 +3308,7 @@ describe("task actualize делает механику актуализации 
       base: "main",
       model: null,
     };
-    const r = task(f, ["actualize", "46", "--assignment"]);
+    const r = epicRefresh(f, ["46", "--assignment"]);
     expect(r.code).toBe(0);
     expect(
       underHeading(
@@ -3312,7 +3341,7 @@ describe("task actualize делает механику актуализации 
   const BODY47 =
     "Задача.\n\nПосле #46 — сначала проект.\n\n## Что сделать\n\n- [ ] экспорт\n\n## Вопросы\n\n1. Формат?\n";
 
-  it("actualize --apply применяет все правки файла и пишет комментарий в эпик", () => {
+  it("epic refresh --apply применяет все правки файла и пишет комментарий в эпик", () => {
     const f = new FakeGitHub(REC);
     merged46(f);
     f.issue(47).body = BODY47;
@@ -3333,7 +3362,7 @@ describe("task actualize делает механику актуализации 
         { new: "Стандарт · одна выгрузка" },
       ],
     });
-    const r = task(f, ["actualize", "46", "--apply", file]);
+    const r = epicRefresh(f, ["46", "--apply", file]);
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     // правки описания — по порядку, одной записью
@@ -3369,8 +3398,7 @@ describe("task actualize делает механику актуализации 
     const g = new FakeGitHub(REC);
     merged46(g);
     expect(
-      task(g, [
-        "actualize",
+      epicRefresh(g, [
         "46",
         "--apply",
         refreshFile({ report: "блок актуален" }),
@@ -3379,7 +3407,7 @@ describe("task actualize делает механику актуализации 
     expect(g.mutations.map((m) => m.op)).toEqual(["AddComment"]);
   });
 
-  it("actualize --apply с невыполнимой правкой ничего не меняет и называет её", () => {
+  it("epic refresh --apply с невыполнимой правкой ничего не меняет и называет её", () => {
     const f = new FakeGitHub(REC);
     merged46(f);
     f.issue(47).body = BODY47;
@@ -3397,7 +3425,7 @@ describe("task actualize делает механику актуализации 
         { new: " " },
       ],
     });
-    const r = task(f, ["actualize", "46", "--apply", file]);
+    const r = epicRefresh(f, ["46", "--apply", file]);
     expect(r.code).toBe(2);
     expect(r.err).toBe(
       `error: --apply ${file}: nothing changed — ` +
@@ -3412,7 +3440,7 @@ describe("task actualize делает механику актуализации 
     expect(f.mutations.length).toBe(closed);
     // без итога файл не применяется: по нему task close видит конец обновления
     expect(
-      task(f, ["actualize", "46", "--apply", refreshFile({ edits: [] })]).err,
+      epicRefresh(f, ["46", "--apply", refreshFile({ edits: [] })]).err,
     ).toContain("no «report»");
     expect(f.mutations.length).toBe(closed);
   });
@@ -3421,11 +3449,11 @@ describe("task actualize делает механику актуализации 
     const f = new FakeGitHub(REC);
     merged46(f);
     f.issue(47).body = BODY47;
-    const r = task(f, ["actualize", "46", "--assignment"]);
+    const r = epicRefresh(f, ["46", "--assignment"]);
     expect(r.code).toBe(0);
     // применяет правки одна команда, gh субагенту не нужен: тексты задач — в задании, дифф — git log
     expect(r.out).toMatch(
-      /и примени `bun --no-env-file \S+github\.ts task actualize 46 --apply <файл> --repo miroshnik\/elves` — он сверяет каждую правку/,
+      /и примени `bun --no-env-file \S+github\.ts epic refresh 46 --apply <файл> --repo miroshnik\/elves` — он сверяет каждую правку/,
     );
     expect(r.out).toContain(
       "«report» — текст после «Актуализация после #46, итог:», в нём «#new1», «#new2» — номера новых задач. Пример:",
@@ -3457,9 +3485,9 @@ describe("task actualize делает механику актуализации 
 describe("task close закрывает задачу одной командой", () => {
   const FACT =
     "Факт: 0.25 ч активных в Claude Code (оценка 0.25 ч, ×1.00). 1 сессия, 2 промпта, стена 0.3 ч, покрытие full. PR #77; 1 коммит, дифф 12 строк.";
-  // est — подпроцесс (внешний край): в тестах подменяется, его вывод печатается как есть; снятие стеков task-env молчит,
+  // actuals — подпроцесс (внешний край): в тестах подменяется, его вывод печатается как есть; снятие стеков task-env молчит,
   // git — настоящий
-  const est =
+  const actuals =
     (
       calls: string[][],
       r: { status: number; stdout?: string; stderr?: string } = {
@@ -3488,11 +3516,13 @@ describe("task close закрывает задачу одной командой
       merged: true,
     });
 
-  it("PR задачи влит: задача закрыта, факт записан est, Status «Готово» — в выводе всё сделанное и следующий шаг", () => {
+  it("PR задачи влит: задача закрыта, факт записан actuals, Status «Готово» — в выводе всё сделанное и следующий шаг", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 49);
     const calls: string[][] = [];
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est(calls) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, {
+      run: actuals(calls),
+    });
     expect(r.code).toBe(0);
     expect(byOp(f, "CloseIssue")).toEqual([
       { issueId: f.issue(49).id, stateReason: "COMPLETED" },
@@ -3506,7 +3536,7 @@ describe("task close закрывает задачу одной командой
       "--write",
     ]);
     expect(calls[0]!.slice(0, 2)).toEqual(["bun", "--no-env-file"]);
-    expect(calls[0]![2]).toMatch(/skills\/est\/scripts\/est\.ts$/);
+    expect(calls[0]![2]).toMatch(/skills\/actuals\/scripts\/actuals\.ts$/);
     expect(statusSet(f)).toEqual([[49, "Готово"]]);
     expect(r.out).toContain("+ #49 closed: PR #77 merged");
     expect(r.out).toContain(FACT);
@@ -3548,7 +3578,9 @@ describe("task close закрывает задачу одной командой
     // итог актуализации после другой задачи
     reported(f, 4);
     const calls: string[][] = [];
-    const r = task(f, ["close", "46", "--no-git"], REPO, { run: est(calls) });
+    const r = task(f, ["close", "46", "--no-git"], REPO, {
+      run: actuals(calls),
+    });
     expect(r.code).toBe(2);
     expect(r.err).toContain(
       "#46 is too early to close: the epic refresh hasn't reported — epic #45 has open tasks besides #46 (1), and no comment «Актуализация после #46, итог: …» on it.",
@@ -3565,12 +3597,39 @@ describe("task close закрывает задачу одной командой
     const f = new FakeGitHub(REC);
     mergedPr(f, 46);
     reported(f, 46, "**Refresh after #46, result:** the block is current");
-    const r = task(f, ["close", "46", "--no-git"], REPO, { run: est([]) });
+    const r = task(f, ["close", "46", "--no-git"], REPO, { run: actuals([]) });
     expect(r.code).toBe(0);
     expect(statusSet(f)).toEqual([[46, "Готово"]]);
     expect(r.out.split("\n").at(-1)).toStartWith(
       "Next: none — the task's steps are over; the last line of the answer is one of three",
     );
+  });
+
+  it("epic refresh принимает отчёт и пропускает task close, как прежде task actualize", () => {
+    const f = new FakeGitHub(REC);
+    mergedPr(f, 46);
+    const close = () =>
+      task(f, ["close", "46", "--no-git"], REPO, { run: actuals([]) });
+    // до отчёта отказ называет команду её нынешним именем
+    const early = close();
+    expect(early.code).toBe(2);
+    expect(early.err).toContain("it wasn't launched — epic refresh 46 and");
+    expect(early.err).not.toContain("actualize");
+    const file = path.join(scratch(), "refresh.json");
+    writeFileSync(file, JSON.stringify({ report: "блок актуален" }));
+    expect(epicRefresh(f, ["46", "--apply", file]).code).toBe(0);
+    const posted = byOp(f, "AddComment").map((c) => String(c.body));
+    expect(posted).toEqual(["Актуализация после #46, итог: блок актуален"]);
+    // task close читает то, что команда написала в эпик: фейковый GitHub мутаций в комментарии не переносит
+    reported(f, 46, posted[0]);
+    const r = close();
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(statusSet(f)).toEqual([[46, "Готово"]]);
+    // псевдонима у прежнего имени нет
+    const former = task(f, ["actualize", "46"]);
+    expect(former.code).toBe(2);
+    expect(former.err).toContain("actualize");
   });
 
   /**
@@ -3581,7 +3640,9 @@ describe("task close закрывает задачу одной командой
   it("последняя строка вывода называет три исхода конца сессии: всё сделано, всё сделано, но есть вопросы, осталось", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 47);
-    const last = task(f, ["close", "47", "--no-git"], REPO, { run: est([]) })
+    const last = task(f, ["close", "47", "--no-git"], REPO, {
+      run: actuals([]),
+    })
       .out.split("\n")
       .at(-1)!;
     expect(last).toContain(
@@ -3600,7 +3661,9 @@ describe("task close закрывает задачу одной командой
   it("последняя строка вывода называет архивацию сессии в режиме auto — только после «Всё сделано. Сессию можно закрывать.»", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 47);
-    const last = task(f, ["close", "47", "--no-git"], REPO, { run: est([]) })
+    const last = task(f, ["close", "47", "--no-git"], REPO, {
+      run: actuals([]),
+    })
       .out.split("\n")
       .at(-1)!;
     expect(last).toContain(
@@ -3617,7 +3680,9 @@ describe("task close закрывает задачу одной командой
   it("последняя строка вывода называет остановку своих фоновых задач перед архивацией в режиме auto", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 47);
-    const last = task(f, ["close", "47", "--no-git"], REPO, { run: est([]) })
+    const last = task(f, ["close", "47", "--no-git"], REPO, {
+      run: actuals([]),
+    })
       .out.split("\n")
       .at(-1)!;
     expect(last).toContain(
@@ -3633,7 +3698,9 @@ describe("task close закрывает задачу одной командой
   it("последняя строка вывода не считает вопросом информацию без решения: строка и архивация — как у «всё сделано»", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 47);
-    const last = task(f, ["close", "47", "--no-git"], REPO, { run: est([]) })
+    const last = task(f, ["close", "47", "--no-git"], REPO, {
+      run: actuals([]),
+    })
       .out.split("\n")
       .at(-1)!;
     expect(last).toContain(
@@ -3652,7 +3719,9 @@ describe("task close закрывает задачу одной командой
       state: "OPEN",
     };
     const calls: string[][] = [];
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est(calls) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, {
+      run: actuals(calls),
+    });
     expect(r.code).toBe(2);
     expect(r.err).toContain("PR #78 open");
     expect(f.mutations).toEqual([]);
@@ -3682,7 +3751,9 @@ describe("task close закрывает задачу одной командой
     const f = new FakeGitHub(REC);
     unlinkedPr(f);
     const calls: string[][] = [];
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est(calls) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, {
+      run: actuals(calls),
+    });
     expect(r.code).toBe(0);
     expect(byOp(f, "AddComment")).toEqual([
       {
@@ -3706,7 +3777,7 @@ describe("task close закрывает задачу одной командой
       head: "export-invoices",
       body: "Экспорт счетов.\n\nCloses #49",
     });
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est([]) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, { run: actuals([]) });
     expect(r.code).toBe(0);
     expect(byOp(f, "AddComment").map((c) => c.body)).toEqual([
       "Закрыта по PR #77: GitHub не связал PR с задачей",
@@ -3744,7 +3815,9 @@ describe("task close закрывает задачу одной командой
       merged: true,
     };
     const calls: string[][] = [];
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est(calls) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, {
+      run: actuals(calls),
+    });
     expect(r.code).toBe(2);
     expect(r.err).toContain(
       "#49 is too early to close: the task is open, no merged PR",
@@ -3759,7 +3832,7 @@ describe("task close закрывает задачу одной командой
   it("связи нет, PR задачи по ветке открыт — отказ, ничего не тронуто", () => {
     const f = new FakeGitHub(REC);
     unlinkedPr(f, { merged: false, state: "OPEN" });
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est([]) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, { run: actuals([]) });
     expect(r.code).toBe(2);
     expect(r.err).toContain("#49 is too early to close: PR #77 open");
     // без перегиба: у задачи есть PR — закрывать issue руками она не велит
@@ -3771,7 +3844,9 @@ describe("task close закрывает задачу одной командой
   it("task close задачи без PR и с открытым issue подсказывает закрыть issue", () => {
     const f = new FakeGitHub(REC);
     const calls: string[][] = [];
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est(calls) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, {
+      run: actuals(calls),
+    });
     expect(r.code).toBe(2);
     expect(r.err).toContain(
       "#49 is too early to close: the task is open, no merged PR",
@@ -3787,39 +3862,41 @@ describe("task close закрывает задачу одной командой
     const f = new FakeGitHub(REC);
     f.closed(49);
     const calls: string[][] = [];
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est(calls) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, {
+      run: actuals(calls),
+    });
     expect(r.code).toBe(0);
     expect(byOp(f, "CloseIssue")).toEqual([]);
     expect(calls).toHaveLength(1);
     expect(statusSet(f)).toEqual([[49, "Готово"]]);
   });
 
-  it("est не установлен рядом — «actual unavailable: est is not installed», остальное сделано", () => {
+  it("actuals не установлен рядом — «actual unavailable: actuals is not installed», остальное сделано", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 49);
     const calls: string[][] = [];
     const r = task(f, ["close", "49", "--no-git"], REPO, {
-      run: est(calls),
-      env: { ELVES_EST: "/nowhere/est.ts" },
+      run: actuals(calls),
+      env: { ELVES_ACTUALS: "/nowhere/actuals.ts" },
     });
     expect(r.code).toBe(0);
     expect(calls).toEqual([]);
-    expect(r.out).toContain("○ actual unavailable: est is not installed");
+    expect(r.out).toContain("○ actual unavailable: actuals is not installed");
     expect(statusSet(f)).toEqual([[49, "Готово"]]);
   });
 
-  it("est упал — его ошибка строкой «!», остальное сделано", () => {
+  it("actuals упал — его ошибка строкой «!», остальное сделано", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 49);
     const r = task(f, ["close", "49", "--no-git"], REPO, {
-      run: est([], {
+      run: actuals([], {
         status: 1,
-        stderr: "EstError: the repository has no paths in the registry\n",
+        stderr: "ActualsError: the repository has no paths in the registry\n",
       }),
     });
     expect(r.code).toBe(0);
     expect(r.out).toContain(
-      "! est fact: EstError: the repository has no paths in the registry",
+      "! actuals fact: ActualsError: the repository has no paths in the registry",
     );
     expect(statusSet(f)).toEqual([[49, "Готово"]]);
   });
@@ -3827,7 +3904,7 @@ describe("task close закрывает задачу одной командой
   it("последняя подзадача — эпик закрыт и в «Готово»", () => {
     const f = new FakeGitHub(REC);
     mergedPr(f, 47);
-    const r = task(f, ["close", "47", "--no-git"], REPO, { run: est([]) });
+    const r = task(f, ["close", "47", "--no-git"], REPO, { run: actuals([]) });
     expect(byOp(f, "CloseIssue").map((m) => m.issueId)).toEqual([
       f.issue(47).id,
       f.issue(45).id,
@@ -3845,7 +3922,7 @@ describe("task close закрывает задачу одной командой
     const f = new FakeGitHub(REC);
     mergedPr(f, 46);
     reported(f, 46);
-    const r = task(f, ["close", "46", "--no-git"], REPO, { run: est([]) });
+    const r = task(f, ["close", "46", "--no-git"], REPO, { run: actuals([]) });
     expect(byOp(f, "CloseIssue")).toEqual([]);
     expect(statusSet(f)).toEqual([[46, "Готово"]]);
     expect(r.out).toContain("○ epic #45: open subtasks 1");
@@ -3856,7 +3933,7 @@ describe("task close закрывает задачу одной командой
     const m = f.milestone("Релиз 2026-10");
     f.issueMilestones[49] = m.id;
     mergedPr(f, 49);
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est([]) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, { run: actuals([]) });
     expect(f.closedMilestones).toEqual([m.number]);
     expect(r.out).toContain(
       "+ milestone «Релиз 2026-10» closed: no open tasks left",
@@ -3869,7 +3946,7 @@ describe("task close закрывает задачу одной командой
     f.issueMilestones[49] = m.id;
     f.issueMilestones[42] = m.id;
     mergedPr(f, 49);
-    const r = task(f, ["close", "49", "--no-git"], REPO, { run: est([]) });
+    const r = task(f, ["close", "49", "--no-git"], REPO, { run: actuals([]) });
     expect(f.closedMilestones).toEqual([]);
     expect(r.out).toContain("○ milestone «Релиз 2026-10»: open tasks 1");
   });
@@ -3938,8 +4015,8 @@ function checkout(
 }
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-// git — настоящий во временном репозитории, его origin — репозиторий GitHub; est — подменён
-const noEst = githubOrigin((cmd: string, args: string[], cwd?: string) =>
+// git — настоящий во временном репозитории, его origin — репозиторий GitHub; actuals — подменён
+const noActuals = githubOrigin((cmd: string, args: string[], cwd?: string) =>
   cmd !== "bun"
     ? realRun(cmd, args, cwd)
     : { status: 0, stdout: isTaskEnv(args) ? "" : "Факт: …\n", stderr: "" },
@@ -3959,7 +4036,7 @@ describe("task close убирает влитое", () => {
         model: null,
         merged: true,
       };
-      const r = task(f, ["close", "49"], REPO, { run: noEst, cwd: work });
+      const r = task(f, ["close", "49"], REPO, { run: noActuals, cwd: work });
       expect(r.code).toBe(0);
       expect(git(work, "branch", "--show-current")).toBe("");
       expect(git(work, "rev-parse", "HEAD")).toBe(
@@ -3987,7 +4064,7 @@ describe("task close убирает влитое", () => {
         model: null,
         merged: true,
       };
-      const r = task(f, ["close", "49"], REPO, { run: noEst, cwd: work });
+      const r = task(f, ["close", "49"], REPO, { run: noActuals, cwd: work });
       expect(r.code).toBe(0);
       expect(git(work, "branch", "--list", "fix/49-x")).toBe("");
       expect(git(origin, "branch", "--list", "fix/49-x")).toBe("");
@@ -4011,7 +4088,7 @@ describe("task close убирает влитое", () => {
         model: null,
         merged: true,
       };
-      const r = task(f, ["close", "49"], REPO, { run: noEst, cwd: work });
+      const r = task(f, ["close", "49"], REPO, { run: noActuals, cwd: work });
       expect(r.code).toBe(0);
       expect(git(work, "branch", "--list", "claude/vigilant-x")).toBe("");
       expect(git(origin, "branch", "--list", "claude/vigilant-x")).toBe("");
@@ -4049,7 +4126,7 @@ describe("task close убирает влитое", () => {
         model: null,
         merged: true,
       };
-      const r = task(f, ["close", "49"], REPO, { run: noEst, cwd: work });
+      const r = task(f, ["close", "49"], REPO, { run: noActuals, cwd: work });
       expect(r.code).toBe(0);
       expect(git(work, "branch", "--show-current")).toBe("");
       expect(git(work, "rev-parse", "HEAD")).toBe(
@@ -4082,7 +4159,7 @@ describe("task close убирает влитое", () => {
         model: null,
         merged: true,
       };
-      const r = task(f, ["close", "49"], REPO, { run: noEst, cwd: work });
+      const r = task(f, ["close", "49"], REPO, { run: noActuals, cwd: work });
       expect(r.code).toBe(0);
       expect(r.out).toContain(
         "○ branch fix/49-y is not merged into origin/main — left alone",
@@ -4101,7 +4178,7 @@ describe("task close убирает влитое", () => {
     try {
       const f = new FakeGitHub(REC);
       f.closed(49);
-      const r = task(f, ["close", "49"], REPO, { run: noEst, cwd: work });
+      const r = task(f, ["close", "49"], REPO, { run: noActuals, cwd: work });
       expect(r.code).toBe(0);
       expect(r.out).toContain(
         "○ branch fix/49-x is not merged into origin/main — left alone",
@@ -4130,7 +4207,7 @@ describe("task close убирает влитое", () => {
       const calls: string[][] = [];
       const run = (cmd: string, args: string[], cwd?: string) => (
         isTaskEnv(args) && calls.push(args),
-        noEst(cmd, args, cwd)
+        noActuals(cmd, args, cwd)
       );
       const r = task(f, ["close", "49"], REPO, { run, cwd: dir });
       expect(r.code).toBe(0);
@@ -4161,7 +4238,7 @@ describe("task close убирает влитое", () => {
       const calls: string[][] = [];
       const run = (cmd: string, args: string[], cwd?: string) => (
         isTaskEnv(args) && calls.push(args),
-        noEst(cmd, args, cwd)
+        noActuals(cmd, args, cwd)
       );
       const r = task(f, ["close", "49"], REPO, { run, cwd: work });
       expect(r.code).toBe(0);
@@ -4193,7 +4270,7 @@ describe("task close убирает влитое", () => {
       const calls: string[][] = [];
       const run = (cmd: string, args: string[], cwd?: string) => (
         isTaskEnv(args) && calls.push(taskEnvArgs(args)),
-        noEst(cmd, args, cwd)
+        noActuals(cmd, args, cwd)
       );
       const r = task(f, ["close", "49"], REPO, { run, cwd: work });
       expect(r.code).toBe(0);
@@ -4228,9 +4305,10 @@ describe("task close убирает влитое", () => {
       };
       return {
         dir,
-        out: task(f, ["close", "49"], REPO, { run: noEst, cwd: dir }).out.split(
-          "\n",
-        ),
+        out: task(f, ["close", "49"], REPO, {
+          run: noActuals,
+          cwd: dir,
+        }).out.split("\n"),
       };
     };
     const agent = closeIn("agent-a0008f7e219bfb5c5");
@@ -4254,14 +4332,14 @@ describe("task close убирает влитое", () => {
  */
 describe("task close снимает стеки задачи", () => {
   type Answer = { status: number; stdout?: string; stderr?: string };
-  /** task-env — подпроцесс bun (внешний край): ответ подменён, вызовы записаны; git — настоящий, est — молчит. */
+  /** task-env — подпроцесс bun (внешний край): ответ подменён, вызовы записаны; git — настоящий, actuals — молчит. */
   const taskEnv =
     (calls: { args: string[]; cwd?: string }[], r: Answer) =>
     (cmd: string, args: string[], cwd?: string) =>
       cmd === "bun" && isTaskEnv(args)
         ? (calls.push({ args: taskEnvArgs(args), cwd }),
           { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" })
-        : noEst(cmd, args, cwd);
+        : noActuals(cmd, args, cwd);
   const DOWN =
     "+ stack elves-49: down, with its volumes\n+ stack elves-49-e2e: down, with its volumes\n";
   const merged = (f: FakeGitHub) =>
@@ -4341,7 +4419,7 @@ describe("task close снимает стеки задачи", () => {
       run: (cmd, args, cwd) =>
         isTaskEnv(args)
           ? realRun(cmd, args, cwd, { PATH })
-          : noEst(cmd, args, cwd),
+          : noActuals(cmd, args, cwd),
     };
     // первый же вызов gh закрыт песочницей: отказ до изменений — само закрытие целиком
     const refused = task(f, ["close", "49"], REPO, {
@@ -4400,14 +4478,14 @@ describe("task close снимает стеки задачи", () => {
 });
 
 /**
- * Исполнители сессии-диспетчера зовут скрипты из клона машины, а клон за сессию никто не обновляет: исправления `est`,
- * влитые ранними исполнителями, поздние не получали — `task close` считал факт старым `est`, и его переписывали руками
+ * Исполнители сессии-диспетчера зовут скрипты из клона машины, а клон за сессию никто не обновляет: исправления `actuals`,
+ * влитые ранними исполнителями, поздние не получали — `task close` считал факт старым `actuals`, и его переписывали руками
  * (#517). Влитый PR меняет скрипты только у самого Elves — клон подтягивается перед фактом только у задачи репозитория
  * скриптов, и только перемоткой: другая ветка или правка в клоне — чья-то работа.
  */
 describe("task close подтягивает клон скриптов до влитого main перед фактом", () => {
-  const EST = "skills/est/scripts/est.ts";
-  // клон скриптов машины: чекаут на main, est — рядом со скриптом; в origin уже влит PR с новым est
+  const ACTUALS = "skills/actuals/scripts/actuals.ts";
+  // клон скриптов машины: чекаут на main, actuals — рядом со скриптом; в origin уже влит PR с новым actuals
   function machineClone(slug = REPO) {
     const dir = scratch();
     const origin = path.join(dir, `${slug}.git`);
@@ -4416,14 +4494,14 @@ describe("task close подтягивает клон скриптов до вл�
     const clone = path.join(dir, "clone");
     mkdirSync(clone);
     const repo = gitRepo(clone);
-    repo.commit({ [EST]: "est до PR\n", "README.md": "x\n" }, "init");
+    repo.commit({ [ACTUALS]: "actuals до PR\n", "README.md": "x\n" }, "init");
     repo.git("remote", "add", "origin", origin);
     repo.git("push", "-q", "-u", "origin", "main");
     const other = path.join(dir, "other");
     execFileSync("git", ["clone", "-q", origin, other]);
     gitRepo(other, { init: false }).commit(
-      { [EST]: "est из влитого PR\n" },
-      "fix(est)",
+      { [ACTUALS]: "actuals из влитого PR\n" },
+      "fix(actuals)",
     );
     execFileSync("git", ["push", "-q", "origin", "main"], { cwd: other });
     // путь клона — как его называет git: без симлинков временного каталога (/var → /private/var на macOS)
@@ -4434,7 +4512,7 @@ describe("task close подтягивает клон скриптов до вл�
       merged: git(other, "rev-parse", "--short", "HEAD"),
     };
   }
-  // est — подпроцесс bun (внешний край): записывает код est, которым считается факт, — файл в момент вызова; git — настоящий
+  // actuals — подпроцесс bun (внешний край): записывает код actuals, которым считается факт, — файл в момент вызова; git — настоящий
   function close(clone: string) {
     const codes: string[] = [];
     const run = githubOrigin((cmd: string, args: string[], cwd?: string) => {
@@ -4453,7 +4531,7 @@ describe("task close подтягивает клон скриптов до вл�
     };
     const r = task(f, ["close", "49", "--no-git"], REPO, {
       run,
-      env: { ELVES_EST: path.join(clone, EST) },
+      env: { ELVES_ACTUALS: path.join(clone, ACTUALS) },
     });
     return { ...r, codes, f };
   }
@@ -4463,7 +4541,7 @@ describe("task close подтягивает клон скриптов до вл�
     const before = m.head();
     const r = close(m.clone);
     expect(r.code).toBe(0);
-    expect(r.codes).toEqual(["est из влитого PR"]);
+    expect(r.codes).toEqual(["actuals из влитого PR"]);
     expect(m.head()).toBe(m.merged);
     expect(r.out).toContain(`+ clone ${m.clone} ${before} → ${m.merged}`);
     expect(statusSet(r.f)).toEqual([[49, "Готово"]]);
@@ -4473,7 +4551,7 @@ describe("task close подтягивает клон скриптов до вл�
     const m = machineClone();
     m.repo.git("pull", "-q", "--ff-only", "origin", "main");
     const r = close(m.clone);
-    expect(r.codes).toEqual(["est из влитого PR"]);
+    expect(r.codes).toEqual(["actuals из влитого PR"]);
     expect(r.out).toContain(`= clone ${m.clone} ${m.merged}`);
   });
 
@@ -4482,7 +4560,7 @@ describe("task close подтягивает клон скриптов до вл�
     const m = machineClone();
     writeTree(m.clone, { ".claude/worktrees/x/a.txt": "a\n" });
     const r = close(m.clone);
-    expect(r.codes).toEqual(["est из влитого PR"]);
+    expect(r.codes).toEqual(["actuals из влитого PR"]);
     expect(m.head()).toBe(m.merged);
   });
 
@@ -4492,7 +4570,7 @@ describe("task close подтягивает клон скриптов до вл�
     const before = m.head();
     const r = close(m.clone);
     expect(r.code).toBe(0);
-    expect(r.codes).toEqual(["est до PR"]);
+    expect(r.codes).toEqual(["actuals до PR"]);
     expect(m.head()).toBe(before);
     expect(r.out).toContain(
       `○ clone ${m.clone} left alone: on branch feat/1-x, not main — the actual is by its code`,
@@ -4504,7 +4582,7 @@ describe("task close подтягивает клон скриптов до вл�
     writeTree(m.clone, { "README.md": "правка\n" });
     const before = m.head();
     const r = close(m.clone);
-    expect(r.codes).toEqual(["est до PR"]);
+    expect(r.codes).toEqual(["actuals до PR"]);
     expect(m.head()).toBe(before);
     expect(r.out).toContain(
       `○ clone ${m.clone} left alone: uncommitted changes — the actual is by its code`,
@@ -4517,7 +4595,7 @@ describe("task close подтягивает клон скриптов до вл�
     const before = m.head();
     const r = close(m.clone);
     expect(r.code).toBe(0);
-    expect(r.codes).toEqual(["est до PR"]);
+    expect(r.codes).toEqual(["actuals до PR"]);
     expect(m.head()).toBe(before);
     const line = r.out
       .split("\n")
@@ -4532,7 +4610,7 @@ describe("task close подтягивает клон скриптов до вл�
     const m = machineClone("miroshnik/elves-tools");
     const before = m.head();
     const r = close(m.clone);
-    expect(r.codes).toEqual(["est до PR"]);
+    expect(r.codes).toEqual(["actuals до PR"]);
     expect(m.head()).toBe(before);
     expect(r.out).not.toMatch(/^[+=○!] clone /m);
   });
@@ -4546,7 +4624,7 @@ describe("task close подтягивает клон скриптов до вл�
 describe("task resume называет, какое ожидание перезапустить закреплённой задаче сессии", () => {
   const WAIT = path.resolve(
     import.meta.dir,
-    "../../../skills/ci-wait/scripts/wait-ci.sh",
+    "../../../skills/ci-wait/scripts/ci-wait.sh",
   );
   const GITHUB = path.resolve(
     import.meta.dir,
@@ -4654,7 +4732,7 @@ describe("task resume называет, какое ожидание переза
     });
   });
 
-  // как в est: строка не по форме — не закрепление (tests/standards/scripts/session-pin); путь файла — человеку
+  // как в actuals: строка не по форме — не закрепление (tests/standards/scripts/session-pin); путь файла — человеку
   it("закрепление не по форме owner/repo#N — у сессии нет задачи: строка ○ с путём файла, код 0, без запросов", () => {
     const f = new FakeGitHub(REC);
     const config = scratch();
@@ -4760,7 +4838,7 @@ describe("Задачи — на языке проекта из .agents/elves.jso
     expect(statusSet(f)).toEqual([[47, "Готово"]]);
   });
 
-  it("задание субагенту в проекте на en начинается с «Task #N (epic #M)» — по нему est привязывает работу к задаче", () => {
+  it("задание субагенту в проекте на en начинается с «Task #N (epic #M)» — по нему actuals привязывает работу к задаче", () => {
     const f = englishBoard(new FakeGitHub(REC));
     f.prs[77] = {
       files: [],
@@ -4770,13 +4848,13 @@ describe("Задачи — на языке проекта из .agents/elves.jso
       model: null,
       merged: true,
     };
-    const prompt = task(f, ["actualize", "46"], REPO, {
+    const prompt = epicRefresh(f, ["46"], REPO, {
       cwd: checkoutWith(EN),
     }).out.split("\n");
     expect(prompt.at(-2)).toBe(
       "Task #46 (epic #45): epic refresh after the merge — bring the epic's open tasks in line with what shipped.",
     );
-    const lines = task(f, ["actualize", "46", "--assignment"], REPO, {
+    const lines = epicRefresh(f, ["46", "--assignment"], REPO, {
       cwd: checkoutWith(EN),
     }).out.split("\n");
     expect(lines[0]).toBe(
@@ -4804,7 +4882,7 @@ describe("Задачи — на языке проекта из .agents/elves.jso
       merged: true,
     };
     f.blockedBy[47] = [46];
-    task(f, ["actualize", "46"], REPO, { cwd: checkoutWith(EN) });
+    epicRefresh(f, ["46"], REPO, { cwd: checkoutWith(EN) });
     expect(byOp(f, "AddComment").map((c) => c.body)).toEqual([
       "Refresh after #46, script: #47: blocked by done #46 removed.",
     ]);
@@ -4820,9 +4898,9 @@ describe("Задачи — на языке проекта из .agents/elves.jso
       model: null,
       merged: true,
     };
-    const noEst = () => ({ status: 0, stdout: "Actual: …\n", stderr: "" });
+    const noActuals = () => ({ status: 0, stdout: "Actual: …\n", stderr: "" });
     const r = task(f, ["close", "49", "--no-git"], REPO, {
-      run: noEst,
+      run: noActuals,
       cwd: checkoutWith(EN),
     });
     expect(r.code).toBe(0);
@@ -4871,7 +4949,7 @@ describe("Без манифеста команды, что пишут имена
       ["task", "new", "--title", "Экспорт"],
       ["task", "answer", "47", "1", "PDF."],
       ["task", "status", "47", "Готово"],
-      ["task", "actualize", "46"],
+      ["epic", "refresh", "46"],
       ["task", "close", "49"],
       ["pr", "labels", "77"],
       ["batch", "release", "batch/2026-10-22-1"],
@@ -4886,7 +4964,7 @@ describe("Без манифеста команды, что пишут имена
         out: () => {},
         err: (l) => err.push(l),
         env: {},
-        run: silentEst,
+        run: silentActuals,
         cwd: bare(),
       });
       return {
@@ -4985,11 +5063,11 @@ describe("task queue раздаёт задачи эпика или фильтр�
       JSON.stringify({ executors: 5 }),
     );
     const io = dispatcherIo(config);
-    // slot --capacity — настоящий процесс со своим конфигом машины, est молчит
+    // slot --capacity — настоящий процесс со своим конфигом машины, actuals молчит
     const run: Io["run"] = (cmd, args, cwd, env) =>
       args.includes("--capacity")
         ? realRun(cmd, args, cwd, env)
-        : silentEst(cmd, args, cwd);
+        : silentActuals(cmd, args, cwd);
     const r = task(f, ["queue", "--epic", "45"], REPO, {
       ...io,
       run,
@@ -5129,7 +5207,7 @@ describe("task queue раздаёт задачи эпика или фильтр�
     const r = task(f, ["status", "47", "В работе"], REPO, inSession(config));
     expect(r.code).toBe(0);
     expect(r.out).toContain(
-      "○ #47 is handed out to an executor of this session — not pinned: the executor is a subagent with the session's id, est links the work by «Задача #47» in the assignment",
+      "○ #47 is handed out to an executor of this session — not pinned: the executor is a subagent with the session's id, actuals links the work by «Задача #47» in the assignment",
     );
     expect(statusSet(f)).toEqual([
       [49, "В работе"],
@@ -5359,7 +5437,7 @@ describe("task queue раздаёт задачи эпика или фильтр�
       l.startsWith("- актуализация эпика"),
     );
     expect(lines[refresh]).toMatch(
-      /^- актуализация эпика — субагент, которого печатает `task actualize`, без своего worktree \(в твоём\) и не в фоне \(`run_in_background: false`\): его ответ — в том же ходе, затем `bun --no-env-file \S+github\.ts task close 47`, и только потом ответ диспетчеру: /,
+      /^- актуализация эпика — субагент, которого печатает `epic refresh`, без своего worktree \(в твоём\) и не в фоне \(`run_in_background: false`\): его ответ — в том же ходе, затем `bun --no-env-file \S+github\.ts task close 47`, и только потом ответ диспетчеру: /,
     );
     expect(lines[refresh]).toContain(
       "у задачи без PR (правка данных, сверка, исследование) — сначала закрой issue как выполненную с итоговым комментарием: " +
@@ -5427,7 +5505,7 @@ describe("task queue раздаёт задачи эпика или фильтр�
     });
     expect(r.code).toBe(0);
     expect(r.out.split("\n")).toContain(
-      "- пишущих субагентов запускай по необходимости, без лимита: каждому — свой worktree и «Задача #47» в начале промпта (по нему `est` привяжет его работу); " +
+      "- пишущих субагентов запускай по необходимости, без лимита: каждому — свой worktree и «Задача #47» в начале промпта (по нему `actuals` привяжет его работу); " +
         "их коммиты перенеси в свою ветку, их worktree и ветки после мержа убери сам — что не убралось, назови в ответе;",
     );
   });
@@ -5522,7 +5600,7 @@ describe("task queue раздаёт задачи эпика или фильтр�
       const f = new FakeGitHub(REC);
       f.status(49, "Бэклог");
       const r = task(f, ["queue", "--assignment", "49"], REPO, {
-        run: noEst,
+        run: noActuals,
         cwd: work,
       });
       expect(r.code).toBe(0);
@@ -5549,7 +5627,7 @@ describe("task queue раздаёт задачи эпика или фильтр�
       f.status(47, "В работе");
       const assignment = () =>
         task(f, ["queue", "--assignment", "47"], REPO, {
-          run: noEst,
+          run: noActuals,
           cwd: work,
         }).out.split("\n");
       // прежний исполнитель запушил ветку, его worktree убран: локальной ветки нет, она есть на origin
@@ -5577,7 +5655,7 @@ describe("task queue раздаёт задачи эпика или фильтр�
     const r = task(f, ["status", "47", "В работе"], REPO, inSession(config));
     expect(r.code).toBe(0);
     expect(r.out).toContain(
-      "○ dispatcher session: #47 isn't pinned — its executor is a subagent with the session's id, est links the work by «Задача #47» in the assignment",
+      "○ dispatcher session: #47 isn't pinned — its executor is a subagent with the session's id, actuals links the work by «Задача #47» in the assignment",
     );
     expect(
       task(f, ["status", "49", "В работе"], REPO, inSession(config)).code,
@@ -5743,7 +5821,7 @@ const queueIn = (f: FakeGitHub, work: string, config: string, id = SESSION) =>
   task(f, ["queue", "--epic", "45"], REPO, {
     ...inSession(config, id),
     cwd: work,
-    run: noEst,
+    run: noActuals,
   });
 const NO_NEW_BATCH =
   "○ no new batch branch: nothing ready to hand out — a queue with a ready task starts it";
@@ -5965,7 +6043,7 @@ describe("task queue собирает задачи диспетчера в ве�
       "после его кода 0 — `gh pr merge <PR> --rebase` без ожидания CI",
     );
     // ни ожидания CI, ни актуализации, ни task close — кроме задачи без PR: она не в пачке, её закрывает исполнитель
-    expect(lines.filter((l) => l.includes("wait-ci.sh"))).toEqual([]);
+    expect(lines.filter((l) => l.includes("ci-wait.sh"))).toEqual([]);
     const refresh = lines.find((l) =>
       l.startsWith("- актуализация эпика и `task close` — не твои"),
     )!;
@@ -5973,11 +6051,11 @@ describe("task queue собирает задачи диспетчера в ве�
       "обе — у выпуска пачки, одна актуализация на каждый эпик её задач, затем `task close` каждой, их делает диспетчер;",
     );
     expect(refresh.slice(0, refresh.indexOf("без PR"))).not.toMatch(
-      /task actualize|task close 47/,
+      /epic refresh|task close 47/,
     );
     expect(
       lines.filter(
-        (l) => l !== refresh && /task actualize|task close 47/.test(l),
+        (l) => l !== refresh && /epic refresh|task close 47/.test(l),
       ),
     ).toEqual([]);
     // сессия-исполнитель приложения — так же: CI не ждёт, актуализации нет
@@ -5987,7 +6065,7 @@ describe("task queue собирает задачи диспетчера в ве�
     );
     expect(session).toContain(wait);
     expect(
-      session.filter((l) => /wait-ci\.sh|task actualize|task close 47/.test(l)),
+      session.filter((l) => /ci-wait\.sh|epic refresh|task close 47/.test(l)),
     ).toEqual([]);
   });
 
@@ -6066,7 +6144,7 @@ describe("task queue собирает задачи диспетчера в ве�
       `= #47 «${f.issue(47).title}» — ${merged}`,
     );
     const close = task(f, ["close", "47", "--no-git"], REPO, {
-      run: noEst,
+      run: noActuals,
       cwd: work,
     });
     expect(close.code).toBe(2);
@@ -6094,7 +6172,7 @@ describe("task queue собирает задачи диспетчера в ве�
           cmd === "bun" && isTaskEnv(args)
             ? (calls.push(taskEnvArgs(args)),
               { status: 0, stdout: answer, stderr: "" })
-            : noEst(cmd, args, cwd),
+            : noActuals(cmd, args, cwd),
       });
     const DOWN = "+ stack elves-47: down, with its volumes";
     const first = queue(`${DOWN}\n`);
@@ -6126,10 +6204,10 @@ describe("task queue собирает задачи диспетчера в ве�
     };
     // задача той же пачки её blocked by не ждёт (task queue), а вне пачки — ждёт до выпуска: связь остаётся
     subtaskOf45(f, "Ждёт влитую в пачку", "--blocked-by", "47");
-    const r = task(f, ["actualize", "47"], REPO);
+    const r = epicRefresh(f, ["47"], REPO);
     expect(r.code).toBe(0);
     expect(byOp(f, "RemoveBlockedBy")).toEqual([]);
-    const assignment = task(f, ["actualize", "47", "--assignment"], REPO).out;
+    const assignment = epicRefresh(f, ["47", "--assignment"], REPO).out;
     expect(assignment).toContain(
       `Выкачено: #47 «${f.issue(47).title}», PR #300, дифф — \`git log -p -E --grep '#47([^0-9]|$)' origin/${name}\`.`,
     );
@@ -6139,7 +6217,7 @@ describe("task queue собирает задачи диспетчера в ве�
     // задача без эпика: строка после актуализации не зовёт task close — задача закроется выпуском пачки
     const lone = createdIn(task(f, ["new", "--title", "Без эпика"]));
     f.prs[301] = batchPr(lone, `feat/${lone}-x`, name);
-    expect(task(f, ["actualize", String(lone)], REPO).out).toBe(
+    expect(epicRefresh(f, [String(lone)], REPO).out).toBe(
       `○ refresh not needed: #${lone} has no epic. Next: no task close — #${lone} is merged into ${name}: it closes with the batch's release.`,
     );
   });
@@ -6165,7 +6243,7 @@ describe("task queue собирает задачи диспетчера в ве�
     expect(lines[1]).toBe(
       `- задача идёт мимо пачки диспетчера \`${name}\` — слово владельца: ветка задачи от свежего origin/main, а не от пачки, PR в ветку по умолчанию (не \`--base ${name}\`) с полным CI, деплой, актуализация эпика и \`task close\` — твои, как в проекте без пачек; выпуск пачки тебя не ждёт;`,
     );
-    expect(lines.some((l) => l.includes("wait-ci.sh"))).toBe(true);
+    expect(lines.some((l) => l.includes("ci-wait.sh"))).toBe(true);
     expect(lines.find((l) => l.startsWith("- актуализация эпика —"))).toContain(
       "task close 47",
     );
@@ -6393,7 +6471,7 @@ function release(
   const out: string[] = [];
   const err: string[] = [];
   const env = {
-    ELVES_EST: OUTSIDE_EST,
+    ELVES_ACTUALS: OUTSIDE_ACTUALS,
     ELVES_SPEC_DIFF: OUTSIDE_SPEC,
     ...inSession(config).env,
   };
@@ -6416,7 +6494,7 @@ function premergeIn(
   work: string,
   config: string,
   pr: number,
-  run: Io["run"] = noEst,
+  run: Io["run"] = noActuals,
 ) {
   const out: string[] = [];
   const code = main(["pr", "premerge", String(pr), "--repo", REPO], {
@@ -6507,7 +6585,7 @@ describe("Выпуск пачки — один PR в main", () => {
     // проект без auto — мерж выпуска по «да» владельца (#667)
     expect(next).toMatch(
       new RegExp(
-        `^Next: the release PR #303 \\S+ — its checks: bash \\S+wait-ci\\.sh pr 303 as a background command; PASS — bun --no-env-file \\S+github\\.ts pr premerge 303, code 0 — the owner's «yes» \\(the project is without auto\\) — then gh pr merge 303 --rebase as a separate call\\. `,
+        `^Next: the release PR #303 \\S+ — its checks: bash \\S+ci-wait\\.sh pr 303 as a background command; PASS — bun --no-env-file \\S+github\\.ts pr premerge 303, code 0 — the owner's «yes» \\(the project is without auto\\) — then gh pr merge 303 --rebase as a separate call\\. `,
       ),
     );
     expect(next).toMatch(
@@ -6749,7 +6827,7 @@ describe("Выпуск пачки — один PR в main", () => {
       task(f, ["queue", "--assignment", String(live)], REPO, {
         ...inSession(config),
         cwd: work,
-        run: noEst,
+        run: noActuals,
       }).code,
     ).toBe(0);
     const last = queueIn(f, work, config).out.split("\n").at(-1)!;
@@ -6796,7 +6874,7 @@ describe("Выпуск пачки — один PR в main", () => {
     expect(held.code).toBe(1);
     expect(held.out).toMatch(
       new RegExp(
-        `^❌ don't merge: ${name} is being released — PR #302 into main: a merge into the batch now would change the release its CI checked\\. Wait for the release to close — bash \\S+wait-ci\\.sh issue 302 `,
+        `^❌ don't merge: ${name} is being released — PR #302 into main: a merge into the batch now would change the release its CI checked\\. Wait for the release to close — bash \\S+ci-wait\\.sh issue 302 `,
       ),
     );
   });
@@ -6826,7 +6904,7 @@ describe("Выпуск пачки — один PR в main", () => {
       task(f, ["queue", "--tasks", `${waiting},${bug}`], REPO, {
         ...inSession(config),
         cwd: work,
-        run: noEst,
+        run: noActuals,
       }).out.split("\n");
     const lines = queue();
     const row = `+ #${bug} «main красный: чек deps» — a bug on red main: the release of ${name} (PR #301) waits for its close — past the batch (--main): its PR goes into main with the full CI`;
@@ -6848,7 +6926,7 @@ describe("Выпуск пачки — один PR в main", () => {
       f,
       ["queue", "--assignment", String(bug), "--main"],
       REPO,
-      { ...inSession(config), cwd: work, run: noEst },
+      { ...inSession(config), cwd: work, run: noActuals },
     ).out.split("\n");
     expect(assignment[0]).toContain(
       "ветка от свежего origin/main, код и тесты, PR, зелёный CI, `pr premerge`, мерж, деплой, актуализация эпика",
@@ -6905,7 +6983,7 @@ describe("Выпуск пачки — один PR в main", () => {
         url: "https://github.com/miroshnik/elves/issues/45#issuecomment-47",
       },
     ];
-    const close = task(f, ["close", "47"], REPO, { run: noEst, cwd: work });
+    const close = task(f, ["close", "47"], REPO, { run: noActuals, cwd: work });
     expect(close.code).toBe(0);
     expect(close.out).toContain(
       `○ batch branch ${name} kept: open PR #301 into it — its executor moves it to the next batch or main first (pr premerge says where); then the dispatcher's task queue deletes the branch`,
@@ -6948,7 +7026,7 @@ describe("Выпуск пачки — один PR в main", () => {
       task(f, ["queue", "--assignment", String(bug)], REPO, {
         ...inSession(config),
         cwd: work,
-        run: noEst,
+        run: noActuals,
       }).out.split("\n");
     expect(assignment()[0]).toContain(`ветка от свежего origin/${name}`);
     f.status(bug, "В работе");
@@ -6964,7 +7042,7 @@ describe("Выпуск пачки — один PR в main", () => {
       `+ #${bug}: the hand-out goes past the batch ${name} now (@main) — task finish, a restart and task queue lead it into main, not as a task of the release`,
       `❌ don't merge: ${name} is being released — PR #302 into main, and PR #301 closes bug #${bug} «main красный: чек deploy» on red main, whose close the release waits for: held, the bug would wait for the release — ` +
         `the PR moves to main: gh pr edit 301 --base main, then git fetch origin main, git rebase --onto origin/main origin/${name} (only the task's commits: the batch's go with its release), git push --force-with-lease, ` +
-        `ci-wait, pr premerge 301 again; into main the task leaves the batch: the full CI, after the merge — the deploy wait (bash ${path.resolve(import.meta.dir, "../../../skills/ci-wait/scripts/wait-ci.sh")} merged 301), the epic refresh and task close ${bug}, as outside a batch`,
+        `ci-wait, pr premerge 301 again; into main the task leaves the batch: the full CI, after the merge — the deploy wait (bash ${path.resolve(import.meta.dir, "../../../skills/ci-wait/scripts/ci-wait.sh")} merged 301), the epic refresh and task close ${bug}, as outside a batch`,
     ]);
     // worktree исполнителя — как его называет git: путь без симлинков
     const top = realpathSync(work);
@@ -7012,12 +7090,15 @@ describe("Выпуск пачки — один PR в main", () => {
         url: "https://github.com/miroshnik/elves/issues/45#issuecomment-47",
       },
     ];
-    const first = task(f, ["close", "47"], REPO, { run: noEst, cwd: work });
+    const first = task(f, ["close", "47"], REPO, { run: noActuals, cwd: work });
     expect(first.code).toBe(0);
     expect(first.out).toContain(`+ remote branch ${name} deleted`);
     expect(first.out).toContain("+ local branch feat/47-export deleted");
     expect(first.out).toContain("+ remote branch feat/47-export deleted");
-    const second = task(f, ["close", "49"], REPO, { run: noEst, cwd: work });
+    const second = task(f, ["close", "49"], REPO, {
+      run: noActuals,
+      cwd: work,
+    });
     expect(second.code).toBe(0);
     expect(second.out).toContain(`○ remote branch ${name} is already gone`);
     expect(second.out).toContain("+ remote branch fix/49-y deleted");
@@ -7079,14 +7160,14 @@ describe("Выпуск пачки — один PR в main", () => {
     const next = release(f, work, config).out.split("\n").at(-1)!;
     expect(next).toMatch(
       new RegExp(
-        `in the same turn — the epic refresh, one per epic of the batch's tasks: bun --no-env-file \\S+github\\.ts task actualize 47 49 ${third} — it groups them by epic`,
+        `in the same turn — the epic refresh, one per epic of the batch's tasks: bun --no-env-file \\S+github\\.ts epic refresh 47 49 ${third} — it groups them by epic`,
       ),
     );
-    expect(next.indexOf("task actualize")).toBeLessThan(
+    expect(next.indexOf("epic refresh")).toBeLessThan(
       next.indexOf("task close 47"),
     );
     // актуализация группирует по эпикам: эпик #45 — один субагент на #47 и третью, у #49 эпика нет
-    const r = task(f, ["actualize", "47", "49", String(third)], REPO);
+    const r = epicRefresh(f, ["47", "49", String(third)], REPO);
     expect(r.code).toBe(0);
     const lines = r.out.split("\n");
     expect(lines.filter((l) => l.startsWith("Next: a subagent"))).toHaveLength(
@@ -7097,16 +7178,16 @@ describe("Выпуск пачки — один PR в main", () => {
     );
     expect(lines).toContainEqual(
       expect.stringContaining(
-        ` task actualize 47 ${third} --assignment --repo ${REPO}\``,
+        ` epic refresh 47 ${third} --assignment --repo ${REPO}\``,
       ),
     );
     expect(lines).toContain(
       "○ refresh not needed: #49 has no epic. Next: task close 49 — after the deploy, where the merge deploys.",
     );
     // задание: что выкатила каждая задача — её PR в пачку, а не PR выпуска; одна строка отчёта на обе
-    const assignment = task(
+    const assignment = epicRefresh(
       f,
-      ["actualize", "47", String(third), "--assignment"],
+      ["47", String(third), "--assignment"],
       REPO,
     ).out;
     expect(assignment).toContain(
@@ -7122,12 +7203,12 @@ describe("Выпуск пачки — один PR в main", () => {
     expect(assignment).toContain(
       `По нему \`task close 47\`, \`task close ${third}\` видит, что актуализация закончена`,
     );
-    expect(task(f, ["actualize", "47", "49", "--assignment"], REPO).err).toBe(
+    expect(epicRefresh(f, ["47", "49", "--assignment"], REPO).err).toBe(
       "error: --assignment — the tasks of one epic, as its refresh prompt names them: #47 — epic #45; #49 — no epic",
     );
     // до отчёта task close отказывает — по эпику: называет задачи эпика из выпуска и их актуализацию
     const early = task(f, ["close", String(third)], REPO, {
-      run: noEst,
+      run: noActuals,
       cwd: work,
     });
     expect(early.code).toBe(2);
@@ -7136,7 +7217,7 @@ describe("Выпуск пачки — один PR в main", () => {
         `The release PR #303 shipped #47, #${third} of the epic — one refresh for them. The refresh subagent is at work — `,
     );
     expect(early.err).toContain(
-      `it wasn't launched — task actualize 47 ${third} and the subagent with its prompt;`,
+      `it wasn't launched — epic refresh 47 ${third} and the subagent with its prompt;`,
     );
     expect(byOp(f, "CloseIssue")).toEqual([]);
     // один отчёт на эпике — task close каждой задачи эпика его принимает
@@ -7148,7 +7229,7 @@ describe("Выпуск пачки — один PR в main", () => {
     ];
     for (const n of [47, third, 49])
       expect(
-        task(f, ["close", String(n)], REPO, { run: noEst, cwd: work }).code,
+        task(f, ["close", String(n)], REPO, { run: noActuals, cwd: work }).code,
       ).toBe(0);
     expect(statusSet(f)).toEqual(
       expect.arrayContaining([
@@ -7199,7 +7280,7 @@ describe("Выпуск пачки — один PR в main", () => {
     const next = release(f, work, config).out.split("\n").at(-1)!;
     expect(next).toMatch(
       new RegExp(
-        `the epic refresh, one per epic of the batch's tasks: bun --no-env-file \\S+github\\.ts task actualize 47 ${second} — `,
+        `the epic refresh, one per epic of the batch's tasks: bun --no-env-file \\S+github\\.ts epic refresh 47 ${second} — `,
       ),
     );
     expect(next).toMatch(
@@ -7214,7 +7295,7 @@ describe("Выпуск пачки — один PR в main", () => {
       },
     ];
     const close = task(f, ["close", String(second)], REPO, {
-      run: noEst,
+      run: noActuals,
       cwd: work,
     });
     expect(close.err).toBe("");
@@ -7240,7 +7321,7 @@ describe("Выпуск пачки — один PR в main", () => {
     const third = subtaskOf45(early.f, "Ещё в пачке");
     early.f.prs[300] = batchPr(third, `feat/${third}-z`, early.name);
     const refused = task(early.f, ["close", String(third)], REPO, {
-      run: noEst,
+      run: noActuals,
       cwd: early.work,
     });
     expect(refused.code).toBe(2);
@@ -7344,7 +7425,7 @@ describe("Группа диспетчера — пачки только из в�
       task(f, ["queue", "--tasks", `${a},${b}`], REPO, {
         ...inSession(config),
         cwd: work,
-        run: noEst,
+        run: noActuals,
       });
     /** Задача влита в пачку, выпуск влит в main: GitHub закрыл задачу по «Closes». */
     const shipped = (n: number, batch: string, pr: number) => {
@@ -7434,7 +7515,7 @@ describe("Группа диспетчера — пачки только из в�
     const closed = task(f, ["queue", "--tasks", "47"], REPO, {
       ...inSession(config),
       cwd: work,
-      run: noEst,
+      run: noActuals,
     });
     expect(closed.code).toBe(0);
     expect(closed.out).toContain(
@@ -7459,7 +7540,7 @@ describe("Группа диспетчера — пачки только из в�
       new FakeGitHub(REC),
       ["queue", "--tasks", "47", "--epic", "45"],
       REPO,
-      { ...inSession(scratch()), cwd: scratch(), run: noEst },
+      { ...inSession(scratch()), cwd: scratch(), run: noActuals },
     );
     expect(r.code).toBe(2);
     expect(r.err).toBe(
@@ -7499,7 +7580,7 @@ describe("Группа диспетчера — пачки только из в�
         task(f, ["queue", "--assignment", String(n)], REPO, {
           ...inSession(config),
           cwd: dir,
-          run: noEst,
+          run: noActuals,
         }).code,
       ).toBe(0);
       return dir;
@@ -7931,7 +8012,7 @@ describe("Красный выпуск чинится в пачке", () => {
       },
     ];
     const close = task(f, ["close", String(second)], REPO, {
-      run: noEst,
+      run: noActuals,
       cwd: work,
     });
     expect(close.err).toBe("");
@@ -7950,7 +8031,7 @@ describe("Красный выпуск чинится в пачке", () => {
       task(f, ["queue", "--assignment", "47", ...more], REPO, {
         ...inSession(config),
         cwd: work,
-        run: noEst,
+        run: noActuals,
       });
     const lines = assignment().out.split("\n");
     expect(lines[0]).toStartWith(
@@ -7970,7 +8051,7 @@ describe("Красный выпуск чинится в пачке", () => {
       [],
     );
     expect(lines.find((l) => l.startsWith("- CI не жди"))).toBeDefined();
-    expect(lines.filter((l) => l.includes("wait-ci.sh"))).toEqual([]);
+    expect(lines.filter((l) => l.includes("ci-wait.sh"))).toEqual([]);
     // сессия-исполнитель приложения — та же починка; мимо пачки починку не увести — отказ
     expect(assignment("--session").out.split("\n")[0]).toContain(
       `ты сессия-исполнитель сессии-диспетчера — починка в пачке \`${name}\`: её PR выпуска #${pr} красный (tests)`,
@@ -8091,7 +8172,7 @@ describe("Красный выпуск чинится в пачке", () => {
     const lead = task(f, ["queue", "--assignment", "47"], REPO, {
       ...inSession(config),
       cwd: work,
-      run: noEst,
+      run: noActuals,
     }).out.split("\n")[0]!;
     expect(lead).toContain(
       `починка в пачке \`${name}\`: её PR выпуска #${pr} красный (pr premerge)`,
@@ -8194,7 +8275,7 @@ describe("task queue убирает worktree исполнителей закры
     ) =>
       task(f, ["queue", "--epic", "45"], REPO, {
         env: { ...inSession(config).env, CLAUDE_CONFIG_DIR: claude },
-        run: noEst,
+        run: noActuals,
         cwd: work,
       }).out.split("\n");
     /** Строки о worktree и ветках агентов — до заголовка очереди. */
@@ -8326,7 +8407,7 @@ describe("task queue убирает worktree исполнителей закры
     expect(
       task(f, ["queue", "--assignment", "47"], REPO, {
         ...inSession(config),
-        run: noEst,
+        run: noActuals,
         cwd: executor,
       }).code,
     ).toBe(0);
@@ -8718,7 +8799,7 @@ describe("task queue убирает worktree исполнителей закры
   ) =>
     task(f, ["queue", "--watch", "47"], REPO, {
       env: { ...inSession(config).env, CLAUDE_CONFIG_DIR: claude },
-      run: noEst,
+      run: noActuals,
       cwd: work,
       sleep,
     });
@@ -9088,7 +9169,7 @@ describe("task queue убирает worktree исполнителей закры
     };
     const r = task(f, ["close", "49"], REPO, {
       env: { ...inSession(scratch()).env, CLAUDE_CONFIG_DIR: claude },
-      run: noEst,
+      run: noActuals,
       cwd: d.work,
     });
     expect(r.code).toBe(0);
@@ -9147,7 +9228,11 @@ describe("task queue не выдаёт задачу второму исполн�
     const claude = scratch();
     const env = { ...inSession(config).env, CLAUDE_CONFIG_DIR: claude };
     const assignment = (cwd: string) =>
-      task(f, ["queue", "--assignment", "47"], REPO, { env, run: noEst, cwd });
+      task(f, ["queue", "--assignment", "47"], REPO, {
+        env,
+        run: noActuals,
+        cwd,
+      });
     const previous = add("agent-a1", "feat/47-export");
     // без перегиба: первая выдача проходит
     expect(assignment(previous).code).toBe(0);
@@ -9705,10 +9790,10 @@ describe("task queue --assignment N --session — задание сессии-и
     );
     expect(lines).toContain("Ты сессия, а не субагент:");
     expect(lines).toContain(
-      "- назови сессию `#47 GitHub · Задача одной командой — github task` (`set_session_title`), как только взял задачу, — по имени `est` привяжет сессию к задаче;",
+      "- назови сессию `#47 GitHub · Задача одной командой — github task` (`set_session_title`), как только взял задачу, — по имени `actuals` привяжет сессию к задаче;",
     );
     expect(lines.find((l) => l.startsWith("- CI и деплой"))).toMatch(
-      /^- CI и деплой жди фоновой командой — `bash \S+\/skills\/ci-wait\/scripts\/wait-ci\.sh pr <PR>` \(после мержа — `merged <PR>`\): её завершение будит сессию;/,
+      /^- CI и деплой жди фоновой командой — `bash \S+\/skills\/ci-wait\/scripts\/ci-wait\.sh pr <PR>` \(после мержа — `merged <PR>`\): её завершение будит сессию;/,
     );
     expect(lines.at(-1)).toBe(
       "- конец — последняя строка канона («Всё сделано. Сессию можно закрывать.» · «Всё сделано, но есть вопросы: …» · «Осталось: …»), " +
@@ -9911,7 +9996,7 @@ describe("Исполнитель диспетчера в проекте без a
 
 /**
  * #668: хвост задачи от `gh pr create` до конца — медиана 18 ходов на пиковом контексте, ≈19 из них — механика флоу:
- * push, PR со spec-diff и `pr labels`, ожидание CI, `pr premerge`, мерж, ожидание деплоя, `task actualize`, субагент,
+ * push, PR со spec-diff и `pr labels`, ожидание CI, `pr premerge`, мерж, ожидание деплоя, `epic refresh`, субагент,
  * `task close`. `task finish` делает её одной возобновляемой командой: каждый вызов — что готово, затем состояние и
  * следующий шаг; мерж остаётся отдельным вызовом `gh pr merge` — на него опирается правило разрешений владельца.
  */
@@ -9940,7 +10025,7 @@ describe("task finish доводит задачу от ветки до закр�
   }
   /**
    * Вызов `task finish`: ci-wait — подпроцесс bash, его коды по очереди (`ci` — PR, `deploy` — мерж; кончились — PASS),
-   * spec-diff и est — подпроцессы bun, git — настоящий.
+   * spec-diff и actuals — подпроцессы bun, git — настоящий.
    */
   function finish(
     f: FakeGitHub,
@@ -9955,7 +10040,7 @@ describe("task finish доводит задачу от ветки до закр�
     },
   ) {
     const waits: string[][] = [];
-    const est: string[][] = [];
+    const actuals: string[][] = [];
     const stacks: string[][] = [];
     const run = githubOrigin((cmd: string, a: string[], cwd?: string) => {
       if (cmd === "bash") {
@@ -9970,7 +10055,7 @@ describe("task finish доводит задачу от ветки до закр�
       if (cmd === "bun")
         return a.some((x) => x.endsWith("spec-diff.ts"))
           ? { status: 0, stdout: `${o.spec ?? SPEC}\n`, stderr: "" }
-          : (isTaskEnv(a) ? stacks.push(taskEnvArgs(a)) : est.push(a),
+          : (isTaskEnv(a) ? stacks.push(taskEnvArgs(a)) : actuals.push(a),
             { status: 0, stdout: "", stderr: "" });
       return realRun(cmd, a, cwd);
     });
@@ -9987,7 +10072,7 @@ describe("task finish доводит задачу от ветки до закр�
     return {
       ...r,
       waits,
-      est,
+      actuals,
       stacks,
       config,
       last: r.out.split("\n").at(-1)!,
@@ -10427,7 +10512,7 @@ describe("task finish доводит задачу от ветки до закр�
       { issueId: f.issue(47).id, stateReason: "COMPLETED" },
     ]);
     expect(statusSet(f)).toEqual([[47, "Готово"]]);
-    expect(r.est.map((a) => a.slice(2, 4))).toEqual([["fact", "47"]]);
+    expect(r.actuals.map((a) => a.slice(2, 4))).toEqual([["fact", "47"]]);
     expect(r.last).toStartWith(
       "Next: none — the task's steps are over; the last line of the answer is one of three",
     );
@@ -10458,7 +10543,7 @@ describe("task finish доводит задачу от ветки до закр�
     const after = finish(f, ["47"], { cwd: work, config });
     expect(after.code).toBe(0);
     expect(statusSet(f)).toEqual([[47, "Готово"]]);
-    expect(after.est.map((a) => a.slice(2, 4))).toEqual([["fact", "47"]]);
+    expect(after.actuals.map((a) => a.slice(2, 4))).toEqual([["fact", "47"]]);
     // задачу уже закрыл GitHub — повторно её не закрывают
     expect(byOp(f, "CloseIssue")).toEqual([]);
   });
@@ -10992,7 +11077,7 @@ describe("Доска GitHub Projects — по желанию проекта: с�
     expect(byOp(f, "CloseIssue")).toEqual([
       { issueId: f.issue(49).id, stateReason: "COMPLETED" },
     ]);
-    // факт — est: без доски он пишет только комментарий (тест est), task close полей и Status не ставит
+    // факт — actuals: без доски он пишет только комментарий (тест actuals), task close полей и Status не ставит
     expect(calls.map((a) => a.slice(-5))).toEqual([
       ["fact", "49", "--repo", REPO, "--write"],
     ]);

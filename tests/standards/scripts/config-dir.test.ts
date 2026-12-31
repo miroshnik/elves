@@ -75,7 +75,7 @@ describe("Каждый скрипт, которому нужен каталог 
     ],
     // скрипт, ушедший и от переменной, и от пути, выпал бы из реестра молча
     includes: [
-      "skills/est/scripts/est.ts",
+      "skills/actuals/scripts/actuals.ts",
       "skills/github/scripts/github.ts",
       "skills/slot/scripts/slot.ts",
       "bin/elves.ts",

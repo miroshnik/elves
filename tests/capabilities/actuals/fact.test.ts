@@ -25,7 +25,7 @@ import {
   branchHasIssue,
   branchType,
   computeFact,
-  EstError,
+  ActualsError,
   extractKeptLines,
   factCommentBody,
   fmtH,
@@ -43,22 +43,22 @@ import {
   periodTable,
   selectSessions,
   waitKind,
-} from "../../../skills/est/scripts/est.ts";
+} from "../../../skills/actuals/scripts/actuals.ts";
 import type {
   FactRepo,
   Period,
   PR,
   Session,
-} from "../../../skills/est/scripts/est.ts";
+} from "../../../skills/actuals/scripts/actuals.ts";
 import { codeOnly } from "../../../skills/spec/scripts/harness.ts";
 import locale from "../../../skills/github/scripts/locale.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
-import { gitRepo, tmpDir } from "../../lib/spec.ts";
+import { tmpDir, writeTree } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
-const EST = fileURLToPath(
-  new URL("../../../skills/est/scripts/est.ts", import.meta.url),
+const ACTUALS = fileURLToPath(
+  new URL("../../../skills/actuals/scripts/actuals.ts", import.meta.url),
 );
 const ts = (hhmm: string) => Date.parse(`2026-09-01T${hhmm}:00Z`) / 1000;
 const jsonl = (records: unknown[]) =>
@@ -381,7 +381,7 @@ describe("Факт — всё время задачи, кроме ожидани
   };
   const fact = (s: Session, repo = pinned42(s)) =>
     computeFact(repo, 42, [], []);
-  const WAIT_CI = "bash .agents/skills/ci-wait/scripts/wait-ci.sh";
+  const CI_WAIT = "bash .agents/skills/ci-wait/scripts/ci-wait.sh";
 
   it("интервал перед промптом пользователя в факт не входит, сколько бы он ни длился", () => {
     // ответ за 5 мин; промпт через 10 мин — короче gap, но это ожидание; промпт через 3 ч
@@ -462,7 +462,7 @@ describe("Факт — всё время задачи, кроме ожидани
     const res = fact(
       session([
         human(0, "#42 дождись CI"),
-        call(5, "tu1", `${WAIT_CI} pr 77 --timeout 3600`),
+        call(5, "tu1", `${CI_WAIT} pr 77 --timeout 3600`),
         result(50, "tu1", "RESULT: PASS"),
         say(51),
       ]),
@@ -504,9 +504,9 @@ describe("Факт — всё время задачи, кроме ожидани
           "tu1",
           "slot: waiting for the machine queue — running /repo: bun test\nslot: waited 1 min 0 s\n 120 pass",
         ),
-        call(9, "tu2", `${WAIT_CI} pr 77`),
+        call(9, "tu2", `${CI_WAIT} pr 77`),
         result(13, "tu2", "RESULT: PASS"),
-        call(14, "tu3", `${WAIT_CI} merged 77`),
+        call(14, "tu3", `${CI_WAIT} merged 77`),
         result(18, "tu3", "RESULT: PASS"),
         say(30, "влито"),
       ]),
@@ -524,14 +524,14 @@ describe("Факт — всё время задачи, кроме ожидани
     );
   });
 
-  it("вид ожидания — по команде: wait-ci, gh pr checks --watch, проверки и команда под slot; текст heredoc и чтение файлов — не ожидание", () => {
+  it("вид ожидания — по команде: ci-wait, gh pr checks --watch, проверки и команда под slot; текст heredoc и чтение файлов — не ожидание", () => {
     const kinds: [string, number][] = [
-      [`${WAIT_CI} pr 77 --timeout 540 2>&1 | tail -3`, 1],
-      [`GH_REPO=o/r ${WAIT_CI} status 0123abc --context Vercel`, 1],
-      [`${WAIT_CI} run 1234567`, 1],
+      [`${CI_WAIT} pr 77 --timeout 540 2>&1 | tail -3`, 1],
+      [`GH_REPO=o/r ${CI_WAIT} status 0123abc --context Vercel`, 1],
+      [`${CI_WAIT} run 1234567`, 1],
       ["gh pr checks 77 --watch --interval 30", 1],
-      [`${WAIT_CI} merged 77`, 2],
-      [`${WAIT_CI} issue 61 --timeout 7200`, 2],
+      [`${CI_WAIT} merged 77`, 2],
+      [`${CI_WAIT} issue 61 --timeout 7200`, 2],
       [
         "set -o pipefail; bun run lint 2>&1 | tail -1 && bun run typecheck && bun run test:slow",
         3,
@@ -540,9 +540,9 @@ describe("Факт — всё время задачи, кроме ожидани
       ["bunx tsc --noEmit 2>&1 | head", 3],
       ["bun --no-env-file skills/slot/scripts/slot.ts 'bun run test:all'", 3],
       [". .agents/skills/slot/scripts/slot.sh && bun test", 3],
-      ["bun test tests/capabilities/est", 3],
+      ["bun test tests/capabilities/actuals", 3],
       [
-        "cat > skills/ci-wait/SKILL.md <<'EOF'\nwait-ci.sh pr <N>\nbun run test\nEOF",
+        "cat > skills/ci-wait/SKILL.md <<'EOF'\nci-wait.sh pr <N>\nbun run test\nEOF",
         0,
       ],
       ["head -60 skills/slot/scripts/slot.ts; cat eslint.config.js", 0],
@@ -553,13 +553,21 @@ describe("Факт — всё время задачи, кроме ожидани
     );
   });
 
+  // скрипт звали wait-ci до #1018, а транскрипты машина хранит год: пересчёт читает и их
+  it("ожидание прежней командой wait-ci — то же ожидание, что ci-wait", () => {
+    const former = "bash .agents/skills/ci-wait/scripts/wait-ci.sh";
+    expect(
+      [`${former} pr 77 --timeout 540`, `${former} merged 77`].map(waitKind),
+    ).toEqual([1, 2]);
+  });
+
   it("ожидание фоновой команды ci-wait до уведомления сессии — ожидание CI", () => {
     const note =
       "<task-notification>\n<task-id>bci1</task-id>\n<tool-use-id>tu1</tool-use-id>\n<output-file>/nonexistent/bci1.output</output-file>\n<status>completed</status>\n<summary>Background command completed (exit code 0)</summary>\n</task-notification>";
     const res = fact(
       session([
         human(0, "#42 дождись CI"),
-        call(1, "tu1", `${WAIT_CI} pr 77 --timeout 3600`, {
+        call(1, "tu1", `${CI_WAIT} pr 77 --timeout 3600`, {
           run_in_background: true,
         }),
         result(1, "tu1", "Command running in background with ID: bci1", {
@@ -1464,7 +1472,7 @@ describe("Транскрипт Claude Code даёт задачи субаген�
   });
 
   it("Задание исполнителя диспетчера на любом языке словаря даёт подсказку с репозиторием задачи", () => {
-    // все задания `queue` скилла github, что начинаются с задачи, — их пишет `task queue`, est читает обратно
+    // все задания `queue` скилла github, что начинаются с задачи, — их пишет `task queue`, actuals читает обратно
     const leads = locale.everyNames().flatMap((n) =>
       Object.values(n.queue)
         .filter((t) => t.startsWith("{task} #{number}"))
@@ -1576,12 +1584,12 @@ describe("Транскрипт Claude Code даёт задачи субаген�
   /** Пик памяти процесса, МБ: разбор транскрипта `file` фактом и сводкой периода (parseSessionFile) и отчётом usage. */
   function peakMb(file: string): number {
     const code = `
-      const est = await import(process.argv[1]);
-      const s = est.parseSessionFile(process.argv[2]);
-      const u = est.scanUsage(process.argv[2]);
+      const actuals = await import(process.argv[1]);
+      const s = actuals.parseSessionFile(process.argv[2]);
+      const u = actuals.scanUsage(process.argv[2]);
       console.log(JSON.stringify([s.ev.length, u.uses.length, process.resourceUsage().maxRSS / 1024]));
     `;
-    const r = spawnSync("bun", ["--no-env-file", "-e", code, EST, file], {
+    const r = spawnSync("bun", ["--no-env-file", "-e", code, ACTUALS, file], {
       encoding: "utf8",
     });
     expect(r.stderr).toBe("");
@@ -1590,7 +1598,7 @@ describe("Транскрипт Claude Code даёт задачи субаген�
     return mb;
   }
 
-  it("большой транскрипт est читает построчно: память не растёт вместе с размером файла", () => {
+  it("большой транскрипт actuals читает построчно: память не растёт вместе с размером файла", () => {
     const at = (min: number) => ({
       timestamp: `2026-09-01T10:0${min}:00Z`,
       cwd: "/repo",
@@ -1605,7 +1613,7 @@ describe("Транскрипт Claude Code даёт задачи субаген�
             type: "tool_use",
             id: "t1",
             name: "Bash",
-            input: { command: "bun skills/est/scripts/est.ts usage" },
+            input: { command: "bun skills/actuals/scripts/actuals.ts usage" },
           },
         ],
       },
@@ -1631,17 +1639,17 @@ describe("Транскрипт Claude Code даёт задачи субаген�
 });
 
 /**
- * Codex убран (#836): за всё время на машине четыре его сессии, после 15 октября — ни одной, а est держал их разбор,
+ * Codex убран (#836): за всё время на машине четыре его сессии, после 15 октября — ни одной, а actuals держал их разбор,
  * индекс каталогов и раздел справки. Облачные сессии Claude Code убраны так же (#837): за всё время два импорта их
- * событий, а est держал импорт, комментарий «Факт (облако)», части факта в маркере и трейлер `Claude-Session`.
+ * событий, а actuals держал импорт, комментарий «Факт (облако)», части факта в маркере и трейлер `Claude-Session`.
  * Источник факта — транскрипты локальных сессий Claude Code; Codex и облако вернутся по запросу.
  */
-describe("Факт — из локальных транскриптов Claude Code: сессий Codex и облачных est не читает", () => {
+describe("Факт — из локальных транскриптов Claude Code: сессий Codex и облачных actuals не читает", () => {
   // минуты от суток назад — время сессии #42 в factWorld
   const ago = (min: number) =>
     new Date(Date.now() - 86_400_000 + min * 60_000).toISOString();
 
-  it("`est fact` не ищет сессии Codex", () => {
+  it("`actuals fact` не ищет сессии Codex", () => {
     const world = factWorld();
     // сессия Codex в каталоге репозитория с тремя промптами о #42
     const rollout = path.join(
@@ -1689,7 +1697,7 @@ describe("Факт — из локальных транскриптов Claude C
     ).toBe(false);
   });
 
-  it("`est fact` не читает облачные части и трейлер `Claude-Session`", () => {
+  it("`actuals fact` не читает облачные части и трейлер `Claude-Session`", () => {
     // прежний комментарий «Факт (облако)» задачи: в маркере — часть облачной сессии на пять часов
     const sec = (min: number) => Date.parse(ago(min)) / 1000;
     const part = {
@@ -1772,7 +1780,7 @@ describe("Комментарий «Факт» обновляется на мес
 
   it("Комментарий факта не сравнивает факт с оценкой", () => {
     // у #42 в проекте стоит «Оценка, ч» 1: факт её не читает
-    const r = withFakeGh(factWorld({ est: 1 }), [
+    const r = withFakeGh(factWorld({ estimate: 1 }), [
       "fact",
       "42",
       "--repo",
@@ -1834,6 +1842,35 @@ describe("Комментарий «Факт» обновляется на мес
     });
   });
 
+  /** Комментарий, который записал `est` — так скилл назывался до #1018: маркер и тогда был `fact`. */
+  const BY_EST = {
+    databaseId: 900,
+    author: { login: "owner" },
+    body: 'Факт: 1.5 ч активных в Claude Code. 1 сессия, 9 промптов, стена 2 ч, покрытие full. PR #77; 1 коммит, дифф 12 строк.\n+ вручную: 2 ч\n<!-- fact {"v": 1, "h": 1.5, "manual": 2, "cov": "full", "prs": [77]} -->',
+  };
+
+  it("actuals fact читает факт, записанный комментарием est", () => {
+    const args = ["fact", "42", "--repo", "o/r", "--write"];
+    const world = factWorld({ comments: [BY_EST] }, { project: null });
+    const r = withFakeGh(world, args);
+    expect(r.stderr).toBe("");
+    expect(r.code).toBe(0);
+    // тот же комментарий на месте, а не второй рядом; строка человека сохранена
+    expect(r.writes.map((c) => c.args.slice(2, 4))).toEqual([
+      ["PATCH", "repos/o/r/issues/comments/900"],
+    ]);
+    const body = JSON.parse(r.writes[0]!.stdin).body as string;
+    expect(body).toStartWith("Факт: 0.17 ч активных");
+    expect(body).toContain("\n+ вручную: 2 ч\n");
+    expect(parseMarker(body, "fact")).toMatchObject({ h: 0.17, manual: 2 });
+    // транскриптов задачи больше нет — записанное est остаётся
+    rmSync(path.join(dir, ".claude", "projects"), { recursive: true });
+    const kept = withFakeGh(world, args);
+    expect(kept.code).toBe(0);
+    expect(kept.stdout).toContain("kept: 1.5 h");
+    expect(kept.writes).toEqual([]);
+  });
+
   it("строка человека «+ manually: N h» — на любом языке словаря: язык проекта мог смениться", () => {
     expect(
       extractKeptLines("Actual: 1 h.\n+ manually: 2 h\n<!-- fact {} -->"),
@@ -1866,7 +1903,7 @@ describe("Факт — часы, токены и накладные, без ст
   /** Упоминание стоимости: доллары, цена, тариф. */
   const MONEY = /\$|\busd\b|\bcost|\bprice|стоимост|тариф|прайс|без цены/i;
 
-  it("`est fact` и комментарий «Факт» называют токены по видам и накладные — без долларов и строки «no price»", () => {
+  it("`actuals fact` и комментарий «Факт» называют токены по видам и накладные — без долларов и строки «no price»", () => {
     const r = withFakeGh(factWorld(), [
       "fact",
       "42",
@@ -1888,7 +1925,7 @@ describe("Факт — часы, токены и накладные, без ст
     for (const text of [r.stdout, r.comment!]) expect(text).not.toMatch(MONEY);
   });
 
-  it("Модель, которой est не знает, факту не мешает, а личный `prices.json` не читается", () => {
+  it("Модель, которой actuals не знает, факту не мешает, а личный `prices.json` не читается", () => {
     const world = factWorld();
     const transcript = path.join(
       dir,
@@ -1924,8 +1961,8 @@ describe("Факт — часы, токены и накладные, без ст
       expect(Object.keys(marker)).not.toContain(key);
   });
 
-  it("Таблицы цен в est нет, а `--model` — неизвестный флаг: пересчитывать по тарифу нечего", () => {
-    expect(codeOnly(readFileSync(EST, "utf8"), "est.ts")).not.toMatch(
+  it("Таблицы цен в actuals нет, а `--model` — неизвестный флаг: пересчитывать по тарифу нечего", () => {
+    expect(codeOnly(readFileSync(ACTUALS, "utf8"), "actuals.ts")).not.toMatch(
       /prices?\b|usd|cost/i,
     );
     const r = withFakeGh(factWorld(), [
@@ -1941,18 +1978,18 @@ describe("Факт — часы, токены и накладные, без ст
     expect(r.calls).toEqual([]);
   });
 
-  it("документы скиллов est и github не упоминают стоимость и цены", () => {
-    const skills = path.dirname(path.dirname(path.dirname(EST)));
+  it("документы скиллов actuals и github не упоминают стоимость и цены", () => {
+    const skills = path.dirname(path.dirname(path.dirname(ACTUALS)));
     const doc = (skill: string) =>
       readdirSync(path.join(skills, skill))
         .filter((f) => f.endsWith(".md"))
         .map((f) => readFileSync(path.join(skills, skill, f), "utf8"))
         .join("\n");
-    for (const skill of ["est", "github"])
+    for (const skill of ["actuals", "github"])
       expect(doc(skill)).not.toMatch(
         /\bcost|\bpric(e|ing)|API rates?|\bUSD\b|\$ ?\d/i,
       );
-    expect(doc("est")).not.toMatch(/codex|gpt-/i); // и прежнего примера модели вне прайса (#836)
+    expect(doc("actuals")).not.toMatch(/codex|gpt-/i); // и прежнего примера модели вне прайса (#836)
   });
 });
 
@@ -1982,8 +2019,8 @@ const factMarker = (i) => "<!-- fact " + JSON.stringify({ v: 1, h: i.fact, cov: 
 const issueOf = (i) => ({ __typename: "Issue", id: "I_" + i.number, number: i.number, title: i.title, state: i.state, stateReason: null,
   closedAt: i.closedAt ?? null, createdAt: i.createdAt ?? null, body: i.body ?? "", labels: { nodes: (i.labels ?? []).map((name) => ({ name })) },
   comments: { nodes: i.fact ? [{ databaseId: i.number, body: factMarker(i) }] : [] } });
-// числовые поля задачи в проекте: «Факт, ч» и «Оценка, ч» — она осталась в проектах, но est её не читает
-const fieldValues = (i) => ({ nodes: [...(i.fact ? [num("Факт, ч", i.fact)] : []), ...(i.est ? [num("Оценка, ч", i.est)] : [])] });
+// числовые поля задачи в проекте: «Факт, ч» и «Оценка, ч» — она осталась в проектах, но actuals её не читает
+const fieldValues = (i) => ({ nodes: [...(i.fact ? [num("Факт, ч", i.fact)] : []), ...(i.estimate ? [num("Оценка, ч", i.estimate)] : [])] });
 if (args[1] === "graphql") {
   const { query, variables: v } = JSON.parse(stdin);
   const repo = world[current(v.o + "/" + v.r)];
@@ -2031,7 +2068,7 @@ if (args[1] === "graphql") {
 type FakeFail = { match: string; times: number; stderr: string };
 
 /**
- * `est <args>` с фейковым gh в мире `world` (все его репо — в реестре, `paths` репо — его каталоги) и сбоями `fails`:
+ * `actuals <args>` с фейковым gh в мире `world` (все его репо — в реестре, `paths` репо — его каталоги) и сбоями `fails`:
  * исход, все вызовы gh, записи в GitHub, тело нового комментария. Повтор gh при сбое сети — без пауз.
  */
 /** `cwd` — каталог проекта: язык комментариев — его `.agents/elves.json`; без него — клон Elves (ru). */
@@ -2077,7 +2114,11 @@ function withFakeGh(
     FAKE_GH: bin,
     ELVES_GH_RETRY_MS: "0,0,0",
   };
-  const r = spawnSync("bun", [EST, ...args], { encoding: "utf8", env, cwd });
+  const r = spawnSync("bun", [ACTUALS, ...args], {
+    encoding: "utf8",
+    env,
+    cwd,
+  });
   const calls: { args: string[]; stdin: string }[] = readFileSync(log, "utf8")
     .split("\n")
     .filter(Boolean)
@@ -2179,10 +2220,10 @@ function factWorld(
 /**
  * Репозиторий переименовали (#560): GitHub отвечает на прежнее имя нынешним — чтения по прежнему имени проходят, а запись
  * (`gh api -X POST|PATCH`) получает редирект 307, который gh для не-GET не повторяет. Запись по прежнему имени падала на
- * комментарии. est берёт нынешнее имя у GitHub и пишет под ним.
+ * комментарии. actuals берёт нынешнее имя у GitHub и пишет под ним.
  */
-describe("Переименованный репозиторий — est работает под его нынешним именем", () => {
-  it("est fact --write по старому имени переименованного репозитория записывает факт — под нынешним именем", () => {
+describe("Переименованный репозиторий — actuals работает под его нынешним именем", () => {
+  it("actuals fact --write по старому имени переименованного репозитория записывает факт — под нынешним именем", () => {
     const r = withFakeGh(factWorld({}, { formerly: ["o/old"] }), [
       "fact",
       "42",
@@ -2208,7 +2249,7 @@ describe("Переименованный репозиторий — est рабо
  * привязанного проекта — факт не ошибка, а комментарий задачи с маркером.
  */
 describe("Репозиторий без доски — факт комментарием задачи", () => {
-  it("`est fact --write` без доски пишет факт комментарием и не ставит полей", () => {
+  it("`actuals fact --write` без доски пишет факт комментарием и не ставит полей", () => {
     // у репозитория нет проекта: projectsV2 — пустой список, в реестре — только каталоги
     const r = withFakeGh(factWorld({}, { project: null }), [
       "fact",
@@ -2236,19 +2277,19 @@ describe("Репозиторий без доски — факт коммента
 
 /**
  * Есть ли у репозитория доска и какая — одно правило флоу, `mainProject` модуля `skills/github/scripts/board.ts` (#880):
- * открытый привязанный проект с именем репозитория, иначе первый открытый привязанный. Своё правило est расходилось с
- * github там, где владелец отказывается от доски, закрыв проект: est писал поля в закрытый проект и брал строки из его
+ * открытый привязанный проект с именем репозитория, иначе первый открытый привязанный. Своё правило actuals расходилось с
+ * github там, где владелец отказывается от доски, закрыв проект: actuals писал поля в закрытый проект и брал строки из его
  * элементов, без задач, заведённых после закрытия.
  */
-describe("Доска est — та же, что у github: правило выбора одно", () => {
+describe("Доска actuals — та же, что у github: правило выбора одно", () => {
   /** Вызовы gh, в аргументах или теле которых есть `match`. */
   const callsWith = (
     r: { calls: { args: string[]; stdin: string }[] },
     match: string,
   ) => r.calls.filter((c) => `${c.args.join(" ")} ${c.stdin}`.includes(match));
 
-  it("est: у репозитория только закрытый привязанный проект — доски нет, факт — комментарий, строки — из issue репозитория", () => {
-    // в закрытом проекте элементы задач есть: доской его счёл бы только est со своим правилом
+  it("actuals: у репозитория только закрытый привязанный проект — доски нет, факт — комментарий, строки — из issue репозитория", () => {
+    // в закрытом проекте элементы задач есть: доской его счёл бы только actuals со своим правилом
     const world = factWorld(
       {},
       { projects: [{ number: 1, title: "r", closed: true }] },
@@ -2272,8 +2313,8 @@ describe("Доска est — та же, что у github: правило выб�
     expect(callsWith(sweep, "issues(first:100").length).toBeGreaterThan(0);
   });
 
-  it("est: два привязанных проекта — доска та же, что у github: открытый, названный именем репозитория", () => {
-    // первым GitHub отдаёт чужой проект — est со своим правилом взял бы его
+  it("actuals: два привязанных проекта — доска та же, что у github: открытый, названный именем репозитория", () => {
+    // первым GitHub отдаёт чужой проект — actuals со своим правилом взял бы его
     const r = withFakeGh(
       factWorld(
         {},
@@ -2300,13 +2341,13 @@ describe("Доска est — та же, что у github: правило выб�
     expect(callsWith(r, '"id":"P2"')).toEqual([]);
   });
 
-  it("est: доску выбирает модуль github — своего поиска проекта в est нет", () => {
-    const est = codeOnly(readFileSync(EST, "utf8"), "est.ts");
-    expect(est).toMatch(
+  it("actuals: доску выбирает модуль github — своего поиска проекта в actuals нет", () => {
+    const actuals = codeOnly(readFileSync(ACTUALS, "utf8"), "actuals.ts");
+    expect(actuals).toMatch(
       /import \{[^}]*\bmainProject\b[^}]*\} from "\.\.\/\.\.\/github\/scripts\/board\.ts";/,
     );
-    // привязанные проекты и сам проект est читает запросами модуля: своего запроса к списку проектов в est нет
-    expect(est).not.toMatch(/projectsV2\s*\(|projectV2\s*\(\s*number/);
+    // привязанные проекты и сам проект actuals читает запросами модуля: своего запроса к списку проектов в actuals нет
+    expect(actuals).not.toMatch(/projectsV2\s*\(|projectV2\s*\(\s*number/);
   });
 });
 
@@ -2352,13 +2393,13 @@ describe("Вывод читается человеком: часы без хво
     expect(parseSince("12w")).toBe(12 * 7 * 86400);
     expect(parseSince("6m")).toBe(6 * 30 * 86400);
     expect(parseSince("48h")).toBe(48 * 3600);
-    expect(() => parseSince("вчера")).toThrow(EstError);
+    expect(() => parseSince("вчера")).toThrow(ActualsError);
   });
 });
 
 describe("Неверный вызов — справка или ошибка до обращения к GitHub", () => {
   const run = (...args: string[]) =>
-    spawnSync("bun", [EST, ...args], {
+    spawnSync("bun", [ACTUALS, ...args], {
       encoding: "utf8",
       env: {
         ...process.env,
@@ -2370,7 +2411,7 @@ describe("Неверный вызов — справка или ошибка д�
 
   it("без команды — справка и код 2, неизвестная команда — ошибка", () => {
     expect(exitOf(run())).toBe(2);
-    expect(run().stdout).toContain("est fact");
+    expect(run().stdout).toContain("actuals fact");
     const r = run("frobnicate");
     expect(exitOf(r)).toBe(1);
     expect(r.stderr).toContain("error: unknown command «frobnicate»");
@@ -2390,7 +2431,7 @@ describe("Неверный вызов — справка или ошибка д�
   });
 
   /** Оценки задач нет (#835): её команды — неизвестные, как опечатка, а не успех, который ничего не записал. */
-  it("`est` не знает команд `estimate` и `backtest`", () => {
+  it("`actuals` не знает команд `estimate` и `backtest`", () => {
     for (const args of [
       ["estimate", "42", "--type", "feat", "--write"],
       ["backtest"],
@@ -2399,14 +2440,14 @@ describe("Неверный вызов — справка или ошибка д�
       const r = withFakeGh(factWorld(), [...args, "--repo", "o/r"]);
       expect(r.code).toBe(1);
       expect(r.stderr).toContain(
-        `error: unknown command «${args[0]}»; expected fact, period, usage (est --help)`,
+        `error: unknown command «${args[0]}»; expected fact, period, usage (actuals --help)`,
       );
       expect(r.calls).toEqual([]);
     }
   });
 
-  /** Облачных сессий нет (#837): импорт их событий — неизвестная команда, как опечатка; каталога `cloud/` est не пишет. */
-  it("`est` не знает команды `cloud-import`", () => {
+  /** Облачных сессий нет (#837): импорт их событий — неизвестная команда, как опечатка; каталога `cloud/` actuals не пишет. */
+  it("`actuals` не знает команды `cloud-import`", () => {
     const file = path.join(dir, "session_01Old.json");
     writeFileSync(
       file,
@@ -2420,7 +2461,7 @@ describe("Неверный вызов — справка или ошибка д�
     const r = withFakeGh(factWorld(), ["cloud-import", file]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain(
-      "error: unknown command «cloud-import»; expected fact, period, usage (est --help)",
+      "error: unknown command «cloud-import»; expected fact, period, usage (actuals --help)",
     );
     expect(r.calls).toEqual([]);
     expect(existsSync(path.join(dir, "elves", "cloud"))).toBe(false);
@@ -2627,7 +2668,7 @@ describe("Факт — ходы и контекст задачи", () => {
 
 /** Процесс-писатель кэша: `ready` — запущен, ждёт файла `go`; затем `rounds` записей, после каждой — чтение. */
 const CACHE_WRITER = `import { existsSync, readFileSync } from "node:fs";
-import { saveJson } from ${JSON.stringify(EST)};
+import { saveJson } from ${JSON.stringify(ACTUALS)};
 const [file, id, go, rounds] = process.argv.slice(2);
 const pad = "x".repeat(2000 * (Number(id) + 1)); // разная длина: смешанная запись — не JSON
 console.log("ready");
@@ -2641,10 +2682,38 @@ console.log(JSON.stringify({ torn }));
 `;
 
 /**
- * Кэш `est` пишут одновременные процессы: параллельные сессии закрывают задачи (`est fact --write`), свип идёт рядом
+ * Кэш `actuals` пишут одновременные процессы: параллельные сессии закрывают задачи (`actuals fact --write`), свип идёт рядом
  * с фактом. Общий временный файл давал ENOENT на переименовании (#347).
  */
-describe("Кэш est переживает параллельные запуски", () => {
+describe("Кэш actuals переживает параллельные запуски", () => {
+  it("кэши est и индекс Codex первый запуск убирает, чужое в каталоге не трогает", () => {
+    const cache = path.join(dir, "elves", "cache");
+    writeTree(cache, {
+      "usage.json": "{}",
+      "codex-index.json": "{}",
+      "o__r/sessions.json": "{}",
+      "o__r/closers.json": "{}",
+      "notes.txt": "моё",
+    });
+    // справка — ещё не запуск: каталогов она не касается
+    expect(withFakeGh(factWorld(), ["--help"]).code).toBe(0);
+    expect(readdirSync(cache).sort()).toEqual([
+      "codex-index.json",
+      "notes.txt",
+      "o__r",
+      "usage.json",
+    ]);
+    const run = () => withFakeGh(factWorld(), ["fact", "42", "--repo", "o/r"]);
+    expect(run().code).toBe(0);
+    expect(readdirSync(cache).sort()).toEqual(["actuals", "notes.txt"]);
+    expect(readdirSync(path.join(cache, "actuals"))).toContain("o__r");
+    // второй запуск свой кэш не убирает
+    const mine = path.join(cache, "actuals", "o__r", "sessions.json");
+    expect(existsSync(mine)).toBe(true);
+    expect(run().code).toBe(0);
+    expect(existsSync(mine)).toBe(true);
+  });
+
   const WRITERS = 4;
   const ROUNDS = 300;
 
@@ -2926,7 +2995,7 @@ describe("Сводка периода — все сессии репозитор
     ).toThrow("--until without its --since");
   });
 
-  it("est period сравнивает два периода по часам, токенам и ходам, без стоимости — в GitHub не пишет", () => {
+  it("actuals period сравнивает два периода по часам, токенам и ходам, без стоимости — в GitHub не пишет", () => {
     const proj = path.join(dir, ".claude", "projects", "-repo");
     mkdirSync(proj, { recursive: true });
     const at = (hhmm: string) => `2026-09-01T${hhmm}:00Z`;
@@ -3042,7 +3111,7 @@ describe("Сводка периода — все сессии репозитор
     },
   });
 
-  it("est period делит ходы PR на работу, обвязку флоу, харнесс и проверки", () => {
+  it("actuals period делит ходы PR на работу, обвязку флоу, харнесс и проверки", () => {
     const s = transcript([
       {
         type: "user",
@@ -3068,7 +3137,7 @@ describe("Сводка периода — все сессии репозитор
       ]),
       turn("10:07", "m7", [["Bash", "gh pr create --base main --fill"]]),
       turn("10:08", "m8", [
-        ["Bash", "bash ~/.claude/skills/ci-wait/scripts/wait-ci.sh pr 77"],
+        ["Bash", "bash ~/.claude/skills/ci-wait/scripts/ci-wait.sh pr 77"],
       ]),
       turn("10:09", "m9", [["mcp__ccd_session__mark_chapter"]]),
       turn("10:10", "m10", [["Bash", "grep -rn export src | head"]]),
@@ -3142,7 +3211,7 @@ describe("Сводка периода — все сессии репозитор
     0,
   ];
 
-  it("est period считает перезапись кэша после паузы дольше TTL записи", () => {
+  it("actuals period считает перезапись кэша после паузы дольше TTL записи", () => {
     // кэш на 5 минут: после ожидания CI 9 минут ход пишет контекст заново; первый ход агента — не перезапись
     const five = sess(
       "s5",
@@ -3240,7 +3309,7 @@ describe("Сбой сети gh повторяется, ошибка запрос
   const BAD_GATEWAY = "HTTP 502: Bad Gateway (https://api.github.com/graphql)";
   const onComments = (n: number, stderr: string) =>
     stderr.replace("graphql", `repos/o/r/issues/${n}/comments`);
-  /** `est fact 42 --write`: комментарий «Факт» и поле «Факт, ч» закрытой #42 по её сессии. */
+  /** `actuals fact 42 --write`: комментарий «Факт» и поле «Факт, ч» закрытой #42 по её сессии. */
   const fact = (...fails: FakeFail[]) =>
     withFakeGh(factWorld(), ["fact", "42", "--repo", "o/r", "--write"], fails);
   const callsWith = (
@@ -3250,7 +3319,7 @@ describe("Сбой сети gh повторяется, ошибка запрос
     r.calls.filter((c) => `${c.args.join(" ")} ${c.stdin}`.includes(match))
       .length;
 
-  it("временный сетевой сбой gh не роняет команду est: вызов повторяется", () => {
+  it("временный сетевой сбой gh не роняет команду actuals: вызов повторяется", () => {
     const clean = fact();
     cleanup(); // свой каталог: кэш проекта первого запуска убрал бы вызовы второго
     ({ dir, cleanup } = tmpDir());
@@ -3346,7 +3415,7 @@ describe("Сбой сети gh повторяется, ошибка запрос
     );
     expect(callsWith(r, "issues/43/comments")).toBe(1);
     expect(r.stdout).toContain(
-      "not written: 1 — #42\nretry: est fact --sweep --since 90d --repo o/r --write — it skips the written ones",
+      "not written: 1 — #42\nretry: actuals fact --sweep --since 90d --repo o/r --write — it skips the written ones",
     );
     expect(r.code).toBe(1);
   });
@@ -3388,7 +3457,7 @@ describe("Сбой сети gh повторяется, ошибка запрос
     );
     expect(callsWith(r, "issues/42/comments")).toBe(1);
     expect(r.stdout).toContain(
-      "not written: 1 — #43\nretry task by task, in order (a sweep would recompute the written ones too): est fact <N> --repo o/r --write — #43",
+      "not written: 1 — #43\nretry task by task, in order (a sweep would recompute the written ones too): actuals fact <N> --repo o/r --write — #43",
     );
     expect(r.code).toBe(1);
   });

@@ -1151,7 +1151,7 @@ describe("Названия — текст, а не разметка", () => {
     const r = doc(
       "r.xml",
       junitReport(dir, {
-        "tests/capabilities/est/a.test.ts": [
+        "tests/capabilities/actuals/a.test.ts": [
           [
             ["<type>/N-slug"],
             "маркер <!-- est {…} --> читается, `<x>` — как есть",

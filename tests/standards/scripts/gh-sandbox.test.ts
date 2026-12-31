@@ -25,7 +25,7 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 /** Отказ gh в песочнице Claude Code — как его печатает gh на macOS: проверка сертификата закрыта песочницей. */
 const SANDBOX_TLS =
   'Post "https://api.github.com/graphql": tls: failed to verify certificate: x509: OSStatus -26276';
-/** Строка отказа скрипта до команды: одна на флоу (skills/github/scripts/command.ts, копия — wait-ci.sh). */
+/** Строка отказа скрипта до команды: одна на флоу (skills/github/scripts/command.ts, копия — ci-wait.sh). */
 const REFUSAL =
   "gh doesn't work in the Claude Code sandbox (x509: OSStatus -26276) — run the whole command outside it, a separate call with dangerouslyDisableSandbox: ";
 
@@ -35,9 +35,9 @@ const REFUSAL =
  */
 const PROBES: Record<string, { args: string[]; code: number; clone?: true }> = {
   github: { args: ["task", "show", "1", "--repo", "octo/repo"], code: 2 },
-  est: { args: ["fact", "1", "--repo", "octo/repo"], code: 2 },
+  actuals: { args: ["fact", "1", "--repo", "octo/repo"], code: 2 },
   "ci-last-green": { args: ["--artifact", "test-reports"], code: 2 },
-  "wait-ci": {
+  "ci-wait": {
     args: [
       "pr",
       "1",
@@ -166,7 +166,7 @@ describe("Скрипт флоу на отказе gh по TLS в песочни�
           "сначала Docker: в песочнице task-env останавливается на нём своей строкой — запуск вне песочницы (SKILL.md task-env, «Docker and the sandbox»), до gh не доходит",
       },
     ],
-    includes: ["github", "est", "ci-last-green", "wait-ci", "elves"],
+    includes: ["github", "actuals", "ci-last-green", "ci-wait", "elves"],
   });
 });
 

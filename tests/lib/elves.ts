@@ -253,7 +253,14 @@ export const machineManifest = (home: string) =>
   path.join(pluginRoot(home), ".agents/elves.json");
 
 /** Скиллы Elves. */
-export const SKILLS = ["ci-wait", "est", "github", "slot", "spec", "task-env"];
+export const SKILLS = [
+  "ci-wait",
+  "actuals",
+  "github",
+  "slot",
+  "spec",
+  "task-env",
+];
 
 /** Обработчик хука плагина из его `hooks/hooks.json`. */
 export interface PluginHook {

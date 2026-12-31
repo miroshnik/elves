@@ -23,7 +23,7 @@ import { tmpDir } from "../../lib/spec.ts";
 setDefaultTimeout(SPAWN_TIMEOUT);
 
 const SCRIPT = fileURLToPath(
-  new URL("../../../skills/ci-wait/scripts/wait-ci.sh", import.meta.url),
+  new URL("../../../skills/ci-wait/scripts/ci-wait.sh", import.meta.url),
 );
 const SHA = "e6dba3bc59256d1324b2f0de3914dfaa56ea8786";
 const HEAD = "4270c1c020120a3c709131f0986d67689e7a343d";
@@ -506,7 +506,7 @@ describe("PR ждут по SHA его головы, пока чеки не за�
  * (#514): в пилоте #471 — 5 из 16, у каждого `unknown arg: --repo`, код 3, и лишний ход на разбор справки.
  */
 describe("Репозиторий ожидания задаётся аргументом --repo, как у скриптов github", () => {
-  it("wait-ci pr <N> --repo owner/repo ждёт проверки PR этого репозитория", () => {
+  it("ci-wait pr <N> --repo owner/repo ждёт проверки PR этого репозитория", () => {
     const r = waitPr([{ runs: [ok("tests")] }], ["--repo", "octo/app"]);
     expect([r.code, r.result]).toEqual([0, "PASS (1 checks)"]);
     expect(calls()).toContain("repos/octo/app/pulls/1");
@@ -806,7 +806,7 @@ describe("PR с конфликтом с базой не ждут — CI на н�
 
 /**
  * После мержа SHA добывали отдельными ходами `gh pr view` (замер #285: в 10 закрытиях из 17), на пиковом контексте
- * сессии; `merged <N>` берёт его из PR сам — ожидание запускается тем же ходом, что `task actualize`.
+ * сессии; `merged <N>` берёт его из PR сам — ожидание запускается тем же ходом, что `epic refresh`.
  */
 describe("Коммит мержа ждут по номеру PR — SHA мержа скрипт берёт сам", () => {
   it("влитый PR — ждут чеки коммита мержа: SHA скрипт берёт из PR сам", () => {
@@ -1273,7 +1273,7 @@ const PIPE_FLOOD = `printf() {
 }
 `;
 
-/** Справка wait-ci; stdout — в файл, не в конвейер: подмена `printf` дописывает только выводу внутри скрипта. */
+/** Справка ci-wait; stdout — в файл, не в конвейер: подмена `printf` дописывает только выводу внутри скрипта. */
 function help(args: string[], env: Record<string, string> = {}) {
   const file = path.join(sb.dir, "help.out");
   const fd = openSync(file, "w");
@@ -1298,10 +1298,10 @@ function help(args: string[], env: Record<string, string> = {}) {
  * Обзор собирал строку синтаксиса каждого режима конвейером `help "$m" | { read -r line; … }` (#495): читатель берёт
  * строку и уходит, а bash пишет stdout построчно — пишущий под нагрузкой получал SIGPIPE, при `pipefail` код конвейера
  * последнего режима 141 рвал цепочку `&&`, и обзор терял хвост. `main` на мерже #491 упал на стандарте `scripts#cli-help`:
- * `wait-ci -h` печатал не то же, что `--help`.
+ * `ci-wait -h` печатал не то же, что `--help`.
  */
-describe("Обзор справки wait-ci не зависит от гонки конвейера", () => {
-  it("обзор wait-ci печатает строку каждого режима и хвост о справке команды и тогда, когда пишущий в конвейер получает SIGPIPE", () => {
+describe("Обзор справки ci-wait не зависит от гонки конвейера", () => {
+  it("обзор ci-wait печатает строку каждого режима и хвост о справке команды и тогда, когда пишущий в конвейер получает SIGPIPE", () => {
     const synopses = ["pr", "status", "merged", "run", "issue"].map(
       (m) => `  ${lines(help([m, "--help"]).stdout)[0]}`,
     );
@@ -1309,6 +1309,6 @@ describe("Обзор справки wait-ci не зависит от гонки 
     const r = help(["--help"], { BASH_ENV: path.join(sb.dir, "bash-env.sh") });
     expect([r.code, r.stderr]).toEqual([0, ""]);
     expect(lines(r.stdout).filter((l) => l.startsWith("  "))).toEqual(synopses);
-    expect(lines(r.stdout).at(-1)).toStartWith("wait-ci <command> --help");
+    expect(lines(r.stdout).at(-1)).toStartWith("ci-wait <command> --help");
   });
 });

@@ -37,7 +37,7 @@ const script = (skillName: string, name: string): Part => ({
   name: `скрипт ${name} скилла ${skillName} назван`,
   mention: new RegExp(`\`${escape(name)}[\` .]`),
 });
-// подкоманда в README — в коде: отдельно (`est fact`) или перечнем через «|» (`github task new | status | drop`)
+// подкоманда в README — в коде: отдельно (`actuals fact`) или перечнем через «|» (`github task new | status | drop`)
 const subcommand = (scriptName: string, words: string[]): Part => ({
   key: `${scriptName} ${words.join(" ")}`,
   name: `подкоманда ${scriptName} ${words.join(" ")} названа`,
@@ -212,7 +212,7 @@ describe("README называет всё, что ставит флоу, и не 
       "elves install",
       "elves release",
       "skills/spec/scripts/test-break",
-      "skills/ci-wait/scripts/wait-ci",
+      "skills/ci-wait/scripts/ci-wait",
       "docs/testing.md",
     ],
   });
@@ -232,7 +232,7 @@ describe("README называет всё, что ставит флоу, и не 
       name: "подкоманда, которой README не называет",
       item: subcommand("github", ["task", "archive"]),
     },
-    includes: ["github task close", "est period"],
+    includes: ["github task close", "actuals period"],
   });
 
   it("Как поставить и обновить Эльфов, сказано один раз — в README: `docs/installation.md` удалён, подробности команд — в их `--help`", () => {
@@ -274,7 +274,7 @@ describe("README называет всё, что ставит флоу, и не 
     const files: Record<string, string> = {
       "AGENTS.md":
         "# Правила\n\n## Тесты и код\n\n## Спецификация — решения\n\n## Git, PR и мерж\n",
-      "skills/est/SKILL.md": "# est\n",
+      "skills/actuals/SKILL.md": "# actuals\n",
     };
     const file = (rel: string) => files[rel] ?? null;
 
@@ -297,23 +297,23 @@ describe("README называет всё, что ставит флоу, и не 
     it("якоря — как у GitHub: тире и пунктуация выпадают, пробел — дефис, повтор — с номером", () => {
       expect(
         brokenLinks(
-          "[a](AGENTS.md#спецификация--решения) [b](AGENTS.md#git-pr-и-мерж) [c](skills/est/SKILL.md)",
+          "[a](AGENTS.md#спецификация--решения) [b](AGENTS.md#git-pr-и-мерж) [c](skills/actuals/SKILL.md)",
           file,
         ),
       ).toEqual([]);
       expect([
         ...anchors(
-          "## Оценка и факт — скилл `est`\n## Итог\n## Итог\n```\n## не заголовок\n```\n",
+          "## Оценка и факт — скилл `actuals`\n## Итог\n## Итог\n```\n## не заголовок\n```\n",
         ),
-      ]).toEqual(["оценка-и-факт--скилл-est", "итог", "итог-1"]);
+      ]).toEqual(["оценка-и-факт--скилл-actuals", "итог", "итог-1"]);
     });
 
     it("подкоманды — слова справки после имени скрипта до первого аргумента, без повторов", () => {
       const usage =
-        "est — оценка\n\n  est fact <N> [--write]\n  est fact --sweep\n  est period --since DATE\n  chart [--repo o/r]\n";
-      expect(subcommandsOf("est", usage).map((p) => p.key)).toEqual([
-        "est fact",
-        "est period",
+        "actuals — оценка\n\n  actuals fact <N> [--write]\n  actuals fact --sweep\n  actuals period --since DATE\n  chart [--repo o/r]\n";
+      expect(subcommandsOf("actuals", usage).map((p) => p.key)).toEqual([
+        "actuals fact",
+        "actuals period",
       ]);
       expect(subcommandsOf("chart", usage)).toEqual([]);
     });

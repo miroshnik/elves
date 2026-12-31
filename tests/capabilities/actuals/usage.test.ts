@@ -16,18 +16,18 @@ import {
   scanUsage,
   usageSummary,
   usageTable,
-} from "../../../skills/est/scripts/est.ts";
+} from "../../../skills/actuals/scripts/actuals.ts";
 import type {
   Universe,
   UsageSession,
-} from "../../../skills/est/scripts/est.ts";
+} from "../../../skills/actuals/scripts/actuals.ts";
 import { exitOf, SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { tmpDir } from "../../lib/spec.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
 
-const EST = fileURLToPath(
-  new URL("../../../skills/est/scripts/est.ts", import.meta.url),
+const ACTUALS = fileURLToPath(
+  new URL("../../../skills/actuals/scripts/actuals.ts", import.meta.url),
 );
 const jsonl = (records: unknown[]) =>
   records.map((r) => JSON.stringify(r)).join("\n") + "\n";
@@ -92,7 +92,7 @@ function session(
 const UNIVERSE: Universe = {
   commands: {
     github: ["task new", "task show", "task close"],
-    est: ["fact", "usage"],
+    actuals: ["fact", "usage"],
     slot: [""],
     elves: ["install", "check"],
   },
@@ -120,7 +120,7 @@ const cells = (lines: string[] | string, label: string) =>
     .split(/\s{2,}/);
 
 describe("Отчёт использования флоу — что из команд и справок вызывали за период", () => {
-  it("`est usage` считает вызовы подкоманд скриптов флоу в сессиях и их субагентах", () => {
+  it("`actuals usage` считает вызовы подкоманд скриптов флоу в сессиях и их субагентах", () => {
     const projects = path.join(dir, ".claude", "projects");
     const github = '"$HOME/.agents/skills/github/scripts/github.ts"';
     session(
@@ -158,13 +158,13 @@ describe("Отчёт использования флоу — что из ком�
             2,
             "/repo",
             bash(
-              "bun --no-env-file /opt/elves/skills/est/scripts/est.ts fact 845 --repo o/r",
+              "bun --no-env-file /opt/elves/skills/actuals/scripts/actuals.ts fact 845 --repo o/r",
             ),
           ),
           turn(
             2,
             "/repo",
-            bash("bash ~/.claude/skills/ci-wait/scripts/wait-ci.sh pr 77"),
+            bash("bash ~/.claude/skills/ci-wait/scripts/ci-wait.sh pr 77"),
           ),
           turn(2, "/repo", bash(`bun --no-env-file ${github} task show 845`)),
         ],
@@ -200,11 +200,15 @@ describe("Отчёт использования флоу — что из ком�
       PATH: path.dirname(process.execPath) + ":/usr/bin:/bin",
     };
     const run = (...args: string[]) =>
-      spawnSync(process.execPath, ["--no-env-file", EST, "usage", ...args], {
-        encoding: "utf8",
-        env,
-        cwd: dir,
-      });
+      spawnSync(
+        process.execPath,
+        ["--no-env-file", ACTUALS, "usage", ...args],
+        {
+          encoding: "utf8",
+          env,
+          cwd: dir,
+        },
+      );
 
     const r = run("--repo", "o/r");
     expect(r.stderr).toBe("");
@@ -224,9 +228,14 @@ describe("Отчёт использования флоу — что из ком�
       "0",
       "0",
     ]);
-    expect(cells(r.stdout, "  est fact")).toEqual(["est fact", "1", "1", "0"]);
-    expect(cells(r.stdout, "  wait-ci pr")).toEqual([
-      "wait-ci pr",
+    expect(cells(r.stdout, "  actuals fact")).toEqual([
+      "actuals fact",
+      "1",
+      "1",
+      "0",
+    ]);
+    expect(cells(r.stdout, "  ci-wait pr")).toEqual([
+      "ci-wait pr",
       "1",
       "1",
       "0",
@@ -248,7 +257,7 @@ describe("Отчёт использования флоу — что из ком�
     // команды — из обзоров --help настоящих скриптов: без вызова — кандидаты
     const idle = cells(r.stdout, "  commands:")!.join(" ");
     expect(idle).toContain("github task close");
-    expect(idle).toContain("est period");
+    expect(idle).toContain("actuals period");
     expect(idle).not.toContain("github task show");
 
     const all = run("--all-repos");
@@ -265,7 +274,7 @@ describe("Отчёт использования флоу — что из ком�
     ]);
   });
 
-  it("`est usage` отдельно считает вызовы `--help` и их долю", () => {
+  it("`actuals usage` отдельно считает вызовы `--help` и их долю", () => {
     const github = "~/.agents/skills/github/scripts/github.ts";
     const file = session(dir, "33333333-0000-4000-8000-000000000845", [
       turn(
@@ -277,13 +286,15 @@ describe("Отчёт использования флоу — что из ком�
       turn(
         1,
         "/repo",
-        bash("bun --no-env-file ~/.agents/skills/est/scripts/est.ts --help"),
+        bash(
+          "bun --no-env-file ~/.agents/skills/actuals/scripts/actuals.ts --help",
+        ),
       ),
       turn(
         1,
         "/repo",
         bash(
-          "bun --no-env-file ~/.agents/skills/est/scripts/est.ts fact 42 -h",
+          "bun --no-env-file ~/.agents/skills/actuals/scripts/actuals.ts fact 42 -h",
         ),
       ),
       turn(
@@ -297,8 +308,8 @@ describe("Отчёт использования флоу — что из ком�
     ]);
     const u = summary([scanUsage(file)]);
     expect(u.calls["github task new"]).toEqual({ calls: 2, sub: 0, help: 1 });
-    expect(u.calls["est fact"]).toEqual({ calls: 1, sub: 0, help: 1 });
-    expect(u.calls["est"]).toEqual({ calls: 1, sub: 0, help: 1 }); // обзор скрипта
+    expect(u.calls["actuals fact"]).toEqual({ calls: 1, sub: 0, help: 1 });
+    expect(u.calls["actuals"]).toEqual({ calls: 1, sub: 0, help: 1 }); // обзор скрипта
     expect(u.calls["github task"]).toEqual({ calls: 1, sub: 0, help: 1 }); // группа команд, а не неизвестная команда
     expect(u.calls["slot"]).toEqual({ calls: 1, sub: 0, help: 0 });
     expect(u.unknown).toEqual([]);
@@ -313,7 +324,48 @@ describe("Отчёт использования флоу — что из ком�
     expect(lines).toContain("--help: 4 of 6 calls (67 %)");
   });
 
-  it("`est usage` называет команды без вызовов за период", () => {
+  // год транскриптов машина хранит под именами, которые были: без перевода отчёт звал бы живую команду кандидатом
+  it("вызовы под прежними именами — est, wait-ci, task actualize, spec-red — идут нынешним командам", () => {
+    const old = "~/.claude/skills/elves/skills";
+    const file = session(dir, "77777777-0000-4000-8000-000000001018", [
+      turn(
+        1,
+        "/repo",
+        bash(`bun --no-env-file ${old}/est/scripts/est.ts fact 42 --write`),
+        bash(`bash ${old}/ci-wait/scripts/wait-ci.sh pr 77`),
+        bash(
+          `bun --no-env-file ${old}/github/scripts/github.ts task actualize 42 --assignment`,
+        ),
+      ),
+      turn(
+        1,
+        "/repo",
+        bash(`bun --no-env-file ${old}/spec/scripts/spec-red.ts --help`),
+        bash("bun --no-env-file node_modules/.bin/elves spec-red"),
+      ),
+      turn(1, "/repo", skill("elves:est"), read(`${old}/est/SKILL.md`)),
+    ]);
+    const u = summary([scanUsage(file)], {
+      commands: {
+        actuals: ["fact"],
+        "ci-wait": ["pr"],
+        github: ["epic refresh"],
+        "test-red": [""],
+      },
+      refs: ["actuals/SKILL.md"],
+    });
+    expect(Object.keys(u.calls).sort()).toEqual([
+      "actuals fact",
+      "ci-wait pr",
+      "github epic refresh",
+      "test-red",
+    ]);
+    expect(u.unknown).toEqual([]);
+    expect(u.idle).toEqual([]);
+    expect(u.reads).toEqual({ "actuals/SKILL.md": 2 });
+  });
+
+  it("`actuals usage` называет команды без вызовов за период", () => {
     const github = "~/.agents/skills/github/scripts/github.ts";
     const file = session(dir, "44444444-0000-4000-8000-000000000845", [
       turn(40, "/repo", bash(`bun --no-env-file ${github} task close 845`)), // до периода
@@ -322,50 +374,53 @@ describe("Отчёт использования флоу — что из ком�
         1,
         "/repo",
         bash(
-          "bun --no-env-file ~/.agents/skills/est/scripts/est.ts usage --help",
+          "bun --no-env-file ~/.agents/skills/actuals/scripts/actuals.ts usage --help",
         ),
       ), // справка — тоже вызов
       turn(
         1,
         "/repo",
         bash(
-          "bun --no-env-file ~/.agents/skills/est/scripts/est.ts estimate 42",
+          "bun --no-env-file ~/.agents/skills/actuals/scripts/actuals.ts estimate 42",
         ),
       ), // команды нет в --help
       turn(1, "/repo", skill("github")),
     ]);
     const u = summary([scanUsage(file)]);
     expect(u.idle).toEqual([
+      "actuals fact",
       "elves check",
       "elves install",
-      "est fact",
       "github task close",
       "github task new",
       "slot",
     ]);
     expect(u.unread).toEqual(["docs/testing.md", "github/reference.md"]);
-    expect(u.unknown).toEqual(["est estimate"]);
+    expect(u.unknown).toEqual(["actuals estimate"]);
     const lines = usageTable(u, "o/r");
-    expect(cells(lines, "  est estimate (not in --help)")).toEqual([
-      "est estimate (not in --help)",
+    expect(cells(lines, "  actuals estimate (not in --help)")).toEqual([
+      "actuals estimate (not in --help)",
       "1",
       "0",
       "0",
     ]);
     expect(lines).toContain(
-      "  commands: elves check, elves install, est fact, github task close, github task new, slot",
+      "  commands: actuals fact, elves check, elves install, github task close, github task new, slot",
     );
     expect(lines).toContain(
       "  references: docs/testing.md, github/reference.md",
     );
   });
 
-  it("`est usage` считает чтения справок флоу", () => {
+  it("`actuals usage` считает чтения справок флоу", () => {
     const home = path.join(dir, "home");
-    const clone = path.join(dir, "clone"); // клон Эльфов: в нём есть скилл est
+    const clone = path.join(dir, "clone"); // клон Эльфов: в нём есть скилл ci-wait
     const proj = path.join(dir, "proj");
-    mkdirSync(path.join(clone, "skills", "est"), { recursive: true });
-    writeFileSync(path.join(clone, "skills", "est", "SKILL.md"), "# est\n");
+    mkdirSync(path.join(clone, "skills", "ci-wait"), { recursive: true });
+    writeFileSync(
+      path.join(clone, "skills", "ci-wait", "SKILL.md"),
+      "# ci-wait\n",
+    );
     const universe: Universe = {
       commands: {},
       refs: [
@@ -458,7 +513,7 @@ describe("Отчёт использования флоу — что из ком�
    * Скиллы Elves в Claude Code — скиллы плагина `elves:<имя>` (#860), а справки читаются по пути ссылки плагина
    * `~/.claude/skills/elves`: вызов и чтение — те же, что прежде у скилла `<имя>` и `~/.agents/skills`.
    */
-  it("`est usage` считает вызов скилла плагина elves:<имя> и чтение справки по ссылке плагина", () => {
+  it("`actuals usage` считает вызов скилла плагина elves:<имя> и чтение справки по ссылке плагина", () => {
     const home = path.join(dir, "home");
     const proj = path.join(dir, "proj");
     const universe: Universe = {
@@ -498,7 +553,7 @@ describe("Отчёт использования флоу — что из ком�
   });
 
   /** Справка с `paths:` — правило Claude Code (#846): грузится с подходящим файлом, чтения в транскрипте нет. */
-  it("`est usage` не называет кандидатом справку с paths: — она грузится правилом Claude Code, без чтения", () => {
+  it("`actuals usage` не называет кандидатом справку с paths: — она грузится правилом Claude Code, без чтения", () => {
     const docs = fileURLToPath(new URL("../../../docs", import.meta.url));
     expect(ruleRefs(docs)).toContain("docs/testing.md");
     expect(ruleRefs(docs)).not.toContain("docs/prompt-cache.md");
@@ -512,7 +567,7 @@ describe("Отчёт использования флоу — что из ком�
     ]);
   });
 
-  it("`est usage` считает обходы по списку защитного хука", () => {
+  it("`actuals usage` считает обходы по списку защитного хука", () => {
     const file = session(dir, "77777777-0000-4000-8000-000000000845", [
       turn(
         1,
@@ -592,7 +647,7 @@ describe("Отчёт использования флоу — что из ком�
     ).toEqual(["test-shard", "ci-last-green"]);
     expect(
       readFileSync(
-        path.join(root, "tests/capabilities/est/usage.md"),
+        path.join(root, "tests/capabilities/actuals/usage.md"),
         "utf8",
       ).replace(/\s+/g, " "),
     ).toContain("или CI (`test-shard`, `ci-last-green`)");
