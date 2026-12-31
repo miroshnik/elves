@@ -500,6 +500,13 @@ function reason(e: unknown) {
   );
 }
 
+/** The Elves at src is a git checkout — a clone; the packages bunx and npm unpack have no `.git`. */
+const isCheckout = (src: string) => existsSync(path.join(src, ".git"));
+
+/** The command that runs a clone's Elves from any directory. */
+const cloneRun = (clone: string) =>
+  `bun --no-env-file ${shWord(path.join(clone, "bin/elves.ts"))}`;
+
 const short = (sha: string | null | undefined) =>
   sha ? sha.slice(0, 7) : null;
 
@@ -512,7 +519,7 @@ const short = (sha: string | null | undefined) =>
  * spec is a version, `npm i -g` has no package.json above it at all.
  */
 function sourceSha(src: string) {
-  if (existsSync(path.join(src, ".git"))) {
+  if (isCheckout(src)) {
     try {
       return git(src, "rev-parse", "HEAD");
     } catch {
@@ -562,7 +569,7 @@ function ownPackage(src: string): {
  * repository's version 0.0.0 — `pack` sets the release version only in CI) — null.
  */
 function npmRelease(src: string): string | null {
-  if (existsSync(path.join(src, ".git"))) return null;
+  if (isCheckout(src)) return null;
   const { name, version } = ownPackage(src);
   return name === PACKAGE && typeof version === "string"
     ? releaseTag(version)
@@ -650,7 +657,7 @@ const repoUrl = () =>
  * @returns the restarted process's code; null — work here
  */
 function toRelease(argv: string[]): number | null {
-  const clone = existsSync(path.join(SRC, ".git"));
+  const clone = isCheckout(SRC);
   if (
     clone &&
     (argv[0] !== "check" || !argv.includes("--hook") || process.env[LAUNCHED])
@@ -941,9 +948,7 @@ function machineInstall(home: string): Manifest & { clone?: string } {
   if (st?.isDirectory()) return readManifest(dst);
   if (!st?.isSymbolicLink()) return {};
   const to = path.resolve(path.dirname(dst), readlinkSync(dst));
-  return existsSync(to) && !existsSync(path.join(to, ".git"))
-    ? {}
-    : { clone: to };
+  return existsSync(to) && !isCheckout(to) ? {} : { clone: to };
 }
 
 /**
@@ -2753,7 +2758,7 @@ function checkLink(home: string, clone: string): Result {
  */
 function unreleased(clone: string): string[] {
   if (!isElvesClone(projectRoot())) return [];
-  const cmd = `release it: bun --no-env-file ${path.join(clone, "bin/elves.ts")} release`;
+  const cmd = `release it: ${cloneRun(clone)} release`;
   try {
     const last = releases("origin", clone).at(-1);
     if (!last) return [`  not in a release: no releases yet — ${cmd}`];
@@ -3592,7 +3597,7 @@ function updateLink(clone: string) {
  * @param preview `--dry-run`: show the tag and the list, create nothing
  */
 function releaseCmd(preview: boolean) {
-  if (!existsSync(path.join(SRC, ".git")))
+  if (!isCheckout(SRC))
     return (
       warn(
         "release — only from an Elves clone: bun <clone>/bin/elves.ts release",
@@ -3694,7 +3699,7 @@ function pack(tag: string | undefined): number {
       ),
       2
     );
-  if (!existsSync(path.join(SRC, ".git")))
+  if (!isCheckout(SRC))
     return (
       warn(
         "pack — only from an Elves checkout: bun <checkout>/bin/elves.ts pack <tag>",
@@ -3821,7 +3826,8 @@ const MERGE_HINT = (language: string) =>
 /**
  * No permission to write — usually an agent's sandbox: Claude Code's refuses writes to `.claude/skills`.
  * Instead of a stack — what was refused and the same command for the owner's terminal: the install order
- * (`installPlugin`) lets a repeat run finish it. Not a permission error — false, the caller handles it.
+ * (`installPlugin`) lets a repeat run finish it. From a clone it is the clone's command: bunx runs a release — it
+ * installs other code and refuses `--link`. Not a permission error — false, the caller handles it.
  * @returns the error was reported
  */
 function denied(e: unknown, argv: string[], global: boolean) {
@@ -3834,7 +3840,7 @@ function denied(e: unknown, argv: string[], global: boolean) {
       ? `~${file.slice(home.length)}`
       : path.relative(projectRoot(), file);
   warn(
-    `${argv[0]}: no permission to write ${shown} (${err.code}) — an agent's sandbox? Run the same command in your own terminal, a repeat run finishes it: ${RUN} ${argv.join(" ")}`,
+    `${argv[0]}: no permission to write ${shown} (${err.code}) — an agent's sandbox? Run the same command in your own terminal, a repeat run finishes it: ${isCheckout(SRC) ? cloneRun(SRC) : RUN} ${argv.join(" ")}`,
   );
   return true;
 }
@@ -3948,7 +3954,7 @@ export async function main(argv: string[]): Promise<number> {
     }
   }
   const linkMode = flags.includes("--link");
-  if (linkMode && (!global || !existsSync(path.join(SRC, ".git")))) {
+  if (linkMode && (!global || !isCheckout(SRC))) {
     warn(
       "--link — only with -g and only from an Elves clone: a project keeps the package version, not a link to a local clone",
     );

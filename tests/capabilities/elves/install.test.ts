@@ -354,8 +354,8 @@ describe("Отказ в записи посреди установки — по�
     unprivilegedOwns(skillsDir()),
     chmodSync(skillsDir(), 0o555)
   );
-  const install = (args: string[]) =>
-    elves(sb, ["install", ...args], { unprivileged: true });
+  const install = (args: string[], bin = BIN) =>
+    elves(sb, ["install", ...args], { bin, unprivileged: true });
   const update = () => elves(sb, ["update", "-g"], { unprivileged: true });
   beforeEach(
     () => (
@@ -366,13 +366,38 @@ describe("Отказ в записи посреди установки — по�
   // каталог без права записи не удалить — права возвращаются до уборки песочницы
   afterEach(() => existsSync(skillsDir()) && chmodSync(skillsDir(), 0o755));
 
-  it("нет права писать в ~/.claude/skills — install -g: код 2, строка с путём и командой для своего терминала, без стека", () => {
+  it("нет права писать в ~/.claude/skills — install -g из пакета: код 2, строка с путём и командой bunx для своего терминала, без стека", () => {
+    const dir = path.join(tmp, "npm");
+    const bin = npmPackage(dir, src.dir, VERSION, src.sha);
+    unprivilegedOwns(dir);
     lock();
-    const r = install(["-g"]);
+    const r = install(["-g"], bin);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("~/.claude/skills/elves");
-    expect(r.stderr).toContain("bunx @miroshnik/elves install -g");
+    expect(r.stderr).toContain(": bunx @miroshnik/elves install -g\n");
     expect(r.stderr).not.toMatch(/\n\s+at /);
+  });
+
+  it("install -g --link из клона без права записи называет команду этого же клона, а не bunx: в своём терминале она доводит установку", () => {
+    const clone = elvesPackage(path.join(tmp, "клон Эльфов"));
+    unprivilegedOwns(clone.dir);
+    lock();
+    const r = install(["-g", "--link"], clone.bin);
+    expect(r.code).toBe(2);
+    expect(r.stderr).not.toContain("bunx");
+    const command = /a repeat run finishes it: (.+)\n/.exec(r.stderr)?.[1];
+    chmodSync(skillsDir(), 0o755);
+    // свой терминал открыт в любом каталоге, не в клоне
+    const repeat = spawnSync("sh", ["-c", command ?? "exit 1"], {
+      cwd: home,
+      env,
+      encoding: "utf8",
+    });
+    expect({ code: repeat.status, stderr: repeat.stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    expect(realpathSync(pluginRoot(home))).toBe(realpathSync(clone.dir));
   });
 
   it("обрыв посреди копии: манифест уже в каталоге плагина, файлов флоу нет — повтор признаёт каталог своим и доводит установку", () => {
@@ -391,14 +416,16 @@ describe("Отказ в записи посреди установки — по�
     expect(snapshot(home)).toEqual(whole);
   });
 
-  it("update -g: нет права писать в ~/.claude/skills — код 2, та же строка с командой update -g", () => {
+  it("update -g: нет права писать в ~/.claude/skills — код 2, та же строка с командой update -g: из клона — его", () => {
     install(["-g"]);
     rmSync(path.join(skillsDir(), "elves"), { recursive: true });
     chmodSync(skillsDir(), 0o555);
     const r = update();
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("~/.claude/skills/elves");
-    expect(r.stderr).toContain("bunx @miroshnik/elves update -g");
+    expect(r.stderr).toMatch(
+      /: bun --no-env-file \S.*\/bin\/elves\.ts'? update -g\n/,
+    );
   });
 
   it("копию, которая уже совпадает, установка не переписывает: ~/.claude/skills без права записи не мешает повтору без изменений", () => {
