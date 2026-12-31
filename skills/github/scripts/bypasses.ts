@@ -27,7 +27,7 @@ export interface Bypass {
 
 /** Waiting for checks — the same reason for both watch commands. */
 const WAIT =
-  "CI and the deploy are waited for by ci-wait as a background command (run_in_background): the PR head's checks, the base's required checks and the workflows of the PR, with a timeout and an outcome; its completion wakes the session — `merged <N>` after the merge, `status <sha>` for a commit";
+  "CI and the deploy are waited for by ci-wait as a background command (run_in_background): the PR head's checks, the base's required checks and the workflows of the PR, with a timeout and an outcome; its completion wakes the session — `merged <N>` after the merge, `status <sha>` for a commit, `run <id>` for one Actions run: started by hand, on a schedule or re-run";
 
 export const BYPASSES: Bypass[] = [
   {
@@ -46,8 +46,8 @@ export const BYPASSES: Bypass[] = [
   },
   {
     rule: "Bash(gh run watch *)",
-    use: "bash {wait-ci} pr <N>",
-    reason: `${WAIT}; gh run watch sees one Actions run, not the host's statuses`,
+    use: "bash {wait-ci} run {n}",
+    reason: `${WAIT}; gh run watch has no timeout, and a PR's CI is \`pr <N>\`: one run isn't all its checks`,
   },
   {
     rule: "Bash(gh pr checks *)",
