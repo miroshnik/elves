@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import { markdownLines } from "../../../skills/github/scripts/markdown.ts";
 import { invariant } from "../../../skills/spec/scripts/harness.ts";
-import { flowDocs } from "../../lib/documents.ts";
+import { decisionDocs, flowDocs } from "../../lib/documents.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 
 setDefaultTimeout(SPAWN_TIMEOUT);
@@ -94,19 +94,6 @@ describe("`git blame` показывает авторов кода, а не пе
     }
   });
 });
-
-interface Doc {
-  file: string;
-  text: string;
-}
-
-/** Описания тем и разделов спеки: `bun fmt` форматирует и их. */
-const decisionDocs = (): Doc[] =>
-  readdirSync(path.join(ROOT, "tests"), { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => `tests/${f}`)
-    .filter((file) => existsSync(path.join(ROOT, file)))
-    .map((file) => ({ file, text: read(file) }));
 
 const ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
 /** Inline-код: открывающие кавычки, тело и столько же закрывающих. */

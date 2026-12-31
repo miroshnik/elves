@@ -1,6 +1,7 @@
 /**
- * Документы флоу для стандартов документов: что ставит install и README — путь от корня и текст. Без процессов: тест,
- * который читает только документы, не получает таймаут запуска процессов. Не спека — в документацию не попадает.
+ * Документы для стандартов документов: что ставит install, README и файлы решений — путь от корня и текст, и счёт слов.
+ * Без процессов: тест, который читает только документы, не получает таймаут запуска процессов. Не спека — в документацию
+ * не попадает.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -25,3 +26,24 @@ export function flowDocs(root = ROOT): { file: string; text: string }[] {
     (file) => ({ file, text: readFileSync(path.join(root, file), "utf8") }),
   );
 }
+
+/** Файлы решений — md тем и разделов спеки, `tests/<корень>/<тема>/*.md`: путь от корня и текст. */
+export function decisionDocs(root = ROOT): { file: string; text: string }[] {
+  return ["capabilities", "architecture", "standards"]
+    .filter((kind) => existsSync(path.join(root, "tests", kind)))
+    .flatMap((kind) =>
+      readdirSync(path.join(root, "tests", kind)).flatMap((topic) =>
+        readdirSync(path.join(root, "tests", kind, topic))
+          .filter((f) => f.endsWith(".md"))
+          .map((f) => `tests/${kind}/${topic}/${f}`),
+      ),
+    )
+    .map((file) => ({
+      file,
+      text: readFileSync(path.join(root, file), "utf8"),
+    }));
+}
+
+/** Слова файла — всё, что между пробелами, как `wc -w`: в контекст попадает весь файл, блоки кода и frontmatter тоже. */
+export const wordsOf = (text: string): number =>
+  text.split(/\s+/).filter(Boolean).length;
