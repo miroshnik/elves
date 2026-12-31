@@ -18,7 +18,7 @@ const SCRIPT = fileURLToPath(
 );
 /** Команды флоу в причине запрета — как их печатает хук: агент запускает их как есть. */
 const GITHUB = `bun --no-env-file ${SCRIPT}`;
-const WAIT_CI = `bash ${fileURLToPath(new URL("../../../skills/ci-wait/scripts/wait-ci.sh", import.meta.url))}`;
+const CI_WAIT = `bash ${fileURLToPath(new URL("../../../skills/ci-wait/scripts/ci-wait.sh", import.meta.url))}`;
 
 // чекаут сессии (acme/shop), чекаут другого репозитория (acme/site) и каталог без origin на GitHub
 const tmp = tmpDir();
@@ -120,24 +120,24 @@ describe("Обход команды флоу хук PreToolUse запрещае�
     );
   });
 
-  it("отказ хука на gh run watch называет wait-ci run", () => {
+  it("отказ хука на gh run watch называет ci-wait run", () => {
     expect(reasonOf("gh run watch -i 10 1234567 --exit-status")).toEndWith(
-      `Run instead: ${WAIT_CI} run 1234567`,
+      `Run instead: ${CI_WAIT} run 1234567`,
     );
     const bare = reasonOf("gh run watch");
-    expect(bare).toEndWith(`Run instead: ${WAIT_CI} run <N>`);
+    expect(bare).toEndWith(`Run instead: ${CI_WAIT} run <N>`);
     // запуск — не все чеки PR: причина называет и команду для PR
     expect(bare).toContain("a PR's CI is `pr <N>`");
   });
 
-  it("`gh run watch` хук запрещает и называет `wait-ci`", () => {
+  it("`gh run watch` хук запрещает и называет `ci-wait`", () => {
     const run = reasonOf("gh run watch 1234567 --exit-status");
     expect(run).toContain(
       "ci-wait as a background command (run_in_background)",
     );
-    expect(run).toEndWith(`Run instead: ${WAIT_CI} run 1234567`);
+    expect(run).toEndWith(`Run instead: ${CI_WAIT} run 1234567`);
     expect(reasonOf("gh pr checks 57 --watch --interval 10")).toEndWith(
-      `Run instead: ${WAIT_CI} pr 57`,
+      `Run instead: ${CI_WAIT} pr 57`,
     );
     // без --watch — разовое чтение чеков, не ожидание
     expect(reasonOf("gh pr checks 57")).toBeNull();
@@ -156,7 +156,7 @@ describe("Обход команды флоу хук PreToolUse запрещае�
       `${GITHUB} task show 42`,
     );
     expect(reasonOf("echo `gh pr checks 57 --watch`")).toEndWith(
-      `${WAIT_CI} pr 57`,
+      `${CI_WAIT} pr 57`,
     );
     expect(reasonOf("ls -la; gh issue edit 42 --body-file body.md")).toContain(
       `${GITHUB} task edit 42 --replace`,
@@ -234,11 +234,11 @@ const CASES: Record<
     pass: ["gh issue edit 7 --add-label bug"],
   },
   "Bash(gh run watch *)": {
-    deny: [{ call: "gh run watch", use: `${WAIT_CI} run <N>` }],
+    deny: [{ call: "gh run watch", use: `${CI_WAIT} run <N>` }],
     pass: ["gh run watch 1 --repo acme/site"],
   },
   "Bash(gh pr checks *)": {
-    deny: [{ call: "gh pr checks --watch", use: `${WAIT_CI} pr <N>` }],
+    deny: [{ call: "gh pr checks --watch", use: `${CI_WAIT} pr <N>` }],
     pass: ["gh pr checks 7 --required"],
   },
 };

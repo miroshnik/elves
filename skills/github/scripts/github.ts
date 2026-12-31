@@ -17,13 +17,13 @@
  *                          "In progress" pins the task to the session — another task in the same session is refused
  *                          with the question whether to queue it
  *   github task drop     — close without doing it and remove from the project
- *   github task actualize — after the merge, in parallel with the deploy: the epic refresh's mechanics and the
- *                          subagent's prompt (or "not needed"); --assignment — the subagent's whole assignment
  *   github task close    — after the merge and the deploy: the actual, "Done", the epic and the milestone, the task's
  *                          stacks (task-env) and the task's merged branches removed
  *   github task queue    — the dispatcher's ready tasks with the prompts of their executors (subagents);
  *                          --assignment — an executor's whole assignment (--session — the prompt of an app executor
  *                          session, printed by the dispatcher); --watch — the background watch of one executor
+ *   github epic refresh  — after the merge, in parallel with the deploy: the epic refresh's mechanics and the
+ *                          subagent's prompt (or "not needed"); --assignment — the subagent's whole assignment
  *   github pr labels    — decision labels for the task from "Closes #N" by the PR diff, for its epic — the union
  *   github pr premerge   — before the merge: the default branch moved after the PR's CI — typecheck and test:standards on
  *                          the merge with it
@@ -308,7 +308,7 @@ export interface Io {
   /** A pause before re-reading (GitHub doesn't show additions right away); in tests — no waiting. */
   sleep?: (ms: number) => void;
   /**
-   * A subprocess (`est`, `git` of `task close`) — an external edge: replaced in tests; `env` — variables on top of the
+   * A subprocess (`actuals`, `git` of `task close`) — an external edge: replaced in tests; `env` — variables on top of the
    * process's.
    */
   run?: (
@@ -628,7 +628,7 @@ export const Q = {
     }
   }
 }`,
-  // The epic refresh (task actualize): the text, links and milestone of the epic and of each of its open tasks; task
+  // `epic refresh`: the text, links and milestone of the epic and of each of its open tasks; task
   // close — the refresh's report among the epic's comments
   TaskText: `query TaskText($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -996,7 +996,7 @@ const LANGUAGE_COMMANDS = [
   "task answer",
   "task start",
   "task status",
-  "task actualize",
+  "epic refresh",
   "task close",
   "task finish",
   "pr labels",
@@ -1181,7 +1181,7 @@ const WORST: CheckBucket[] = ["fail", "cancel", "pending", "skipping", "pass"];
  * skipping; cancelled — cancel; any other conclusion — fail. Reruns of one name — the last check-run of each app (the
  * largest `databaseId`), not the best one and not the order of the response; several apps — the worst of their states.
  * A commit status — GitHub already keeps the latest of a context: success — pass, pending and expected — pending,
- * otherwise fail. The copy — `CHECK_STATES` in ci-wait's `wait-ci.sh` (REST check-runs): both answer by one table,
+ * otherwise fail. The copy — `CHECK_STATES` in ci-wait's `ci-wait.sh` (REST check-runs): both answer by one table,
  * `tests/standards/scripts/check-run-state`.
  */
 export function checkStates(nodes: Any[]): Map<string, CheckBucket> {
@@ -3026,7 +3026,7 @@ function pinFile(io: Io): string | null {
 }
 
 /**
- * The session pin: `owner/repo#N` — the task, anything else — not a pin. est has the same parse: github imports no other
+ * The session pin: `owner/repo#N` — the task, anything else — not a pin. actuals has the same parse: github imports no other
  * skill (tests/standards/scripts/skill-imports, tests/standards/scripts/session-pin).
  */
 export function sessionPin(
@@ -3106,13 +3106,13 @@ function pinTask(
   if (runs === task) return;
   if (handedOut(io, slug).some((h) => h.number === number)) {
     return io.out(
-      `○ #${number} is handed out to an executor of this session — not pinned: the executor is a subagent with the session's id, est links the work by «${N.subagentPrompt.task} #${number}» in the assignment`,
+      `○ #${number} is handed out to an executor of this session — not pinned: the executor is a subagent with the session's id, actuals links the work by «${N.subagentPrompt.task} #${number}» in the assignment`,
     );
   }
   if (runs) throw anotherTask(runs, file, slug, number, epic);
   if (isDispatcher(io)) {
     return io.out(
-      `○ dispatcher session: #${number} isn't pinned — its executor is a subagent with the session's id, est links the work by «${N.subagentPrompt.task} #${number}» in the assignment`,
+      `○ dispatcher session: #${number} isn't pinned — its executor is a subagent with the session's id, actuals links the work by «${N.subagentPrompt.task} #${number}» in the assignment`,
     );
   }
   const created = (f: string, text: string) => {
@@ -3129,7 +3129,7 @@ function pinTask(
   created(path.join(path.dirname(file), ".gitignore"), "*\n");
   if (created(file, pinLine(slug, number))) return;
   const now = pinnedTask(io)!;
-  // not a pin — the session is free for est too: the file takes the task
+  // not a pin — the session is free for actuals too: the file takes the task
   if (!now.task) {
     writeFileSync(file, pinLine(slug, number));
     return io.out(
@@ -3145,7 +3145,7 @@ function pinTask(
 /**
  * The dispatcher marker — `<config directory>/dispatchers/<session id>` with the queue command (`task queue`): the
  * session hands tasks out to background subagents, and they share its id — a pin would refuse the second executor and
- * give est the whole session as one task. The session isn't identified — null.
+ * give actuals the whole session as one task. The session isn't identified — null.
  */
 function dispatcherFile(io: Io): string | null {
   const id = io.env["CLAUDE_CODE_SESSION_ID"];
@@ -4399,18 +4399,18 @@ function templateStart(pick: (n: Names) => string): RegExp {
 }
 
 /**
- * The flow's own comments — task show prints them in one line without the text (#651), by the kind: est's actual and
+ * The flow's own comments — task show prints them in one line without the text (#651), by the kind: the actual of `actuals` and
  * its estimate of old tasks (its `<!-- fact {…} -->` and `<!-- est {…} -->` markers: a human's «Estimate: …» isn't
- * one; est no longer estimates, #835, but the old comments stay on the tasks), the epic refresh's report and the
+ * one; actuals no longer estimates, #835, but the old comments stay on the tasks), the epic refresh's report and the
  * script's fixes, task close's «closed by PR».
  */
 const FLOW_COMMENTS: [kind: string, re: RegExp][] = [
   ["estimate", /<!--\s*est\s+\{/],
   ["actual", /<!--\s*fact\s+\{/],
-  ["epic refresh report", templateStart((n) => n.actualize.report)],
+  ["epic refresh report", templateStart((n) => n.epicRefresh.report)],
   [
     "epic refresh, the script's fixes",
-    templateStart((n) => n.actualize.mechanics),
+    templateStart((n) => n.epicRefresh.mechanics),
   ],
   ["closed by PR", templateStart((n) => n.comments.closedByPr)],
 ];
@@ -4744,7 +4744,7 @@ export function answerInBody(
     throw new GhError(
       `#${number}: question ${k} is already answered (✅) — a changed answer: task edit ${number} --replace "<old>" "<new>"`,
     );
-  const reply = `**${N.est.answer}:** ${text}`;
+  const reply = `**${N.actuals.answer}:** ${text}`;
   lines[question.first] = lines[question.first]!.replace(
     /^(\d+\.\s+)/,
     `$1${auto ? N.autoAnswer : "✅"} `,
@@ -4764,7 +4764,7 @@ export function answerInBody(
 
 /**
  * The answer at question k of the questions section, in place of rewriting the description by hand: ✅ (with --auto —
- * `autoAnswer`) after the item's number and «**Answer:** …» (`est.answer`: est strips it from the description size) at
+ * `autoAnswer`) after the item's number and «**Answer:** …» (`actuals.answer`: actuals strips it from the description size) at
  * its end — on the same line for a one-line item, otherwise on a line of its own; the numbering doesn't change, the
  * rest of the description stays as is. No open questions left — the questions label is removed. An answered question
  * is refused: a changed answer — `task edit --replace` (#670).
@@ -5098,7 +5098,7 @@ export interface QueueFilter {
 /** Executors at once without the slot skill: `slot` lets two heavy runs through, a third executor writes code meanwhile. */
 export const QUEUE_EXECUTORS = 3;
 
-/** The slot script next to the skill — laid out like est (`../slot/scripts/slot.ts`). */
+/** The slot script next to the skill — laid out like actuals (`../slot/scripts/slot.ts`). */
 const slotScript = (io: Io) =>
   io.env["ELVES_SLOT_SCRIPT"] ??
   path.resolve(import.meta.dir, "../../slot/scripts/slot.ts");
@@ -5228,7 +5228,7 @@ const EXECUTOR_AGENT =
   'the plugin\'s agent elves:executor (Agent with subagent_type: "elves:executor" — its own worktree, in the background)';
 
 /**
- * The executor's prompt: the task first (`est` links the subagent's work by it), the whole assignment — from the script;
+ * The executor's prompt: the task first (`actuals` links the subagent's work by it), the whole assignment — from the script;
  * `main` — past the batch (`--main`): a bug on red main the open release waits for (#886).
  */
 function executorPrompt(
@@ -5856,7 +5856,7 @@ function rebuildRelease(
   return { ...release, body };
 }
 
-/** The spec-diff script next to the skill — laid out like est (`../spec/scripts/spec-diff.ts`). */
+/** The spec-diff script next to the skill — laid out like actuals (`../spec/scripts/spec-diff.ts`). */
 const specDiffScript = (io: Io) =>
   io.env["ELVES_SPEC_DIFF"] ??
   path.resolve(import.meta.dir, "../../spec/scripts/spec-diff.ts");
@@ -6529,8 +6529,8 @@ export function cmdBatchRelease(io: Io, slug: string, named?: string): number {
   // the epic refresh — the release's, not each executor's (#676): one per epic of the batch's tasks, in the same turn as
   // the deploy wait; task close of each — after both, its refusal waits for its epic's report
   const closing = (pr: number, tasks: number[]) =>
-    `where the merge deploys — bash ${WAIT_CI} merged ${pr} as a background command; in the same turn — the epic refresh, one per epic of the batch's tasks: ` +
-    `${script} task actualize ${tasks.join(" ")} — it groups them by epic and prints each epic's subagent prompt (a background subagent each, a fresh context); ` +
+    `where the merge deploys — bash ${CI_WAIT} merged ${pr} as a background command; in the same turn — the epic refresh, one per epic of the batch's tasks: ` +
+    `${script} epic refresh ${tasks.join(" ")} — it groups them by epic and prints each epic's subagent prompt (a background subagent each, a fresh context); ` +
     `after the deploy and the refreshes' reports — task close of each task of the batch, GitHub closed them by the release's «Closes»: ` +
     `${tasks.map((n) => `${script} task close ${n}`).join("; ")} — the batch branch ${batch} goes with them (while a live executor's PR is into it — kept, the dispatcher's task queue deletes it later)`;
   // outside auto the release's merge is the owner's «yes» too (#667): the dispatcher's request is the work's scope
@@ -6538,7 +6538,7 @@ export function cmdBatchRelease(io: Io, slug: string, named?: string): number {
     ? ""
     : "the owner's «yes» (the project is without auto) — then ";
   const steps = (pr: number, tasks: number[]) =>
-    `Next: the release PR ${link(pr)} — its checks: bash ${WAIT_CI} pr ${pr} as a background command; PASS — ${script} pr premerge ${pr}, code 0 — ${yes}gh pr merge ${pr} --rebase as a separate call. ` +
+    `Next: the release PR ${link(pr)} — its checks: bash ${CI_WAIT} pr ${pr} as a background command; PASS — ${script} pr premerge ${pr}, code 0 — ${yes}gh pr merge ${pr} --rebase as a separate call. ` +
     `FAIL, or pr premerge ❌ (code 1 — the release is red by it) — ${script} batch release --repo ${slug} again: it names the guilty task and prints its fix in the batch, the release PR stays open. ` +
     `After the merge: ${script} batch release --repo ${slug} again — it removes the batch executors' worktrees and branches and prints the closing steps; ` +
     `the dispatcher goes on — task queue at once: it starts the next batch from the merged ${base} (a group — only from its tasks still open; nothing left — no new batch), and the live executors' PRs go into it (their pr premerge moves them); ` +
@@ -7681,7 +7681,7 @@ export function cmdTaskAssignment(
       : "",
     script: `bun --no-env-file ${import.meta.path}`,
     taskEnv: `bun --no-env-file ${taskEnvScript(io)}`,
-    waitCi: `bash ${WAIT_CI}`,
+    ciWait: `bash ${CI_WAIT}`,
     inProgress: N.status.inProgress,
     done: N.lastLine.done,
     questions: N.sections.questions,
@@ -7772,7 +7772,7 @@ export function cmdTaskAssignment(
   return 0;
 }
 
-function actualizeChecks(): string[] {
+function refreshChecks(): string[] {
   const file = path.resolve(import.meta.dir, "../reference.md");
   const m = existsSync(file)
     ? /Five checks:\n\n([\s\S]*?)\n\nWhat was fixed/.exec(
@@ -7804,7 +7804,7 @@ const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
  * The items of the issue's questions section ("## Questions" in any language of the dictionary, up to the next section
  * or a thematic break): the number, the first line, all the item's non-empty lines and whether it is answered — ✅ at
  * the start of its answer (`ANSWER_MARK_RE`); `first` and `last` — the indexes of the item's first and last non-empty
- * line in the description's lines. `task actualize` removes the questions label from a task without open ones, `task
+ * line in the description's lines. `epic refresh` removes the questions label from a task without open ones, `task
  * show` names them, `task answer` puts the answer into the item.
  */
 function questionItems(body: string): {
@@ -7939,7 +7939,7 @@ function refreshMechanics(
       `+ #${t.number}: blocked by ${done.map((b) => `${blockerRef(slug, b)} (${b.state === "CLOSED" ? "closed" : "merged"})`).join(", ")} removed`,
     );
     fixes.push(
-      locale.fill(N.actualize.unblocked, {
+      locale.fill(N.epicRefresh.unblocked, {
         task: t.number,
         blockers: done.map((b) => blockerRef(slug, b)).join(", "),
       }),
@@ -7957,7 +7957,7 @@ function refreshMechanics(
     for (const l of labels) {
       io.out(`+ #${t.number}: label ${q(l.name)} removed — no open questions`);
       fixes.push(
-        locale.fill(N.actualize.unlabeled, { task: t.number, label: l.name }),
+        locale.fill(N.epicRefresh.unlabeled, { task: t.number, label: l.name }),
       );
     }
   }
@@ -7978,14 +7978,14 @@ function refreshMechanics(
       "state=closed",
     ]);
     io.out(`+ milestone ${q(m.title)} closed: no open tasks left`);
-    fixes.push(locale.fill(N.actualize.milestone, { title: m.title }));
+    fixes.push(locale.fill(N.epicRefresh.milestone, { title: m.title }));
   }
   if (!fixes.length) return;
   mutate(io, {
     op: "AddComment",
     input: {
       subjectId: r.epic.id,
-      body: locale.fill(N.actualize.mechanics, {
+      body: locale.fill(N.epicRefresh.mechanics, {
         number: r.numbers.join(", #"),
         fixes: fixes.join("; "),
       }),
@@ -8009,7 +8009,7 @@ function linkCopies(
 ): { number: number; line: string }[] {
   const subs = new Set(epic.subIssues.map((x) => x.number));
   const words = locale
-    .every((n) => n.actualize.linkWords)
+    .every((n) => n.epicRefresh.linkWords)
     .flatMap((w) => w.split("|"))
     .map((w) => w.trim())
     .filter(Boolean)
@@ -8067,7 +8067,7 @@ const fileLine = (f: PrFile) =>
   `- ${f.path} (${f.changeType === "MODIFIED" ? "" : `${f.changeType.toLowerCase()}, `}+${f.additions} −${f.deletions})`;
 /** An issue's description in the assignment — in a fence: its headings don't mix with the assignment's. */
 const textBlock = (body: string) =>
-  body ? `~~~~markdown\n${body}\n~~~~` : N.actualize.noBody;
+  body ? `~~~~markdown\n${body}\n~~~~` : N.epicRefresh.noBody;
 
 /**
  * What a task shipped: its merged PRs — the linked ones, otherwise found by the task branch or «Closes #N» (into a batch
@@ -8107,20 +8107,20 @@ function shippedBy(
 /**
  * The epic refresh — right after the merge, in parallel with the deploy: the refresh doesn't depend on the deploy. The
  * command does the mechanics itself (`refreshMechanics`) and prints the subagent's prompt — two lines: «Task #N (epic
- * #M)» (`subagentPrompt.task` and the number: est ties the subagent's work to the task by it) and the command of its
+ * #M)» (`subagentPrompt.task` and the number: actuals ties the subagent's work to the task by it) and the command of its
  * whole assignment. The assignment (`--assignment`, read-only) is the subagent's first call: the texts of the epic and
  * its open tasks and the PR files run to tens of KB, and the session at peak context would copy them into the subagent
  * call as output tokens. In it — the task and its PR with its files, the epic and its open tasks with their texts, the
  * copies of links and the answers in comments the script found, the checks by meaning quoted from reference.md as is,
  * what may be changed and the answer form; under each open task — where a repeat finding of check 5 goes, by its Status
- * and open PR (#636); in the project language (the `actualize` keys). No epic, or no open tasks in it besides this one
+ * and open PR (#636); in the project language (the `epicRefresh` keys). No epic, or no open tasks in it besides this one
  * — the checks by meaning have nothing to go through: a "not needed" line, no subagent. Several tasks — shipped together
  * (a batch's release, #676: `batch release` names them all) — grouped by their epics: one refresh per epic, its prompt
  * and its report name the epic's tasks («Task #N, #M», «Refresh after #N, #M, result: …»), and `task close` of each
  * accepts it; `--assignment` — the tasks of one epic, as its prompt names them. `--apply <file>` — the subagent's
  * edits and its report in one file (`applyRefresh`, #669), the same tasks as its assignment.
  */
-export function cmdTaskActualize(
+export function cmdEpicRefresh(
   io: Io,
   slug: string,
   numbers: number[],
@@ -8133,6 +8133,11 @@ export function cmdTaskActualize(
   const groups = new Map<number | null, Issue[]>();
   for (const n of [...new Set(numbers)]) {
     const issue = loadIssue(io, slug, n);
+    // the command's name invites the epic's own number: without this it answered «not needed»
+    if (!issue.parent && issue.subIssues.length)
+      throw new GhError(
+        `#${n} is an epic — epic refresh takes the numbers of its shipped tasks`,
+      );
     const epic = issue.parent?.number ?? null;
     groups.set(epic, [...(groups.get(epic) ?? []), issue]);
   }
@@ -8151,7 +8156,7 @@ export function cmdTaskActualize(
   return 0;
 }
 
-/** One epic's refresh after its tasks shipped (`cmdTaskActualize`): the tasks of `group` — of this epic, or of none. */
+/** One epic's refresh after its tasks shipped (`cmdEpicRefresh`): the tasks of `group` — of this epic, or of none. */
 function refreshEpic(
   io: Io,
   slug: string,
@@ -8210,7 +8215,7 @@ function refreshEpic(
     epic: epic.number,
     repo: slug,
   };
-  const lead = locale.fill(N.actualize.lead, vars);
+  const lead = locale.fill(N.epicRefresh.lead, vars);
   if (!o.assignment) {
     io.out(
       o.finish
@@ -8219,47 +8224,50 @@ function refreshEpic(
     );
     io.out(lead);
     io.out(
-      locale.fill(N.actualize.fetch, {
-        command: `bun --no-env-file ${import.meta.path} task actualize ${numbers.join(" ")} --assignment --repo ${slug}`,
+      locale.fill(N.epicRefresh.fetch, {
+        command: `bun --no-env-file ${import.meta.path} epic refresh ${numbers.join(" ")} --assignment --repo ${slug}`,
       }),
     );
     return;
   }
-  const checks = actualizeChecks();
+  const checks = refreshChecks();
   // the diff — by git, not gh (#669): rebase-merged commits carry «Refs #N»; merged only into a batch — its branch
   const what = (s: (typeof shipped)[number]) =>
     s.prs.length
-      ? locale.fill(N.actualize.prs, {
+      ? locale.fill(N.epicRefresh.prs, {
           list: s.prs.map((p) => `#${p.number}`).join(", "),
           command: `\`git log -p -E --grep '#${s.issue.number}([^0-9]|$)' origin/${s.released ? (s.prs.find((p) => !isBatchBranch(p.base))?.base ?? "main") : s.prs[0]!.base}\``,
         })
-      : locale.fill(N.actualize.noPr, {
+      : locale.fill(N.epicRefresh.noPr, {
           command: `\`git log origin/main --grep '#${s.issue.number}'\``,
         });
   const tasks = shipped
     .map((s) =>
-      locale.fill(N.actualize.shippedTask, {
+      locale.fill(N.epicRefresh.shippedTask, {
         number: s.issue.number,
         title: s.issue.title,
         shipped: what(s),
       }),
     )
     .join("; ");
-  const lines = [lead, locale.fill(N.actualize.shipped, { repo: slug, tasks })];
+  const lines = [
+    lead,
+    locale.fill(N.epicRefresh.shipped, { repo: slug, tasks }),
+  ];
   for (const p of shipped.flatMap((s) => s.prs)) {
     const files = loadPrChange(io, slug, p.number).files;
     if (files.length)
       lines.push(
-        locale.fill(N.actualize.files, { pr: p.number }),
+        locale.fill(N.epicRefresh.files, { pr: p.number }),
         ...files.map(fileLine),
       );
   }
   lines.push(
     "",
-    locale.fill(N.actualize.epic, { ...vars, title: epic.title }),
+    locale.fill(N.epicRefresh.epic, { ...vars, title: epic.title }),
     textBlock(epic.body),
     "",
-    N.actualize.openTasks,
+    N.epicRefresh.openTasks,
   );
   const openPr = openPrOf(io, slug);
   const facts = workFacts(io, slug, true);
@@ -8271,16 +8279,16 @@ function refreshEpic(
     const status = taskStatus(ctx!, i, undefined, () => facts);
     const work = [
       status === N.status.inProgress
-        ? locale.fill(N.actualize.taskStatus, { status })
+        ? locale.fill(N.epicRefresh.taskStatus, { status })
         : "",
-      pr === undefined ? "" : locale.fill(N.actualize.taskPr, { pr }),
+      pr === undefined ? "" : locale.fill(N.epicRefresh.taskPr, { pr }),
     ].filter(Boolean);
     if (work.length)
-      return [locale.fill(N.actualize.inWork, { work: work.join(", ") })];
+      return [locale.fill(N.epicRefresh.inWork, { work: work.join(", ") })];
     return status === N.status.backlog
       ? [
-          locale.fill(N.actualize.backlog, {
-            status: locale.fill(N.actualize.taskStatus, { status }),
+          locale.fill(N.epicRefresh.backlog, {
+            status: locale.fill(N.epicRefresh.taskStatus, { status }),
           }),
         ]
       : [];
@@ -8288,7 +8296,7 @@ function refreshEpic(
   for (const t of open)
     lines.push(
       "",
-      locale.fill(N.actualize.openTask, { number: t.number, title: t.title }),
+      locale.fill(N.epicRefresh.openTask, { number: t.number, title: t.title }),
       ...target(t.number),
       textBlock(t.body),
     );
@@ -8296,49 +8304,49 @@ function refreshEpic(
   if (copies.length)
     lines.push(
       "",
-      N.actualize.copies,
-      ...copies.map((c) => locale.fill(N.actualize.copy, c)),
+      N.epicRefresh.copies,
+      ...copies.map((c) => locale.fill(N.epicRefresh.copy, c)),
     );
   const answers = commentAnswers([epic, ...open]);
   if (answers.length)
     lines.push(
       "",
-      locale.fill(N.actualize.answers, { questions: N.sections.questions }),
-      ...answers.map((a) => locale.fill(N.actualize.commentAnswer, a)),
+      locale.fill(N.epicRefresh.answers, { questions: N.sections.questions }),
+      ...answers.map((a) => locale.fill(N.epicRefresh.commentAnswer, a)),
     );
   lines.push(
     "",
-    N.actualize.checks,
+    N.epicRefresh.checks,
     "",
     MEANING_CHECKS.map((i) => checks[i]!).join("\n"),
     "",
-    locale.fill(N.actualize.scope, {
+    locale.fill(N.epicRefresh.scope, {
       ...vars,
       args: numbers.join(" "),
       script: `bun --no-env-file ${import.meta.path}`,
     }),
-    locale.fill(N.actualize.format, {
+    locale.fill(N.epicRefresh.format, {
       report: locale
-        .fill(N.actualize.report, { number: vars.number, text: "" })
+        .fill(N.epicRefresh.report, { number: vars.number, text: "" })
         .trim(),
     }),
     "~~~~json",
     refreshExample(epic, open),
     "~~~~",
-    locale.fill(N.actualize.comment, {
+    locale.fill(N.epicRefresh.comment, {
       ...vars,
-      report: locale.fill(N.actualize.report, {
+      report: locale.fill(N.epicRefresh.report, {
         number: vars.number,
         text: "…",
       }),
       close: numbers.map((n) => `\`task close ${n}\``).join(", "),
     }),
-    N.actualize.answer,
+    N.epicRefresh.answer,
   );
   for (const line of lines) io.out(line);
 }
 
-/** `task actualize`'s modes: the mechanics and the prompt, the assignment (read-only), the file of edits (#669). */
+/** `epic refresh`'s modes: the mechanics and the prompt, the assignment (read-only), the file of edits (#669). */
 interface RefreshOptions {
   assignment: boolean;
   finish?: boolean;
@@ -8395,7 +8403,7 @@ function readRefreshFile(file: string): { report: string; edits: unknown[] } {
     .replace(/\s*\r?\n\s*/g, " ");
   if (!report)
     throw new GhError(
-      `--apply ${file}: no «report» — the result after «${locale.fill(N.actualize.report, { number: "N", text: "" }).trim()}», «the block is current» too`,
+      `--apply ${file}: no «report» — the result after «${locale.fill(N.epicRefresh.report, { number: "N", text: "" }).trim()}», «the block is current» too`,
     );
   if (data.edits !== undefined && !Array.isArray(data.edits))
     throw new GhError(`--apply ${file}: «edits» — a list`);
@@ -8610,7 +8618,7 @@ function applyRefresh(
     op: "AddComment",
     input: {
       subjectId: r.epic.id,
-      body: locale.fill(N.actualize.report, {
+      body: locale.fill(N.epicRefresh.report, {
         number: r.numbers.join(", #"),
         text,
       }),
@@ -8631,7 +8639,7 @@ function refreshReported(
 ): boolean {
   const SLOT = "\u0001";
   const heads = locale
-    .every((n) => n.actualize.report)
+    .every((n) => n.epicRefresh.report)
     .map(
       (t) =>
         new RegExp(
@@ -8680,7 +8688,7 @@ function releasedWith(
  * The closing ritual after a PR merge — the actual, Status "Done", the epic, the milestone, taking down the task's
  * stacks, cleaning up the merged branch — in one call: the session did it one step per turn at its largest context.
  * The epic refresh (the canon's five checks) isn't here: it runs before close, in parallel with the deploy, by a
- * subagent with the `task actualize` assignment. Where the epic has open tasks besides this one, close refuses before
+ * subagent with the `epic refresh` assignment. Where the epic has open tasks besides this one, close refuses before
  * any change until the subagent's report is on the epic (`refreshReported`, #571): an executor closed its task and
  * answered while its refresh subagent still worked in its worktree — the dispatcher's next queue removed the worktree,
  * and the subagent was left without a directory. Close names the three lines, one of which ends the session's answer,
@@ -8690,7 +8698,7 @@ function releasedWith(
  * (#649) the release PR is the task's merged PR — `Closes #N` of its body links it: the branches are its head, the batch
  * branch, — kept while a live executor's PR is into it — and the task's own PR into the batch. Its refresh is the epic's
  * (#676): one for the release's tasks of the epic (`releasedWith`), the report naming them is each one's; the refusal
- * names that set and its `task actualize`. Every batch of the task's PRs released, its «Closes» without the task (#819:
+ * names that set and its `epic refresh`. Every batch of the task's PRs released, its «Closes» without the task (#819:
  * a red release's fix PR closed it, merged after the release PR opened, the release not rebuilt) — the release PR is the
  * task's merged PR, as if GitHub had linked it: closed with the comment that names it. A PR of the task on another
  * task's branch — an `○` line after the actual: the work went in that task's session.
@@ -8795,7 +8803,7 @@ export function cmdTaskClose(
     ).length;
     if (others && !refreshReported(epic, number)) {
       const tags = together.map((n) => `#${n}`).join(", ");
-      const head = locale.fill(N.actualize.report, {
+      const head = locale.fill(N.epicRefresh.report, {
         number: together.join(", #"),
         text: "…",
       });
@@ -8804,7 +8812,7 @@ export function cmdTaskClose(
         : "";
       throw new GhError(
         `#${number} is too early to close: the epic refresh hasn't reported — epic #${epic.number} has open tasks besides ${tags} (${others}), and no comment «${head}» on it. ` +
-          `${shipped}The refresh subagent is at work — wait for its answer, then task close ${number} again; it wasn't launched — task actualize ${together.join(" ")} and the subagent with its prompt; ` +
+          `${shipped}The refresh subagent is at work — wait for its answer, then task close ${number} again; it wasn't launched — epic refresh ${together.join(" ")} and the subagent with its prompt; ` +
           `it answered without the comment — post its result: gh issue comment ${epic.number} --repo ${slug} --body "${head}"`,
       );
     }
@@ -8846,7 +8854,7 @@ export function cmdTaskClose(
         `○ #${number} was done in PR #${p.number} on the branch of #${owner} (${p.head}): the work went in #${owner}'s session — an actual unavailable above is in #${owner}'s`,
       );
   }
-  // no board (#847): done by the facts — closed as completed; the actual is est's comment, the fields are a board's
+  // no board (#847): done by the facts — closed as completed; the actual is a comment, the fields are a board's
   const put = putStatus(io, ctx, issue, N.status.done);
   io.out(
     put
@@ -8938,7 +8946,8 @@ const CONVENTIONAL = /^[a-z]+(?:\([^)]*\))?!?: \S/;
 /**
  * What `task finish` remembers between its calls, `<config directory>/finishes/<owner>__<repo>__<N>.json`: the deploy
  * of the merge passed (a repeat doesn't wait for it again) and the epic refresh's mechanics done with its prompt printed
- * (a repeat doesn't print it for a second subagent). The rest of its state is GitHub's and git's — read again each call.
+ * (a repeat doesn't print it for a second subagent; the key is from when the command was `task actualize`, #1018: a
+ * task finished across an update is read by it). The rest of its state is GitHub's and git's — read again each call.
  */
 interface FinishMarks {
   deployed?: number;
@@ -8973,7 +8982,7 @@ function markFinish(
   );
 }
 
-/** A ci-wait run (`wait-ci.sh <mode> <N>`) for at most `seconds`: its code (0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR) and RESULT line. */
+/** A ci-wait run (`ci-wait.sh <mode> <N>`) for at most `seconds`: its code (0 PASS · 1 FAIL · 2 TIMEOUT · 3 ERROR) and RESULT line. */
 function finishWait(
   io: Io,
   slug: string,
@@ -8983,7 +8992,7 @@ function finishWait(
 ): { code: number; result: string } {
   const r = (io.run ?? realRun)(
     "bash",
-    [WAIT_CI, mode, String(pr), "--repo", slug, "--timeout", String(seconds)],
+    [CI_WAIT, mode, String(pr), "--repo", slug, "--timeout", String(seconds)],
     io.cwd,
   );
   const lines = r.stdout.split("\n").filter((l) => l.trim());
@@ -9509,7 +9518,7 @@ function finishBase(
 
 /**
  * The tail is over — what `task close` leaves (#761, question 1): Status Done and the actual written, not the issue's
- * state, which «Closes #N» sets at the merge. No board (#847) — done by the facts (closed as completed) and est's
+ * state, which «Closes #N» sets at the merge. No board (#847) — done by the facts (closed as completed) and the
  * actual comment (its `<!-- fact {…} -->` marker): the fields are a board's.
  */
 function tailOver(io: Io, slug: string, number: number): boolean {
@@ -9598,7 +9607,7 @@ function finishMerged(
   }
   if (epicNumber !== null) {
     if (!marks.actualized) {
-      cmdTaskActualize(io, slug, [number], { assignment: false, finish: true });
+      cmdEpicRefresh(io, slug, [number], { assignment: false, finish: true });
       markFinish(io, slug, number, { actualized: new Date().toISOString() });
     }
     const epic = loadTaskText(io, slug, epicNumber);
@@ -9606,7 +9615,7 @@ function finishMerged(
       (x) => x.state === "OPEN" && x.number !== number,
     ).length;
     if (others && !refreshReported(epic, number)) {
-      const head = locale.fill(N.actualize.report, { number, text: "…" });
+      const head = locale.fill(N.epicRefresh.report, { number, text: "…" });
       if (!marks.actualized)
         return f.stop(
           `○ the epic refresh: its subagent's prompt is above`,
@@ -9652,7 +9661,7 @@ export function cmdTaskResume(io: Io): number {
   }
   const pin = pinnedTask(io);
   if (!pin) return 0;
-  // not a pin — the session has no task, as for est; the line names the file for a human
+  // not a pin — the session has no task, as for actuals; the line names the file for a human
   if (!pin.task)
     return (
       io.out(
@@ -9674,14 +9683,14 @@ export function cmdTaskResume(io: Io): number {
   // the task isn't done while a PR of it is open: a follow-up fix after a merge waits for its own checks
   for (const p of open)
     io.out(
-      `Session task ${slug}#${number}: PR #${p.number} is open — a background wait dies with the app's process; restart it as a background command: bash ${WAIT_CI} pr ${p.number}`,
+      `Session task ${slug}#${number}: PR #${p.number} is open — a background wait dies with the app's process; restart it as a background command: bash ${CI_WAIT} pr ${p.number}`,
     );
   const merged = prs
     .filter((p) => p.merged)
     .sort((a, b) => b.number - a.number)[0];
   if (!open.length && merged)
     io.out(
-      `Session task ${slug}#${number}: PR #${merged.number} is merged, the task is open — where the merge deploys, the deploy wait as a background command: bash ${WAIT_CI} merged ${merged.number}; ` +
+      `Session task ${slug}#${number}: PR #${merged.number} is merged, the task is open — where the merge deploys, the deploy wait as a background command: bash ${CI_WAIT} merged ${merged.number}; ` +
         `then close the task: bun --no-env-file ${import.meta.path} task close ${number}`,
     );
   if (!prs.length) io.out(`○ ${task}: no PR — no wait to restart`);
@@ -9869,7 +9878,7 @@ const STEP = {
       (release
         ? `the bug's executor past the batch — task queue with the bug in its group prints its prompt with --main (into ${release} its merge would wait for this release); then `
         : "") +
-      `the close of the bug on the red base — its wait above (wait-ci.sh issue <N>, a background command), then ${again}`,
+      `the close of the bug on the red base — its wait above (ci-wait.sh issue <N>, a background command), then ${again}`,
     who: "agent",
   }),
   release: (state: string, batch: string): NextStep => ({
@@ -9899,10 +9908,10 @@ const STEP = {
     number: number,
     again: string,
   ): NextStep => {
-    const head = locale.fill(N.actualize.report, { number, text: "…" });
+    const head = locale.fill(N.epicRefresh.report, { number, text: "…" });
     return {
       state,
-      next: `the subagent is at work — wait for its answer, then ${again}; it wasn't launched — task actualize ${number} prints its prompt again; it answered without the comment — post its result: gh issue comment ${epic} --repo ${slug} --body "${head}"`,
+      next: `the subagent is at work — wait for its answer, then ${again}; it wasn't launched — epic refresh ${number} prints its prompt again; it answered without the comment — post its result: gh issue comment ${epic} --repo ${slug} --body "${head}"`,
       who: "agent",
     };
   },
@@ -10094,7 +10103,7 @@ function nextOf(io: Io, slug: string, number: number, i: Any): NextStep {
     if (!reported)
       return {
         state: `closed without a PR, the refresh of epic #${i.parent.number} hasn't reported`,
-        next: `${r("task", "actualize", number)} — its subagent in this turn, not in the background; after its answer — ${r("task", "close", number)}`,
+        next: `${r("epic", "refresh", number)} — its subagent in this turn, not in the background; after its answer — ${r("task", "close", number)}`,
         who: "agent",
       };
     return STEP.close(
@@ -10293,7 +10302,7 @@ function nextOfTask(io: Io, slug: string, number: number): void {
   io.out(nextLine(taskNext(io, slug, number)));
 }
 
-// canon task types — a copy of EST_TYPES and BRANCH_CONV_RE from skills/est/scripts/est.ts (and in skills/task-env/scripts/task-env.ts):
+// canon task types — a copy of TASK_TYPES and BRANCH_CONV_RE from skills/actuals/scripts/actuals.ts (and in skills/task-env/scripts/task-env.ts):
 // no shared module: github imports no other skill (tests/standards/scripts/skill-imports); the tests/standards/scripts/task-branch
 // standard keeps the parsing identical
 const TASK_TYPES = [
@@ -10457,12 +10466,12 @@ function unlinkedPrs(
 type UnlinkedPr = Issue["prs"][number] & { why: string };
 
 /**
- * The est script next to the skill (`../est/scripts/est.ts`: the plugin, the package and the clone are laid out
+ * The actuals script next to the skill (`../actuals/scripts/actuals.ts`: the plugin, the package and the clone are laid out
  * this way).
  */
-const estScript = (io: Io) =>
-  io.env["ELVES_EST"] ??
-  path.resolve(import.meta.dir, "../../est/scripts/est.ts");
+const actualsScript = (io: Io) =>
+  io.env["ELVES_ACTUALS"] ??
+  path.resolve(import.meta.dir, "../../actuals/scripts/actuals.ts");
 
 /** The origin URL of the current directory's checkout; not a checkout or no origin — "". */
 function originUrl(io: Io): string {
@@ -10470,7 +10479,7 @@ function originUrl(io: Io): string {
   return remote.status === 0 ? remote.stdout : "";
 }
 
-/** The task-env script next to the skill — laid out like est (`../task-env/scripts/task-env.ts`). */
+/** The task-env script next to the skill — laid out like actuals (`../task-env/scripts/task-env.ts`). */
 const taskEnvScript = (io: Io) =>
   io.env["ELVES_TASK_ENV"] ??
   path.resolve(import.meta.dir, "../../task-env/scripts/task-env.ts");
@@ -10503,27 +10512,31 @@ function takeDownStacks(io: Io, number: number, quiet = false): void {
   if (r.status !== 0 && !lines.length) io.out(`! task-env down: ${why(r)}`);
 }
 
-/** est with arguments: its output without the marker is printed as is, a failure — its last error line as a `!` line. */
-function runEst(io: Io, est: string, args: string[]): void {
-  const r = (io.run ?? realRun)("bun", ["--no-env-file", est, ...args], io.cwd);
+/** actuals with arguments: its output without the marker is printed as is, a failure — its last error line as a `!` line. */
+function runActuals(io: Io, actuals: string, args: string[]): void {
+  const r = (io.run ?? realRun)(
+    "bun",
+    ["--no-env-file", actuals, ...args],
+    io.cwd,
+  );
   for (const line of r.stdout.split("\n"))
     if (line.trim() && !line.startsWith("<!--")) io.out(line);
-  if (r.status !== 0) io.out(`! est ${args[0]}: ${why(r)}`);
+  if (r.status !== 0) io.out(`! actuals ${args[0]}: ${why(r)}`);
 }
 
 /**
  * The scripts' clone catches up with the merged main before the actual (#517): a dispatcher's executors call the
  * scripts of the machine's clone, and nothing updates the clone during a session — a later executor's actual was
- * computed by the est from before the fixes earlier executors had merged. Only for a task of the scripts' own
- * repository: another project's merge doesn't change the scripts. The clone is the checkout the est script is in (an
+ * computed by the actuals from before the fixes earlier executors had merged. Only for a task of the scripts' own
+ * repository: another project's merge doesn't change the scripts. The clone is the checkout the actuals script is in (an
  * installed copy isn't a checkout — nothing to do, no line); it moves only fast-forward, on the default branch and
  * without uncommitted changes to tracked files — another branch or an edit is someone's work in progress. Untracked
  * files don't count: the clone holds the sessions' worktrees, and a fast-forward that would overwrite one refuses itself.
  */
 function freshClone(io: Io, slug: string): void {
-  const est = estScript(io);
-  if (!existsSync(est)) return;
-  const top = git(io, path.dirname(est), "rev-parse", "--show-toplevel");
+  const actuals = actualsScript(io);
+  if (!existsSync(actuals)) return;
+  const top = git(io, path.dirname(actuals), "rev-parse", "--show-toplevel");
   if (top.status !== 0) return;
   const dir = top.stdout.trim();
   const origin = git(io, dir, "remote", "get-url", "origin");
@@ -10577,12 +10590,12 @@ function freshClone(io: Io, slug: string): void {
 
 /** The actual — `task close`. */
 function runFact(io: Io, slug: string, number: number): void {
-  const est = estScript(io);
-  if (!existsSync(est))
+  const actuals = actualsScript(io);
+  if (!existsSync(actuals))
     return io.out(
-      `○ actual unavailable: est is not installed (${est}) — est fact ${number} --write after installing it`,
+      `○ actual unavailable: actuals is not installed (${actuals}) — actuals fact ${number} --write after installing it`,
     );
-  runEst(io, est, ["fact", String(number), "--repo", slug, "--write"]);
+  runActuals(io, actuals, ["fact", String(number), "--repo", slug, "--write"]);
 }
 
 /** GraphQL has no milestone mutation — REST. wasOpen — the task was open when read: the open count includes it. */
@@ -11392,9 +11405,9 @@ const failure = (l: string) =>
  * Waiting for the bug to close — the ci-wait script next to it (`../ci-wait`: the plugin, the package and the clone
  * are laid out this way).
  */
-const WAIT_CI = path.resolve(
+const CI_WAIT = path.resolve(
   import.meta.dir,
-  "../../ci-wait/scripts/wait-ci.sh",
+  "../../ci-wait/scripts/ci-wait.sh",
 );
 // a red check outcome: cancelled (a rerun, a new commit) and waiting for a human's decision aren't red
 const RED_RUN = new Set(["failure", "timed_out", "startup_failure"]);
@@ -11893,7 +11906,7 @@ function batchBase(
   const move = (target: string, rebase: string) =>
     `the PR moves to ${target}: gh pr edit ${number} --base ${target}, then git fetch origin ${target}, ${rebase}, git push --force-with-lease, ` +
     (target === main
-      ? `ci-wait, pr premerge ${number} again; into ${main} the task leaves the batch: the full CI, after the merge — the deploy wait (bash ${WAIT_CI} merged ${number}), the epic refresh and task close ${tasks.length ? tasks.join(", ") : "<N>"}, as outside a batch`
+      ? `ci-wait, pr premerge ${number} again; into ${main} the task leaves the batch: the full CI, after the merge — the deploy wait (bash ${CI_WAIT} merged ${number}), the epic refresh and task close ${tasks.length ? tasks.join(", ") : "<N>"}, as outside a batch`
       : `pr premerge ${number} again; in the batch ${target} the task waits for its release, as before: no CI wait, no deploy wait, no epic refresh and no task close`);
   if (release.state === "OPEN") {
     const ofRelease = tasks.filter((n) => prOfTask(release, n));
@@ -11951,7 +11964,7 @@ function batchBase(
     }
     io.out(
       `❌ don't merge: ${base} is being released — PR #${release.number} into ${main}: a merge into the batch now would change the release its CI checked. ` +
-        `Wait for the release to close — bash ${WAIT_CI} issue ${release.number} (a subagent — a regular call with --timeout 540, again on TIMEOUT; a session — a background command), ` +
+        `Wait for the release to close — bash ${CI_WAIT} issue ${release.number} (a subagent — a regular call with --timeout 540, again on TIMEOUT; a session — a background command), ` +
         `then pr premerge ${number} again`,
     );
     return 1;
@@ -11965,7 +11978,7 @@ function batchBase(
 }
 
 /**
- * The spec skill's red-on-base script next to this skill (`../spec/scripts/test-red.ts`, laid out like est): a process,
+ * The spec skill's red-on-base script next to this skill (`../spec/scripts/test-red.ts`, laid out like actuals): a process,
  * not an import (tests/standards/scripts/skill-imports).
  */
 const testRedScript = (io: Io) =>
@@ -12338,7 +12351,7 @@ function premergeVerdict(
     for (const b of bugs.filter((b) => !named(b)))
       io.out(`○ #${b.number} «${b.title}» — about another check: don't wait`);
     const wait = (n: string) =>
-      `wait for it to close — bash ${WAIT_CI} issue ${n} as a background command, then pr premerge ${number} again`;
+      `wait for it to close — bash ${CI_WAIT} issue ${n} as a background command, then pr premerge ${number} again`;
     const bug = bugs.find(named);
     if (bug)
       io.out(
@@ -13038,18 +13051,6 @@ Codes: 0 — dropped, 2 — refused: the task is completed.
 Examples:
   github task drop 42
   github task drop 42 --duplicate-of 17`,
-  "task actualize": `github task actualize <N> [<M> …] [--assignment | --apply <file>] [--repo owner/repo]
-
-The refresh of the epic once the task's PR is merged; doesn't wait for the deploy. Removes links to done blockers, the
-questions label nobody needs, closes finished milestones, then prints the prompt of a subagent — or that no refresh is
-needed. Several tasks shipped together — one refresh per epic. The subagent's own calls: --assignment — everything it
-needs, read-only; --apply — its edits and report from a JSON file, in the format the assignment shows, all or none.
-Codes: 0 — done, 2 — an error, or the file is refused with each edit that can't be made.
-
-Examples:
-  github task actualize 42
-  github task actualize 42 43 47
-  github task actualize 42 --apply refresh.json`,
   "task resume": `github task resume
 
 What to start again after the app restarted, read-only: the wait for the pinned task's PR or deploy; in a session with
@@ -13081,7 +13082,7 @@ Examples:
   github task queue --watch 42`,
   "task close": `github task close <N> [--no-git] [--repo owner/repo]
 
-The last step, after the merge and the deploy, or for an issue closed without a PR: writes the actual (est fact --write), sets
+The last step, after the merge and the deploy, or for an issue closed without a PR: writes the actual (actuals fact --write), sets
 Done, closes the epic and the milestone nothing is open in, takes the task's stacks down, removes the merged branches and an agent's worktree
 on one (--no-git — leaves both). Finds a merged PR that GitHub didn't link. Prints how to end the session.
 Codes: 0 — closed (a ! line — a part that failed), 2 — refused, nothing changed: the PR isn't merged or is only in a batch, or
@@ -13090,6 +13091,19 @@ the epic has open tasks and no refresh report yet.
 Examples:
   github task close 42
   github task close 42 --no-git`,
+  "epic refresh": `github epic refresh <N> [<M> …] [--assignment | --apply <file>] [--repo owner/repo]
+
+The refresh of the epic of task <N> — the task's number, not the epic's — once its PR is merged; doesn't wait for the
+deploy. Removes links to done blockers, the questions label nobody needs, closes finished milestones, then prints the
+prompt of a subagent — or that no refresh is needed. Several tasks shipped together — one refresh per epic. The
+subagent's own calls: --assignment — everything it needs, read-only; --apply — its edits and report from a JSON file, in
+the format the assignment shows, all or none.
+Codes: 0 — done, 2 — an error, or the file is refused with each edit that can't be made.
+
+Examples:
+  github epic refresh 42
+  github epic refresh 42 43 47
+  github epic refresh 42 --apply refresh.json`,
   "batch release": `github batch release [<batch branch>] [--repo owner/repo]
 
 Releases the dispatcher's batch — the session's or the named one — as one PR: sets the labels its tasks lack, rebases the
@@ -13156,7 +13170,7 @@ const issueNumber = (s: string | undefined, what: string): number => {
   return Number(m[1]);
 };
 
-// The checkout's GitHub repository by its origin — a copy of originRepo from skills/est/scripts/est.ts and skills/task-env/scripts/task-env.ts:
+// The checkout's GitHub repository by its origin — a copy of originRepo from skills/actuals/scripts/actuals.ts and skills/task-env/scripts/task-env.ts:
 // no shared module: github imports no other skill (tests/standards/scripts/skill-imports); the tests/standards/scripts/origin-repo
 // standard keeps the parsing identical
 const ORIGIN_RE =
@@ -13520,7 +13534,7 @@ function bypassIn(io: Io, line: string, cwd: string): string | null {
 function denyReason(b: Bypass, call: string, number: string | null): string {
   const use = b.use
     .replace("{github}", `bun --no-env-file ${shellArg(import.meta.path)}`)
-    .replace("{wait-ci}", shellArg(WAIT_CI))
+    .replace("{ci-wait}", shellArg(CI_WAIT))
     .replace("{n}", number ?? "<N>");
   return `Elves: \`${call}\` bypasses the flow's command — ${b.reason}. Run instead: ${use}`;
 }
@@ -13639,6 +13653,26 @@ export function main(argv: string[], io: Io): number {
         throw new GhError(`extra arguments: ${positionals.slice(1).join(" ")}`);
       return cmdBatchRelease(io, repoOf(values.repo), positionals[0]);
     }
+    if (group === "epic") {
+      const { values, positionals } = parse(command, {
+        args: rest,
+        allowPositionals: true,
+        options: {
+          repo: { type: "string" },
+          assignment: { type: "boolean", default: false },
+          apply: { type: "string" },
+        },
+      });
+      // several tasks — shipped together, a batch's release (#676): one refresh per epic of them; without a number — refused
+      const [first, ...others] = positionals;
+      const slug = repoOf(values.repo);
+      return cmdEpicRefresh(
+        io,
+        slug,
+        [first, ...others].map((p) => issueNumber(p, command)),
+        { assignment: values.assignment!, apply: values.apply },
+      );
+    }
     if (group === "task" && cmd === "edit") {
       const { number, repo, edits } = parseEdits(rest);
       return cmdTaskEdit(io, repoOf(repo), number, edits);
@@ -13664,7 +13698,6 @@ export function main(argv: string[], io: Io): number {
           "no-git": { type: "boolean", default: false },
           assignment: { type: "boolean", default: false },
           watch: { type: "boolean", default: false },
-          apply: { type: "string" },
           session: { type: "boolean", default: false },
           main: { type: "boolean", default: false },
           resume: { type: "boolean", default: false },
@@ -13863,14 +13896,6 @@ export function main(argv: string[], io: Io): number {
           values.auto!,
         );
       }
-      // several tasks — shipped together, a batch's release (#676): one refresh per epic of them
-      if (cmd === "actualize")
-        return cmdTaskActualize(
-          io,
-          slug,
-          positionals.map((p) => issueNumber(p, "task actualize")),
-          { assignment: values.assignment!, apply: values.apply },
-        );
       if (positionals.length > 1)
         throw new GhError(`extra arguments: ${positionals.slice(1).join(" ")}`);
       if (cmd === "show") return cmdTaskShow(io, slug, number);

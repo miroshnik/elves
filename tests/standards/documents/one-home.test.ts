@@ -287,7 +287,7 @@ describe("У каждого факта один дом: текст одного 
       "github task new --help",
       "spec-doc --help",
       "elves install --help",
-      "wait-ci merged --help",
+      "ci-wait merged --help",
     ],
   });
 

@@ -19,7 +19,7 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
  */
 const DEPENDS: Record<string, readonly string[]> = {
   "ci-wait": [],
-  est: ["github"],
+  actuals: ["github"],
   github: [],
   slot: [],
   spec: ["github", "slot"],
@@ -125,16 +125,16 @@ describe("Скрипт скилла импортирует другой скил
     check,
     violator: [
       {
-        name: "`github` импортирует `est`",
+        name: "`github` импортирует `actuals`",
         item: fake("github", [
           "skills/github/scripts/github.ts",
-          'import { sessionPin } from "../../est/scripts/est.ts";\n',
+          'import { sessionPin } from "../../actuals/scripts/actuals.ts";\n',
         ]),
       },
       {
-        name: "в списке у `est` зависимость `github`, а импорта нет",
-        item: fake("est", [
-          "skills/est/scripts/est.ts",
+        name: "в списке у `actuals` зависимость `github`, а импорта нет",
+        item: fake("actuals", [
+          "skills/actuals/scripts/actuals.ts",
           "export const x = 1;\n",
         ]),
       },
@@ -151,7 +151,7 @@ describe("Скрипт скилла импортирует другой скил
       },
     ],
     // реестр — каталоги skills/: скилл, у которого запрос потерял файлы, был бы «без импортов» молча
-    includes: ["est", "github", "spec"],
+    includes: ["actuals", "github", "spec"],
   });
 
   describe("примеры", () => {
@@ -162,8 +162,11 @@ describe("Скрипт скилла импортирует другой скил
     it("`import type`, `export … from`, `import()` и `require()` чужого скилла — его импорт", () => {
       const at = "skills/github/scripts/a.ts";
       expect(
-        deps([at, 'import type { Row } from "../../est/scripts/est.ts";\n']),
-      ).toEqual(["est"]);
+        deps([
+          at,
+          'import type { Row } from "../../actuals/scripts/actuals.ts";\n',
+        ]),
+      ).toEqual(["actuals"]);
       expect(
         deps([
           at,
@@ -185,17 +188,17 @@ describe("Скрипт скилла импортирует другой скил
       expect(
         deps([
           at,
-          'import {\n  a,\n  b,\n} from "../../est/scripts/est.ts";\n',
+          'import {\n  a,\n  b,\n} from "../../actuals/scripts/actuals.ts";\n',
         ]),
-      ).toEqual(["est"]);
+      ).toEqual(["actuals"]);
     });
 
     it("файл своего скилла, комментарий и путь к соседнему скрипту для запуска процессом — не импорт другого скилла", () => {
       const text = [
         'import locale from "./locale.ts";',
         'import { x } from "../scripts/x.ts";',
-        '// import { sessionPin } from "../../est/scripts/est.ts";',
-        'const estScript = path.resolve(import.meta.dir, "../../est/scripts/est.ts");',
+        '// import { sessionPin } from "../../actuals/scripts/actuals.ts";',
+        'const actualsScript = path.resolve(import.meta.dir, "../../actuals/scripts/actuals.ts");',
         "",
       ].join("\n");
       expect(deps(["skills/github/scripts/github.ts", text])).toEqual([]);
@@ -203,10 +206,10 @@ describe("Скрипт скилла импортирует другой скил
 
     it("место нарушения — файл и строка импорта", () => {
       const text =
-        'import a from "./a.ts";\n\nimport { b } from "../../est/scripts/est.ts";\n';
+        'import a from "./a.ts";\n\nimport { b } from "../../actuals/scripts/actuals.ts";\n';
       expect(() =>
         check(fake("github", ["skills/github/scripts/github.ts", text])),
-      ).toThrow("skills/github/scripts/github.ts:3: импорт скилла est");
+      ).toThrow("skills/github/scripts/github.ts:3: импорт скилла actuals");
     });
   });
 });

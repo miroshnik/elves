@@ -21,7 +21,7 @@ import { PACKAGE_RUN } from "../../skills/spec/scripts/package-run.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-/** Скрипт флоу: файл от корня, имя в справке (`github`, `wait-ci`), чем запускать. */
+/** Скрипт флоу: файл от корня, имя в справке (`github`, `ci-wait`), чем запускать. */
 export interface Cli {
   file: string;
   name: string;

@@ -1,22 +1,22 @@
 ---
 name: ci-wait
 description: Waiting for all checks of a PR or commit (CI in GitHub Actions, the host's deploy, an external check) with a script that shows progress and has the outcomes PASS / FAIL / TIMEOUT / ERROR. When — after a push, before merging a PR; after a merge, before reporting "done", if the merge triggers a deploy (`merged <N>` — the script takes the merge SHA itself); whenever you need to wait for CI or a deploy, instead of `sleep` in a loop and manual polling; `run <id>` — one Actions run started by hand, on a schedule or re-run; `issue <N>` — until the red-`main` bug that `github pr premerge` names in its `Next` line is closed.
-allowed-tools: Bash(bash *skills/ci-wait/scripts/wait-ci.sh *) Bash(gh pr checks *) Bash(gh pr view *) Bash(git rev-parse *)
+allowed-tools: Bash(bash *skills/ci-wait/scripts/ci-wait.sh *) Bash(gh pr checks *) Bash(gh pr view *) Bash(git rev-parse *)
 ---
 
 # ci-wait — wait for checks, don't guess
 
-`scripts/wait-ci.sh` next to this file waits; the agent only reads the
-outcome. Options and what each mode waits for — `wait-ci.sh --help` and
-`wait-ci.sh <mode> --help`; why it waits this way —
+`scripts/ci-wait.sh` next to this file waits; the agent only reads the
+outcome. Options and what each mode waits for — `ci-wait.sh --help` and
+`ci-wait.sh <mode> --help`; why it waits this way —
 `tests/capabilities/ci-wait/wait.md` in Elves.
 
 ```bash
-bash <skill dir>/scripts/wait-ci.sh pr <N>
-bash <skill dir>/scripts/wait-ci.sh merged <N>
-bash <skill dir>/scripts/wait-ci.sh status <sha>
-bash <skill dir>/scripts/wait-ci.sh run <id>
-bash <skill dir>/scripts/wait-ci.sh issue <N>
+bash <skill dir>/scripts/ci-wait.sh pr <N>
+bash <skill dir>/scripts/ci-wait.sh merged <N>
+bash <skill dir>/scripts/ci-wait.sh status <sha>
+bash <skill dir>/scripts/ci-wait.sh run <id>
+bash <skill dir>/scripts/ci-wait.sh issue <N>
 ```
 
 Run it as a background command:
@@ -35,7 +35,7 @@ command to restart it from the `SessionStart` hook.
 | Moment                                                    | Command                                                                                                                                            |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pushed the PR branch, before merging                      | `pr <N>`. A PR into a dispatcher's batch branch runs no CI — no wait: `github pr premerge` decides                                                 |
-| Merged, and the merge triggers a deploy or CI on `main`   | `merged <N>`, in the same turn as `github task actualize`                                                                                          |
+| Merged, and the merge triggers a deploy or CI on `main`   | `merged <N>`, in the same turn as `github epic refresh`                                                                                            |
 | My own commit without a PR                                | `status <sha>` — the full SHA: for a short or nonexistent one the API returns an empty status, and the wait ends in TIMEOUT                        |
 | One check of a commit is needed (the deploy among others) | `--context <name>` with `merged` or `status`: a status context or an Actions job; the names are in the state lines of a run without it             |
 | An Actions run started by hand, on a schedule or re-run   | `run <id>` — its latest attempt; `gh workflow run` prints the run's URL, the id is at its end, a scheduled one's — `gh run list --workflow <file>` |

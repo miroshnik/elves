@@ -28,7 +28,7 @@ const REFUSAL =
 const SCRIPTS = [
   { file: "bin/elves.ts", args: ["check"] },
   { file: "skills/github/scripts/github.ts", args: ["task", "show", "1"] },
-  { file: "skills/est/scripts/est.ts", args: ["fact", "1"] },
+  { file: "skills/actuals/scripts/actuals.ts", args: ["fact", "1"] },
 ];
 
 /** Скрипт процессом, как его зовёт агент, в песочнице: HOME и проект — временные, gh в PATH нет. */

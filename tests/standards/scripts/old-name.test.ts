@@ -105,7 +105,7 @@ describe("Старого имени ai-dev в файлах флоу нет", () 
         item: area("bin", [
           source(
             "bin/elves.ts",
-            'const RENAME_LINKS = [".config/ai-dev", ".claude/est"];\n',
+            'const RENAME_LINKS = [".config/ai-dev", ".claude/actuals"];\n',
           ),
         ]),
       },

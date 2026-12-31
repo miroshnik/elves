@@ -101,10 +101,10 @@ describe("Релиз — тег по дате на origin/main и список �
     );
     o.up.repo.commit(
       {
-        "skills/est/SKILL.md":
-          read(path.join(o.up.dir, "skills/est/SKILL.md")) + "\nшаг\n",
+        "skills/actuals/SKILL.md":
+          read(path.join(o.up.dir, "skills/actuals/SKILL.md")) + "\nшаг\n",
       },
-      "feat(est): новый шаг",
+      "feat(actuals): новый шаг",
     );
     const { r, tag, days } = dated(() => o.release());
     expect(r.code).toBe(0);
@@ -112,7 +112,7 @@ describe("Релиз — тег по дате на origin/main и список �
     expect(r.stdout).toContain(`Flow changes since ${PREV}:`);
     expect(r.stdout).toContain("- docs(agents): новое правило");
     expect(r.stdout).toContain("- fix(install): правка установщика");
-    expect(r.stdout).toContain("- feat(est): новый шаг");
+    expect(r.stdout).toContain("- feat(actuals): новый шаг");
     expect(r.stdout).not.toContain("только тесты");
     expect(o.up.repo.git("tag", "--list")).toBe(PREV);
   });

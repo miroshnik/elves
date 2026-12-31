@@ -1,6 +1,6 @@
 /**
  * The whole command ready for the shell (#841) and gh's refusal in the Claude Code sandbox (#868) — one for the flow's
- * scripts on `gh`: `github`, `est`, `ci-last-green` and the installer import it, `wait-ci.sh` keeps a copy of the
+ * scripts on `gh`: `github`, `actuals`, `ci-last-green` and the installer import it, `ci-wait.sh` keeps a copy of the
  * pattern and the line (tests/standards/scripts/gh-sandbox holds every script on gh to the same line).
  */
 
@@ -25,7 +25,7 @@ export const readyCommand = (
 const SANDBOX_TLS = /x509:[^\n]*|OSStatus[^\n]*/;
 
 /**
- * gh refused by the sandbox: not the script's request error (`GhError`, `EstError`) — no catch of one swallows it, and
+ * gh refused by the sandbox: not the script's request error (`GhError`, `ActualsError`) — no catch of one swallows it, and
  * the script's entry prints its one line. The message — gh's words from `x509`.
  */
 export class SandboxRefusal extends Error {}

@@ -151,7 +151,7 @@ describe("Код установщика и скриптов скиллов — �
     includes: [
       "bin/elves.ts",
       "skills/github/scripts/github.ts",
-      "skills/est/scripts/est.ts",
+      "skills/actuals/scripts/actuals.ts",
       "skills/spec/scripts/harness.ts",
     ],
   });
@@ -162,7 +162,7 @@ describe("Код установщика и скриптов скиллов — �
       expect.arrayContaining([
         "bin/elves.ts",
         "skills/github/scripts/github.ts",
-        "skills/est/scripts/est.ts",
+        "skills/actuals/scripts/actuals.ts",
         "skills/slot/scripts/slot.ts",
         "skills/spec/scripts/spec-doc.ts",
       ]),

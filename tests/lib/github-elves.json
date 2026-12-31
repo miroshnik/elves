@@ -4248,7 +4248,7 @@
         "issue": {
           "id": "I_kwDOUd0OBc8AAAABTNZ9Qw",
           "number": 42,
-          "title": "est · облачная часть задачи: покрытие partial по трейлеру Claude-Session, импорт событий облачной сессии",
+          "title": "actuals · облачная часть задачи: покрытие partial по трейлеру Claude-Session, импорт событий облачной сессии",
           "state": "CLOSED",
           "stateReason": "COMPLETED",
           "url": "https://github.com/miroshnik/elves/issues/42",
@@ -4270,7 +4270,7 @@
                 "number": 55,
                 "state": "MERGED",
                 "merged": true,
-                "headRefName": "feat/42-est-cloud-sessions",
+                "headRefName": "feat/42-actuals-cloud-sessions",
                 "baseRefName": "main"
               }
             ]

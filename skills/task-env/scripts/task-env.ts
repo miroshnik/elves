@@ -632,7 +632,7 @@ function check(dir: string): number {
 // The task's stack — up, e2e, down
 // ----------------------------------------------------------------------------
 
-// canon task types — a copy of EST_TYPES and BRANCH_CONV_RE from skills/est/scripts/est.ts (and in skills/github/scripts/github.ts):
+// canon task types — a copy of TASK_TYPES and BRANCH_CONV_RE from skills/actuals/scripts/actuals.ts (and in skills/github/scripts/github.ts):
 // no shared module: task-env imports no other skill (tests/standards/scripts/skill-imports); the tests/standards/scripts/task-branch
 // standard keeps the parsing identical
 const TASK_TYPES = [
@@ -1681,7 +1681,7 @@ function stackDown(
   return done.every((d) => d.ok) ? 0 : 2;
 }
 
-// The checkout's GitHub repository by its origin — a copy of originRepo from skills/est/scripts/est.ts and skills/github/scripts/github.ts:
+// The checkout's GitHub repository by its origin — a copy of originRepo from skills/actuals/scripts/actuals.ts and skills/github/scripts/github.ts:
 // no shared module: task-env imports no other skill (tests/standards/scripts/skill-imports); the tests/standards/scripts/origin-repo
 // standard keeps the parsing identical
 const ORIGIN_RE =
