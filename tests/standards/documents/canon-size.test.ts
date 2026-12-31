@@ -49,15 +49,15 @@ const SKILLS: Doc[] = readdirSync(path.join(ROOT, "skills"))
  * справка не растёт, а задача, которая её ужала, опускает и число.
  */
 const REFERENCE_LIMITS: Record<string, number> = {
-  "docs/bun.md": 273,
-  "docs/ci-concurrency.md": 339,
-  "docs/parallel-checkouts.md": 745,
-  "docs/testing.md": 1519,
-  "skills/github/reference.md": 1802,
-  "skills/spec/canon.md": 2394,
-  "skills/spec/checks.md": 5396,
-  "skills/spec/ci.md": 1519,
-  "skills/spec/reference.md": 888,
+  "docs/bun.md": 237,
+  "docs/ci-concurrency.md": 335,
+  "docs/parallel-checkouts.md": 743,
+  "docs/testing.md": 1505,
+  "skills/github/reference.md": 1801,
+  "skills/spec/canon.md": 2390,
+  "skills/spec/checks.md": 5357,
+  "skills/spec/ci.md": 1512,
+  "skills/spec/reference.md": 882,
 };
 const REFERENCES: Doc[] = [
   ...pathRules(ROOT).map((r) => `docs/${r.file}`),
@@ -71,6 +71,9 @@ const REFERENCES: Doc[] = [
   text: read(file),
   limit: REFERENCE_LIMITS[file] ?? 0,
 }));
+
+/** README читает человек, который видит Эльфов впервые: длиннее — не дочитывают, и идея повторялась в трёх разделах (#1021). */
+const README_LIMIT = 1300;
 
 const frontmatter = (md: string): string | undefined =>
   /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(md)?.[1];
@@ -206,6 +209,10 @@ describe("Ядро канона и SKILL.md умещаются в бюджет �
   it("SKILL.md длиннее 2 500 слов не проходит стандарт", () => {
     expect(() => checkSkill(skill(2501))).toThrow("2501 слов при бюджете 2500");
     expect(() => checkSkill(skill(2500))).not.toThrow();
+  });
+
+  it("README — витрина: не длиннее 1 300 слов", () => {
+    expect(wordsOf(read("README.md"))).toBeLessThanOrEqual(README_LIMIT);
   });
 
   it("описание скилла длиннее 1 024 символов не проходит стандарт", () => {
