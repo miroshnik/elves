@@ -10,9 +10,10 @@ into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
   is the last action after the "can be closed" line, once `TaskStop` stopped
   my own background tasks, and a dispatcher archives an executor session with
   its id; a refused archive is left to the owner.
-- **Transcripts are the actuals.** `actuals` reads them in `~/.claude/projects/`,
-  and Claude Code deletes them after `cleanupPeriodDays`: `elves check -g`
-  names one under 365 with the owner's command — I pass it on, not run it.
+- **Transcripts are the actuals.** `actuals` reads them in
+  `~/.claude/projects/`, and Claude Code deletes them after `cleanupPeriodDays`:
+  `elves check -g` warns when it is under 365 and prints a command for the
+  owner: I pass it on and don't run it.
 - **Auto-fix is off.** Its conflict event wants the base merged in, which
   breaks the rebase merge: in a session `github task finish` stops after
   opening the PR for `set_monitor` — its url and `auto_fix: false` — and on
@@ -32,7 +33,8 @@ into `~/.claude/rules`, and its plugin (skills `elves:<name>`, hooks) as
 
 ## Judgment
 
-- **A subagent that writes gets `isolation: worktree`.** Without it the
-  agent inherits its parent's checkout, and the paths in its prompt lead into
-  its worktree; one cut off by a limit leaves uncommitted work there, so `git status` comes before resuming. Temp files
-  shared with subagents get a unique prefix.
+- **A subagent that writes gets `isolation: worktree`.** Without it the agent
+  inherits its parent's checkout, and the paths in its prompt lead into its
+  worktree; one cut off by a limit leaves uncommitted work there, so
+  `git status` comes before resuming. Temp files shared with subagents get a
+  unique prefix.
