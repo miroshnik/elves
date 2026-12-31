@@ -2,7 +2,7 @@
  * Фикстура «реальный проект» для e2e флоу: то, на чём флоу ломался в проектах, а не в тестах Elves, — `.gitignore`,
  * прячущий каталоги агентов (#299), ключи разработчика в `.env.local` (#424), e2e под Bun — `bun --bun playwright test`
  * в пакете `"type": "module"` (#917),
- * workspace-пакет, журнал spec-claims от двух раннеров и настоящий knip. Флоу в ней —
+ * workspace-пакет, журнал test-entry-points от двух раннеров и настоящий knip. Флоу в ней —
  * тонкий (#552): пакет `@miroshnik/elves` в devDependencies, тесты импортируют его харнесс, скрипты зовут его `elves`.
  * Не спека.
  */
@@ -24,15 +24,15 @@ const FILES: Record<string, string> = {
     type: "module",
     workspaces: ["packages/*"],
     scripts: {
-      // пара из готовой строки check (#442): стандарты — в test:spec, test их не повторяет
-      test: "bun test --reporter=junit --reporter-outfile=.spec-report.xml --path-ignore-patterns='tests/standards/**'",
-      "test:spec":
-        "bun test tests/standards --reporter=junit --reporter-outfile=.spec-standards.xml",
+      // пара из готовой строки check (#442): стандарты — в test:standards, test их не повторяет
+      test: "bun test --reporter=junit --reporter-outfile=.test-report.xml --path-ignore-patterns='tests/standards/**'",
+      "test:standards":
+        "bun test tests/standards --reporter=junit --reporter-outfile=.test-standards.xml",
       "test:e2e": "bun --bun playwright test",
-      "spec:claims":
-        "bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts",
+      "test:entry-points":
+        "bun --no-env-file node_modules/.bin/elves test-entry-points --entries tests/standards/entry-points/entries.ts",
       "spec:doc":
-        "bun --no-env-file node_modules/.bin/elves spec-doc .spec-report.xml .spec-standards.xml .spec-playwright.json .spec-claims.xml --strict",
+        "bun --no-env-file node_modules/.bin/elves spec-doc .test-report.xml .test-standards.xml .test-playwright.json .test-entry-points.xml --strict",
       "spec:diff": "bun --no-env-file node_modules/.bin/elves spec-diff",
     },
     dependencies: { "@shop/prices": "workspace:*" },
@@ -50,7 +50,7 @@ const FILES: Record<string, string> = {
     ".claude/",
     "vendor/",
     "docs/spec/",
-    ".spec-*",
+    ".test-*",
     "test-results/",
     "",
   ].join("\n"),
@@ -71,13 +71,13 @@ const FILES: Record<string, string> = {
     'import { defineConfig } from "@playwright/test";',
     "",
     "// журнал e2e — в своём каталоге: раннер юнитов в начале прогона стирает только свой",
-    'process.env.SPEC_JOURNAL ??= ".spec-journal/e2e";',
+    'process.env.TEST_JOURNAL ??= ".test-journal/e2e";',
     "",
     "export default defineConfig({",
     '  testDir: "tests",',
     '  testMatch: "**/*.e2e.ts",',
     '  globalSetup: "./tests/lib/journal-e2e.ts",',
-    '  reporter: [["line"], ["json", { outputFile: ".spec-playwright.json" }]],',
+    '  reporter: [["line"], ["json", { outputFile: ".test-playwright.json" }]],',
     "});",
     "",
   ].join("\n"),
@@ -121,7 +121,7 @@ const FILES: Record<string, string> = {
   "tests/lib/journal.ts": [
     'import { resetJournal } from "@miroshnik/elves/spec/harness";',
     "",
-    'process.env.SPEC_JOURNAL ??= ".spec-journal/unit";',
+    'process.env.TEST_JOURNAL ??= ".test-journal/unit";',
     "resetJournal();",
     "",
   ].join("\n"),
@@ -192,10 +192,10 @@ export interface RealProject {
 
 /**
  * Проект магазина в `sb.proj` — закоммичен, флоу ещё не стоит: workspace-пакет цен, маршруты, юниты под `bun test`,
- * стандарты своим `test:spec`, e2e под Playwright, реестр точек входа, deadCode. Зависимости — ссылки на `node_modules` Elves (knip и Playwright —
- * его devDependencies), пакет workspace — ссылкой, как его кладёт менеджер пакетов, пакет Elves — из tarball'а релиза,
- * как из npm (Playwright под Bun грузит харнесс из исходника — условие `bun` в `exports`). Node в PATH
- * песочницы нет: knip и Playwright идут под Bun.
+ * стандарты своим `test:standards`, e2e под Playwright, реестр точек входа, deadCode. Зависимости — ссылки на
+ * `node_modules` Elves (knip и Playwright — его devDependencies), пакет workspace — ссылкой, как его кладёт менеджер
+ * пакетов, пакет Elves — из tarball'а релиза, как из npm (Playwright под Bun грузит харнесс из исходника — условие
+ * `bun` в `exports`). Node в PATH песочницы нет: knip и Playwright идут под Bun.
  */
 export function realProject(sb: Sandbox): RealProject {
   const { proj } = sb;

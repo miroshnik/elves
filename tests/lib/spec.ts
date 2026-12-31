@@ -34,12 +34,12 @@ export function runScript(
   name:
     | "spec-doc"
     | "spec-diff"
-    | "spec-run"
-    | "spec-shard"
-    | "spec-claims"
-    | "spec-break"
-    | "spec-red"
-    | "spec-lint"
+    | "ci-last-green"
+    | "test-shard"
+    | "test-entry-points"
+    | "test-break"
+    | "test-red"
+    | "lint-rules"
     | "precommit",
   args: string[],
   cwd: string,
@@ -54,9 +54,10 @@ export function runScript(
   return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
 }
 
-// `gh` для spec-run — внешний край, подменяется он. Три вызова `gh api` (REST GitHub Actions): артефакты репозитория с
-// фильтром по имени — из artifacts.json; попытка прогона — из attempts.json, `{ "id/k": ответ }`, нет ключа — ошибка,
-// как 404; прогон по id — из runs.json, `{ id: [ответ на каждый опрос…] }`, последний повторяется. Вызовы — в calls.
+// `gh` для ci-last-green — внешний край, подменяется он. Три вызова `gh api` (REST GitHub Actions): артефакты
+// репозитория с фильтром по имени — из artifacts.json; попытка прогона — из attempts.json, `{ "id/k": ответ }`, нет
+// ключа — ошибка, как 404; прогон по id — из runs.json, `{ id: [ответ на каждый опрос…] }`, последний повторяется.
+// Вызовы — в calls.
 const FAKE_GH = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$FAKE_GH/calls"
 [ "$1" = api ] || { echo "fake gh: $*" >&2; exit 1; }

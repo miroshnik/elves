@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 /**
  * precommit — the checks before a commit in one call (AGENTS.md, "Git, PRs and merging"; docs/testing.md): the
- * project's `lint`, `typecheck`, `test:spec` and `test --changed=<base>`, and the format of the files changed since the
- * base (`bun fmt --check`, #830 — the only one that isn't a package.json script), all at once — each script is wrapped in the
- * machine queue by the flow install (the slot skill), so the queue decides how many go together. Each check ran as a
- * separate call, and on every round of fixes all of them again, with the runner's long output in the agent's context:
- * ≈ 15 turns per task (#671). Here — one line per check as it finishes, then the details of the failed ones only.
+ * project's `lint`, `typecheck`, `test:standards` and `test --changed=<base>`, and the format of the files changed
+ * since the base (`bun fmt --check`, #830 — the only one that isn't a package.json script), all at once — each script
+ * is wrapped in the machine queue by the flow install (the slot skill), so the queue decides how many go together. Each
+ * check ran as a separate call, and on every round of fixes all of them again, with the runner's long output in the
+ * agent's context: ≈ 15 turns per task (#671). Here — one line per check as it finishes, then the details of the failed
+ * ones only.
  *
  * A test check's result is the runner's summary, not the exit code (docs/testing.md, "Run and result"): `bun test` —
  * the `pass`/`fail` lines, Playwright — `passed`/`failed`/`flaky`/`did not run`/`interrupted`; the project's runners
@@ -16,23 +17,27 @@
  * A test that reads a file at run time (`readFileSync("infra/x.tf")`, a YAML or SQL fixture) and doesn't import it — the
  * import graph of `--changed` doesn't see it (#929): a changed file that isn't a module (`.tf`, `.yaml`, `.sql`, `.json`,
  * `.md`, …) runs, by path, the test files whose text names its file name — one more `test` check. Its files the `test`
- * script ignores (`--path-ignore-patterns`, the `test:spec` level) leave `bun test` with `filters did not match` — nothing
- * of `test`'s to run, not a failure: `test:spec` runs in full anyway. The two `test` checks go in turn, not at once: a
- * project's runner starts a run by clearing its directories (the entry-point log), and the second run would erase the
- * first one's (#949).
+ * script ignores (`--path-ignore-patterns`, the `test:standards` level) leave `bun test` with `filters did not match` —
+ * nothing of `test`'s to run, not a failure: `test:standards` runs in full anyway. The two `test` checks go in turn,
+ * not at once: a project's runner starts a run by clearing its directories (the entry-point log), and the second run
+ * would erase the first one's (#949).
  *
  * A round of fixes costs what the edit costs (#947): a check that was green leaves a mark (`green.ts`), and the next run
- * repeats only the checks whose inputs changed since. The inputs of `lint`, the format and `test:spec` — the whole tree (a linter's
- * files and what a standard reads aren't known here), of `typecheck` — the tree without `.md`; `test` runs what the
- * edit affects since its green snapshot — `--changed=<snapshot>`: the rest of the branch's affected tests were green on
- * the same inputs. A changed lock file, package.json, bunfig.toml or tsconfig, another merge-base or Bun — the branch's
- * affected tests again. The full run is CI's.
+ * repeats only the checks whose inputs changed since. The inputs of `lint`, the format and `test:standards` — the whole
+ * tree (a linter's files and what a standard reads aren't known here), of `typecheck` — the tree without `.md`; `test`
+ * runs what the edit affects since its green snapshot — `--changed=<snapshot>`: the rest of the branch's affected tests
+ * were green on the same inputs. A changed lock file, package.json, bunfig.toml or tsconfig, another merge-base or
+ * Bun — the branch's affected tests again. The full run is CI's.
  *
- * A new entry point without a capability test (#947): the project has `spec:claims` — after green tests the script runs
- * with `--since <merge-base>`: the entry points the branch adds against the calls of this run's tests, of the earlier
- * green runs of the branch (`green.ts` keeps them; a changed test file's — not) and of the project's own log (e2e run by
- * hand, `.spec-journal`, if it is newer than its test file). Each test check writes a log of its own (`SPEC_JOURNAL`). A
- * mocked entry point isn't called, so it isn't in the log. The whole registry is CI's.
+ * A new entry point without a capability test (#947): the project has `test:entry-points` — after green tests the
+ * script runs with `--since <merge-base>`: the entry points the branch adds against the calls of this run's tests, of
+ * the earlier green runs of the branch (`green.ts` keeps them; a changed test file's — not) and of the project's own
+ * log (e2e run by hand, `.test-journal`, if it is newer than its test file). Each test check writes a log of its own
+ * (`TEST_JOURNAL`). A mocked entry point isn't called, so it isn't in the log. The whole registry is CI's.
+ *
+ * The machine's Elves is newer than a project not updated yet (#1017): its scripts `test:spec` and `spec:claims` run as
+ * `test:standards` and `test:entry-points` do (`scriptIn`), its harness reads `SPEC_JOURNAL` and writes
+ * `.spec-journal`.
  *
  * Interrupted (SIGINT, SIGTERM — `timeout`, SIGHUP): the last line names the checks without a result, the code —
  * 128 + the signal's number; the checks that finished green are marked. kill -9 leaves no chance to print: the first
@@ -69,6 +74,7 @@ import { parseArgs } from "node:util";
 
 import { projectCommands } from "../../github/scripts/github.ts";
 import locale from "../../github/scripts/locale.ts";
+import { scriptIn } from "../../github/scripts/old-names.ts";
 import { sleepLine } from "../../github/scripts/sleep.ts";
 import {
   leftLines,
@@ -84,7 +90,7 @@ const USAGE = "precommit [--base <ref>]";
 /** `--help`, `-h` (tests/standards/scripts/cli-help): the synopsis, what it does and examples; `elves` prints it under its name. */
 export const HELP = `${USAGE}
 
-The checks before a commit in one call: the project's package.json scripts lint, typecheck, test:spec and test of what
+The checks before a commit in one call: the project's package.json scripts lint, typecheck, test:standards and test of what
 the change affects (test --changed=<base>, by default origin/main; in a batch — origin/<batch branch>), and the format
 of the files changed since the base (bun fmt --check; a ❌ names the files, bun fmt <file> fixes, or the [fmt] it took
 from a bunfig.toml above the checkout) — all at once, a script through its machine queue. A changed file that isn't a module (.tf, .yaml, .sql, .json, .md, …) —
@@ -94,7 +100,7 @@ ones only: their output without the passed tests and the file with the whole out
 runner's summary (bun test, Playwright), not the exit code: no summary — the run didn't finish. A script
 the project doesn't have — an ○ line. A check green earlier whose inputs didn't change since — «already green on <sha>»,
 not run again; test after a small edit — only what the edit affects (the marks — elves-precommit.json in the git
-directory; delete it to run everything, e.g. after a change of .env). The project has spec:claims — an entry point the
+directory; delete it to run everything, e.g. after a change of .env). The project has test:entry-points — an entry point the
 branch adds that no capability test calls is a ❌. Interrupted — the last line names the checks without a result. The machine slept during the failed checks (macOS, pmset -g log) — the
 summary line names the sleep: run the same checks again. Code 0 — all green, 1 — a check failed, 2 — a call error, 128 + N — interrupted by signal N.
 
@@ -113,8 +119,10 @@ interface Check {
   label?: string;
   /** `bun test` with `filters did not match` — no file of the script's, nothing to run: ok (the runtime reads' check). */
   unmatchedOk?: boolean;
-  /** On top of the process's environment. */
-  env?: Record<string, string>;
+  /** The new entry points' check: its last line is its summary, NOT_COMPARED — its own code. */
+  entryPoints?: boolean;
+  /** Its own entry-point log's directory. */
+  journal?: string;
   /** The command — not a package.json script. */
   command?: string[];
 }
@@ -177,15 +185,19 @@ const readersCheck = (files: string[]): Check => ({
   unmatchedOk: true,
 });
 
-/** The entry points the branch adds against the calls in `journal`: the project's script, its later arguments win. */
-const claimsCheck = (base: string, journal: string): Check => ({
-  script: CLAIMS,
+/** The entry points the branch adds against the calls in `journal`: the project's `script`, its later arguments win. */
+const entryPointsCheck = (
+  script: string,
+  base: string,
+  journal: string,
+): Check => ({
+  script,
   args: ["--since", base, "--journal", journal],
   tests: false,
-  label: CLAIMS,
+  label: script,
+  entryPoints: true,
 });
-const CLAIMS = "spec:claims";
-/** `spec-claims --since`: there is no registry to compare with — neither green nor a failure. */
+/** `test-entry-points --since`: there is no registry to compare with — neither green nor a failure. */
 const NOT_COMPARED = 3;
 
 const FMT = "bun fmt --check";
@@ -242,7 +254,7 @@ const checksFor = (base: string): Check[] => [
   { script: "lint", args: [], tests: false },
   formatCheck(base),
   { script: "typecheck", args: [], tests: false },
-  { script: "test:spec", args: [], tests: true },
+  { script: "test:standards", args: [], tests: true },
   { script: "test", args: [`--changed=${base}`], tests: true },
 ];
 
@@ -370,9 +382,13 @@ interface Running {
   finished: (o: Outcome) => void;
 }
 
-/** The last `spec-claims: …` line of its output that isn't a finding — the summary. */
-const claimsText = (output: string): string | undefined =>
-  [...plain(output).matchAll(/^spec-claims: (?!✗)(.*)$/gm)].at(-1)?.[1];
+/** The last `test-entry-points: …` line of its output that isn't a finding — the summary; an older package's — `spec-claims: …`. */
+const entryPointsText = (output: string): string | undefined =>
+  [
+    ...plain(output).matchAll(
+      /^(?:test-entry-points|spec-claims): (?!✗)(.*)$/gm,
+    ),
+  ].at(-1)?.[1];
 
 /** One check: the script by the package manager, stdout and stderr together; the outcome line goes out as it finishes. */
 function runCheck(
@@ -387,7 +403,7 @@ function runCheck(
     let output = "";
     let left: Left = { stopped: [], away: [] };
     const done = (code: number | string) => {
-      const none = check.script === CLAIMS && code === NOT_COMPARED;
+      const none = check.entryPoints === true && code === NOT_COMPARED;
       const outer = check.label === FMT ? outerFmt(root) : undefined;
       const v = none
         ? { ok: true, text: "" }
@@ -398,7 +414,7 @@ function runCheck(
             }
           : verdict(check.tests, code, output, check.unmatchedOk);
       const text =
-        (check.script === CLAIMS && claimsText(output)) ||
+        (check.entryPoints && entryPointsText(output)) ||
         (check.label === FMT && !outer && !v.ok && formatText(output)) ||
         v.text;
       const line = `${none ? "○" : v.ok ? "✅" : "❌"} ${nameOf(check)} — ${text} [${seconds(Date.now() - start)}]`;
@@ -428,7 +444,15 @@ function runCheck(
     const p = spawn(cmd, args, {
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, ...check.env, ...env },
+      env: {
+        ...process.env,
+        // the harness of a package before #1017 reads the old variable
+        ...(check.journal && {
+          TEST_JOURNAL: check.journal,
+          SPEC_JOURNAL: check.journal,
+        }),
+        ...env,
+      },
     });
     running.children.set(p, mark);
     // on exit, not on close: what the check left may hold its output open
@@ -596,7 +620,11 @@ export async function main(argv: string[]): Promise<number> {
     );
     return 2;
   }
-  const all = checksFor(base);
+  // a project not updated yet has a check under its old name
+  const all = checksFor(base).map((c) => ({
+    ...c,
+    script: scriptIn(scripts, c.script) ?? c.script,
+  }));
   const based = git(root, ["merge-base", base, "HEAD"]) !== null;
   const present = all.filter((c) =>
     c.command ? based : typeof scripts[c.script] === "string",
@@ -613,25 +641,22 @@ export async function main(argv: string[]): Promise<number> {
   const { run, kept, skipped } = planOf(root, base, present, marks);
   const logs = mkdtempSync(path.join(os.tmpdir(), "elves-precommit-journal-"));
   // new entry points: the project has the registry's script, the calls come from the affected tests
+  const entryPoints = scriptIn(scripts, "test:entry-points");
   const claims =
-    marks &&
-    typeof scripts[CLAIMS] === "string" &&
-    typeof scripts["test"] === "string"
-      ? claimsCheck(marks.base, logs)
+    marks && entryPoints && typeof scripts["test"] === "string"
+      ? entryPointsCheck(entryPoints, marks.base, logs)
       : null;
   // a log of its own for each test check: a runner clears its log at the start, next to it — another check's
   if (claims)
     for (const [i, c] of run.entries())
       if (c.tests)
-        c.env = {
-          SPEC_JOURNAL: path.join(logs, `${i}-${c.script.replace(":", "-")}`),
-        };
+        c.journal = path.join(logs, `${i}-${c.script.replace(":", "-")}`);
   const testRuns = run.filter((c) => c.script === "test");
   const testLogs = testRuns
-    .map((c) => c.env?.["SPEC_JOURNAL"])
+    .map((c) => c.journal)
     .filter((d) => d !== undefined);
   const green = new Set<Check>();
-  const claimsGreen = claims ? marks!.of(CLAIMS) : null;
+  const claimsGreen = claims ? marks!.of(claims.script) : null;
   const claimsDue =
     claims !== null && !(claimsGreen && !claimsGreen.changed.length);
   const running: Running = {
@@ -669,17 +694,19 @@ export async function main(argv: string[]): Promise<number> {
     outcomes.push(...(await runChecks(root, run, running)));
     if (claims && !claimsDue)
       console.log(
-        `✅ ${CLAIMS} — already green on ${claimsGreen!.snapshot.slice(0, 7)}`,
+        `✅ ${claims.script} — already green on ${claimsGreen!.snapshot.slice(0, 7)}`,
       );
     else if (claims && testRuns.some((c) => !green.has(c)))
       console.log(
-        `○ ${CLAIMS} — not checked: the calls come from the affected tests, and they failed`,
+        `○ ${claims.script} — not checked: the calls come from the affected tests, and they failed`,
       );
     else if (claims) {
       mkdirSync(path.join(logs, "kept"));
       const calls = [
         ...kept,
-        ...callsIn(path.join(root, ".spec-journal"), root),
+        ...[".test-journal", ".spec-journal"].flatMap((dir) =>
+          callsIn(path.join(root, dir), root),
+        ),
       ];
       writeFileSync(
         path.join(logs, "kept", "calls.jsonl"),

@@ -12,7 +12,7 @@ import type { Io, RunResult } from "../../../skills/github/scripts/github.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import { githubOrigin, gitRepo, tmpDir } from "../../lib/spec.ts";
 
-// git и test:spec — настоящие процессы во временном репозитории
+// git и test:standards — настоящие процессы во временном репозитории
 setDefaultTimeout(SPAWN_TIMEOUT);
 
 const SLUG = "miroshnik/elves";
@@ -30,7 +30,7 @@ function scratch(): string {
 }
 
 // Проект: реестр items.txt и проверка «реестр + инвариант» — каждая ссылка из uses*.txt есть в реестре, как у
-// стандартов проекта, тест на ссылку; test:spec — она. Lockfile bun — зависимости ставятся `bun install`.
+// стандартов проекта, тест на ссылку; test:standards — она. Lockfile bun — зависимости ставятся `bun install`.
 const CHECK = `fail=0
 for u in $(cat uses*.txt 2>/dev/null); do
   grep -qx "$u" items.txt || { echo "(fail) реестр > ссылка $u есть в реестре [0.0$u ms]" >&2; fail=1; }
@@ -39,10 +39,10 @@ echo "(pass) реестр"
 exit $fail
 `;
 const PKG = (
-  scripts: Record<string, string> = { "test:spec": "sh check.sh" },
+  scripts: Record<string, string> = { "test:standards": "sh check.sh" },
 ) => JSON.stringify({ name: "x", private: true, scripts }, null, 2) + "\n";
 // typecheck проекта — как tsc без TTY: каждый вызов из calls.txt объявлен в exports.txt, иначе ошибка компилятора с
-// позицией вызова; стандарты (test:spec) о вызовах не знают
+// позицией вызова; стандарты (test:standards) о вызовах не знают
 const TSC = `n=0; fail=0
 while read c; do
   n=$((n+1))
@@ -51,7 +51,10 @@ done < calls.txt
 exit $fail
 `;
 const TYPED = {
-  "package.json": PKG({ typecheck: "sh tc.sh", "test:spec": "sh check.sh" }),
+  "package.json": PKG({
+    typecheck: "sh tc.sh",
+    "test:standards": "sh check.sh",
+  }),
   "tc.sh": TSC,
   "exports.txt": "commentsIn\nother\n",
   "calls.txt": "other\n",
@@ -532,7 +535,7 @@ function fakeGh(
   return { gh, calls };
 }
 
-/** Процессы: git и test:spec — настоящие, установка зависимостей — подменена; на test:spec снимок дерева слияния. */
+/** Процессы: git и test:standards — настоящие, установка зависимостей — подменена; на test:standards снимок дерева слияния. */
 function processes() {
   const calls: {
     cmd: string;
@@ -658,7 +661,7 @@ describe("pr premerge: main не ушёл после зелёного CI — CI 
         "utf8",
       ),
     );
-    // строки падения test:spec файла не называют — файлов нет
+    // строки падения test:standards файла не называют — файлов нет
     expect({ head: mark.head, red: mark.red }).toEqual({
       head: red.head,
       red: [],
@@ -675,7 +678,7 @@ describe("pr premerge: main не ушёл после зелёного CI — CI 
     expect(r.out).toContain(
       `main moved after the CI of PR #${PR} (CI since ${CI}, main — 2026-10-02T09:59:30Z) — checking the merge with origin/main`,
     );
-    expect(r.out).toContain("test:spec");
+    expect(r.out).toContain("test:standards");
   });
 
   it("чеков у головы PR нет — слияние проверяется: что проверил CI, неизвестно", () => {
@@ -686,7 +689,7 @@ describe("pr premerge: main не ушёл после зелёного CI — CI 
     );
     expect(r.code).toBe(0);
     expect(r.last).toBe(
-      "✅ merge: test:spec is green on the merge with origin/main",
+      "✅ merge: test:standards is green on the merge with origin/main",
     );
   });
 
@@ -716,7 +719,7 @@ describe("pr premerge: main не ушёл после зелёного CI — CI 
 describe("pr premerge: main ушёл — быстрые проверки на слиянии со свежим main", () => {
   const AFTER = "2026-10-02T10:20:00Z";
 
-  it("main ушёл — test:spec идёт на слиянии головы PR со свежим main во временном worktree, worktree убран", () => {
+  it("main ушёл — test:standards идёт на слиянии головы PR со свежим main во временном worktree, worktree убран", () => {
     // после CI PR в main влит новый элемент реестра; PR ссылается на старый
     const p = project({
       pr: { "uses.txt": "a\n" },
@@ -731,7 +734,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
     const spec = proc.calls.find(
       (c) => c.cmd === "bun" && c.args[0] === "run",
     )!;
-    expect(spec.args).toEqual(["run", "test:spec"]);
+    expect(spec.args).toEqual(["run", "test:standards"]);
     expect(spec.cwd).not.toBe(p.work);
     expect(existsSync(spec.cwd!)).toBe(false);
     expect(worktrees(p.work)).toHaveLength(1);
@@ -740,7 +743,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
       `+ merge of ${p.head.slice(0, 7)} with origin/main ${p.git("rev-parse", "--short=7", "origin/main")} — no conflicts`,
     );
     expect(r.last).toBe(
-      "✅ merge: test:spec is green on the merge with origin/main",
+      "✅ merge: test:standards is green on the merge with origin/main",
     );
   });
 
@@ -770,11 +773,11 @@ describe("pr premerge: main ушёл — быстрые проверки на с
       `+ merge of ${p.head.slice(0, 7)} with origin/main`,
     );
     expect(r.last).toBe(
-      "✅ merge: test:spec is green on the merge with origin/main",
+      "✅ merge: test:standards is green on the merge with origin/main",
     );
   });
 
-  it("зависимости ставятся по lockfile слияния до test:spec", () => {
+  it("зависимости ставятся по lockfile слияния до test:standards", () => {
     const p = project({
       pr: { "uses.txt": "a\n" },
       mainAfter: { "items.txt": "a\nb\nc\n" },
@@ -786,7 +789,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
       .map((c) => [c.cmd, ...c.args].join(" "));
     expect(steps).toEqual([
       "bun install --frozen-lockfile",
-      "bun run test:spec",
+      "bun run test:standards",
     ]);
     expect(
       new Set(proc.calls.filter((c) => c.cmd !== "git").map((c) => c.cwd)).size,
@@ -795,7 +798,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
   });
 
   /** Поломка из замера #211: PR зелёный против старого main ссылается на элемент, который main убрал после его CI. */
-  it("красный test:spec на слиянии — не вливать (код 1), вывод называет упавший тест", () => {
+  it("красный test:standards на слиянии — не вливать (код 1), вывод называет упавший тест", () => {
     const p = project({
       pr: { "uses.txt": "b\n" },
       mainAfter: { "items.txt": "a\n" },
@@ -804,12 +807,12 @@ describe("pr premerge: main ушёл — быстрые проверки на с
     expect(r.code).toBe(1);
     expect(r.out).toContain("  (fail) реестр > ссылка b есть в реестре");
     expect(r.last).toBe(
-      "❌ don't merge: test:spec is red on the merge with origin/main — fix the root cause in the PR: rebase onto origin/main, edit, push --force-with-lease, ci-wait again",
+      "❌ don't merge: test:standards is red on the merge with origin/main — fix the root cause in the PR: rebase onto origin/main, edit, push --force-with-lease, ci-wait again",
     );
     expect(worktrees(p.work)).toHaveLength(1);
   });
 
-  it("красный test:spec на слиянии, пока машина спала, — «не смог проверить» (код 2) со сном и тот же прогон, а не «PR ломает»", () => {
+  it("красный test:standards на слиянии, пока машина спала, — «не смог проверить» (код 2) со сном и тот же прогон, а не «PR ломает»", () => {
     const p = project({
       pr: { "uses.txt": "b\n" },
       mainAfter: { "items.txt": "a\n" },
@@ -842,10 +845,10 @@ describe("pr premerge: main ушёл — быстрые проверки на с
     const r = premerge(fakeGh(p.head, { moved: AFTER }).gh, p.work, run);
     expect(r.code, r.out).toBe(2);
     expect(r.out).toMatch(
-      /❌ couldn't check: test:spec on the merge — the machine slept \d+ s during the run \(pmset -g log: .+ Low Power Sleep\)/,
+      /❌ couldn't check: test:standards on the merge — the machine slept \d+ s during the run \(pmset -g log: .+ Low Power Sleep\)/,
     );
     expect(r.last).toBe(
-      `the red test:spec isn't counted against main or the PR: pr premerge ${PR} again`,
+      `the red test:standards isn't counted against main or the PR: pr premerge ${PR} again`,
     );
     expect(r.out).not.toContain("checking bare origin/main");
     expect(worktrees(p.work)).toHaveLength(1);
@@ -866,7 +869,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
     expect(worktrees(p.work)).toHaveLength(1);
   });
 
-  it("скриптов typecheck и test:spec нет — строка ○, вливать можно", () => {
+  it("скриптов typecheck и test:standards нет — строка ○, вливать можно", () => {
     const p = project({
       pr: { "uses.txt": "a\n" },
       mainAfter: { "items.txt": "a\nb\nc\n" },
@@ -876,7 +879,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
     const r = premerge(fakeGh(p.head, { moved: AFTER }).gh, p.work, proc.run);
     expect(r.code).toBe(0);
     expect(r.out).toContain(
-      "○ no fast checks: the merge's package.json has no typecheck or test:spec scripts — step skipped",
+      "○ no fast checks: the merge's package.json has no typecheck or test:standards scripts — step skipped",
     );
     expect(r.last).toBe(
       "✅ merge: the merge with origin/main has no conflicts",
@@ -885,13 +888,14 @@ describe("pr premerge: main ушёл — быстрые проверки на с
   });
 
   /**
-   * Без `test:spec` проект со стандартами проверяется на слиянии одним typecheck или ничем: в одном проекте 89 запусков
-   * premerge не проверили ничего, в другом стандарт покраснел на main сразу после мержа, который premerge пропустил
-   * (#442). Мерж это не останавливает: нехватку скрипта держит check проекта, premerge называет её и отсылает к нему.
+   * Без `test:standards` проект со стандартами проверяется на слиянии одним typecheck или ничем: в одном проекте 89
+   * запусков premerge не проверили ничего, в другом стандарт покраснел на main сразу после мержа, который premerge
+   * пропустил (#442). Мерж это не останавливает: нехватку скрипта держит check проекта, premerge называет её и отсылает
+   * к нему.
    */
-  it("premerge в проекте со стандартами без test:spec называет, что стандарты на слиянии не проверены", () => {
+  it("premerge в проекте со стандартами без test:standards называет, что стандарты на слиянии не проверены", () => {
     const unchecked = (roots: string) =>
-      `○ ${roots} aren't checked on the merge: the merge's package.json has no test:spec script — the project's check names the line to add (bunx github:miroshnik/elves check)`;
+      `○ ${roots} aren't checked on the merge: the merge's package.json has no test:standards script — the project's check names the line to add (bunx github:miroshnik/elves check)`;
     const standards = { "tests/standards/registry/registry.test.ts": "" };
     const typed = project({
       files: {
@@ -927,7 +931,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
       "✅ merge: the merge with origin/main has no conflicts",
     );
 
-    // test:spec есть — стандарты проверены, строки нет
+    // test:standards есть — стандарты проверены, строки нет
     const spec = project({
       files: standards,
       pr: { "uses.txt": "a\n" },
@@ -935,7 +939,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
     });
     const checked = premerge(fakeGh(spec.head, { moved: AFTER }).gh, spec.work);
     expect(checked.last).toBe(
-      "✅ merge: test:spec is green on the merge with origin/main",
+      "✅ merge: test:standards is green on the merge with origin/main",
     );
     expect(checked.out).not.toContain("aren't checked");
   });
@@ -945,12 +949,12 @@ describe("pr premerge: main ушёл — быстрые проверки на с
       [
         { "bun.lock": "{}" },
         "bun install --frozen-lockfile",
-        "bun run test:spec",
+        "bun run test:standards",
       ],
       [
         { "bun.lockb": "" },
         "bun install --frozen-lockfile",
-        "bun run test:spec",
+        "bun run test:standards",
       ],
       // проект не на Bun — строки check; веток npm, pnpm и Yarn у premerge нет (#910)
       [
@@ -960,10 +964,10 @@ describe("pr premerge: main ушёл — быстрые проверки на с
           "pnpm-lock.yaml": "",
         },
         "bun install --frozen-lockfile",
-        "bun run test:spec",
+        "bun run test:standards",
       ],
-      [{ "package-lock.json": "{}" }, null, "bun run test:spec"],
-      [{}, null, "bun run test:spec"],
+      [{ "package-lock.json": "{}" }, null, "bun run test:standards"],
+      [{}, null, "bun run test:standards"],
     ];
     for (const [files, install, run] of cases) {
       const dir = scratch();
@@ -973,7 +977,7 @@ describe("pr premerge: main ушёл — быстрые проверки на с
       const cmds = projectCommands(dir);
       expect([
         cmds.install?.join(" ") ?? null,
-        cmds.run("test:spec").join(" "),
+        cmds.run("test:standards").join(" "),
       ]).toEqual([install, run]);
     }
   });
@@ -981,11 +985,11 @@ describe("pr premerge: main ушёл — быстрые проверки на с
 
 /**
  * Семантический конфликт двух PR, влитых почти одновременно, ловит typecheck за секунды, а стандарты — нет (#292):
- * PR убрал функцию, а влитый после его CI коммит `main` её позвал — `test:spec` на слиянии зелёный, `main` упал на
- * typecheck. Поэтому на слиянии — быстрые проверки по порядку CI: `typecheck`, затем `test:spec`, какие есть в
+ * PR убрал функцию, а влитый после его CI коммит `main` её позвал — `test:standards` на слиянии зелёный, `main` упал на
+ * typecheck. Поэтому на слиянии — быстрые проверки по порядку CI: `typecheck`, затем `test:standards`, какие есть в
  * `package.json`; до первой красной.
  */
-describe("pr premerge: typecheck на слиянии со свежим main — до test:spec, как в CI", () => {
+describe("pr premerge: typecheck на слиянии со свежим main — до test:standards, как в CI", () => {
   const AFTER = "2026-10-02T10:20:00Z";
   // шаги проверок: git и вопрос машине о сне после красной (#930, sysctl и pmset) — не они
   const steps = (proc: ReturnType<typeof processes>) =>
@@ -994,7 +998,7 @@ describe("pr premerge: typecheck на слиянии со свежим main — 
       .map((c) => [c.cmd, ...c.args].join(" "));
 
   it("слияние с красным typecheck premerge не вливает и называет ошибку компилятора", () => {
-    // PR убрал commentsIn, main после CI PR его позвал; test:spec слияния зелёный — реестр не тронут
+    // PR убрал commentsIn, main после CI PR его позвал; test:standards слияния зелёный — реестр не тронут
     const p = project({
       files: TYPED,
       pr: { "exports.txt": "other\n" },
@@ -1009,7 +1013,7 @@ describe("pr premerge: typecheck на слиянии со свежим main — 
     expect(r.last).toBe(
       "❌ don't merge: typecheck is red on the merge with origin/main — fix the root cause in the PR: rebase onto origin/main, edit, push --force-with-lease, ci-wait again",
     );
-    // test:spec после красного typecheck не идёт, голый main проверяется тем, что упало
+    // test:standards после красного typecheck не идёт, голый main проверяется тем, что упало
     expect(steps(proc)).toEqual([
       "bun install --frozen-lockfile",
       "bun run typecheck",
@@ -1037,7 +1041,7 @@ describe("pr premerge: typecheck на слиянии со свежим main — 
     expect(r.out).not.toContain("<error");
   });
 
-  it("typecheck идёт на слиянии до test:spec, оба зелёные — вливать можно", () => {
+  it("typecheck идёт на слиянии до test:standards, оба зелёные — вливать можно", () => {
     const p = project({
       files: TYPED,
       pr: { "calls.txt": "other\ncommentsIn\n" },
@@ -1049,14 +1053,14 @@ describe("pr premerge: typecheck на слиянии со свежим main — 
     expect(steps(proc)).toEqual([
       "bun install --frozen-lockfile",
       "bun run typecheck",
-      "bun run test:spec",
+      "bun run test:standards",
     ]);
     expect(r.last).toBe(
-      "✅ merge: typecheck and test:spec are green on the merge with origin/main",
+      "✅ merge: typecheck and test:standards are green on the merge with origin/main",
     );
   });
 
-  it("без скрипта typecheck в package.json premerge проверяет одним test:spec", () => {
+  it("без скрипта typecheck в package.json premerge проверяет одним test:standards", () => {
     const p = project({
       pr: { "uses.txt": "a\n" },
       mainAfter: { "items.txt": "a\nb\nc\n" },
@@ -1066,11 +1070,66 @@ describe("pr premerge: typecheck на слиянии со свежим main — 
     expect(r.code).toBe(0);
     expect(steps(proc)).toEqual([
       "bun install --frozen-lockfile",
-      "bun run test:spec",
+      "bun run test:standards",
     ]);
     expect(r.last).toBe(
-      "✅ merge: test:spec is green on the merge with origin/main",
+      "✅ merge: test:standards is green on the merge with origin/main",
     );
+  });
+});
+
+/**
+ * Скрипт стандартов назывался `test:spec` (#1017). Скилл машины новее проекта, пока проект не обновил флоу, а PR с
+ * обновлением переименовывает скрипт сам: у слияния и у голого main имена разные.
+ */
+describe("pr premerge: скрипт стандартов проекта — под новым именем или под прежним", () => {
+  const OLD = PKG({ "test:spec": "sh check.sh" });
+  const NEW = PKG({ "test:standards": "sh check.sh" });
+  const spec = (proc: ReturnType<typeof processes>) =>
+    proc.calls
+      .filter((c) => c.cmd === "bun" && c.args[0] === "run")
+      .map((c) => c.args[1]);
+
+  it("pr premerge запускает стандарты проекта со скриптом test:spec и проекта со скриптом test:standards", () => {
+    for (const [pkg, script] of [
+      [OLD, "test:spec"],
+      [NEW, "test:standards"],
+    ] as const) {
+      const p = project({
+        files: { "package.json": pkg, "tests/standards/x.test.ts": "" },
+        pr: { "uses.txt": "a\n" },
+        mainAfter: { "items.txt": "a\nb\nc\n" },
+      });
+      const proc = processes();
+      const r = premerge(
+        fakeGh(p.head, { moved: "2026-10-02T10:20:00Z" }).gh,
+        p.work,
+        proc.run,
+      );
+      expect(spec(proc)).toEqual([script]);
+      expect(r.out).not.toContain("aren't checked on the merge");
+      expect({ code: r.code, last: r.last }).toEqual({
+        code: 0,
+        last: `✅ merge: ${script} is green on the merge with origin/main`,
+      });
+    }
+  });
+
+  it("PR переименовал скрипт стандартов, а main красный сам — голый main проверяется прежним именем, и PR не виноват", () => {
+    const p = project({
+      files: { "package.json": OLD },
+      pr: { "package.json": NEW },
+      mainAfter: { "uses-main.txt": "нет\n" },
+    });
+    const proc = processes();
+    const r = premerge(
+      fakeGh(p.head, { moved: "2026-10-02T10:20:00Z" }).gh,
+      p.work,
+      proc.run,
+    );
+    expect(spec(proc)).toEqual(["test:standards", "test:spec"]);
+    expect(r.out).toContain("main is red by itself: test:standards is red");
+    expect(r.out).not.toContain("❌ don't merge");
   });
 });
 
@@ -1096,7 +1155,7 @@ const MAIN_RED =
 describe("pr premerge: main красный — не этот PR: не вливать и не чинить в своём PR", () => {
   const AFTER = "2026-10-02T10:20:00Z";
 
-  it("красный test:spec и на слиянии PR, и на голом main — premerge выходит отдельным кодом «main красный», а не «PR ломает»", () => {
+  it("красный test:standards и на слиянии PR, и на голом main — premerge выходит отдельным кодом «main красный», а не «PR ломает»", () => {
     // после CI PR main сам сломал реестр; PR его не трогает
     const p = project({
       pr: { "other.txt": "x\n" },
@@ -1111,7 +1170,7 @@ describe("pr premerge: main красный — не этот PR: не влива
       { "items.txt": "a\nb\n", "uses.txt": "z\n" },
     ]);
     expect(r.out).toContain(
-      "main is red by itself: test:spec is red on bare origin/main too, with the same failures",
+      "main is red by itself: test:standards is red on bare origin/main too, with the same failures",
     );
     expect(r.last).toBe(MAIN_RED);
     expect(worktrees(p.work)).toHaveLength(1);
@@ -1162,7 +1221,7 @@ describe("pr premerge: main красный — не этот PR: не влива
     );
     expect(r.out).not.toContain("beyond it:\n  (fail) реестр > ссылка z");
     expect(r.last).toStartWith(
-      "❌ don't merge: test:spec is red on the merge with origin/main",
+      "❌ don't merge: test:standards is red on the merge with origin/main",
     );
   });
 
@@ -1376,16 +1435,16 @@ describe("pr premerge: main красный — не этот PR: не влива
     const main: MainChecks = {
       runs: [{ name: "test", conclusion: "failure" }],
     };
-    // «test» в «test:spec» — часть другого имени, не упавший чек
+    // «test» в «test:standards» — часть другого имени, не упавший чек
     const bugs = [
       { number: 40, title: "main красный: чек smoke" },
-      { number: 42, title: "main красный: test:spec" },
+      { number: 42, title: "main красный: test:standards" },
     ];
     const r = premerge(fakeGh(p.head, { main, bugs }).gh, p.work);
     expect(r.code).toBe(1);
     expect(r.next).toStartWith(MAIN_RED_NEXT);
     expect(r.out).toContain(
-      "○ #40 «main красный: чек smoke» — about another check: don't wait\n○ #42 «main красный: test:spec» — about another check: don't wait",
+      "○ #40 «main красный: чек smoke» — about another check: don't wait\n○ #42 «main красный: test:standards» — about another check: don't wait",
     );
     expect(r.out).not.toContain("bug on red main —");
     expect(r.out).toContain(
@@ -1420,14 +1479,14 @@ describe("pr premerge: main красный — не этот PR: не влива
     );
   });
 
-  it("красный test:spec и на голом main — premerge ждёт бага, чей заголовок называет test:spec", () => {
+  it("красный test:standards и на голом main — premerge ждёт бага, чей заголовок называет test:standards", () => {
     const p = project({
       pr: { "other.txt": "x\n" },
       mainAfter: { "uses.txt": "z\n" },
     });
     const bugs = [
       { number: 40, title: "main красный: typecheck" },
-      { number: 43, title: "main красный: test:spec — реестр > ссылка z" },
+      { number: 43, title: "main красный: test:standards — реестр > ссылка z" },
     ];
     const r = premerge(fakeGh(p.head, { moved: AFTER, bugs }).gh, p.work);
     expect(r.code).toBe(1);
@@ -1436,7 +1495,7 @@ describe("pr premerge: main красный — не этот PR: не влива
       "○ #40 «main красный: typecheck» — about another check: don't wait",
     );
     expect(r.out).toContain(
-      "bug on red main — #43 «main красный: test:spec — реестр > ссылка z»: wait for it to close",
+      "bug on red main — #43 «main красный: test:standards — реестр > ссылка z»: wait for it to close",
     );
   });
 
@@ -1444,7 +1503,7 @@ describe("pr premerge: main красный — не этот PR: не влива
     // поиск отстаёт — бывает и дубль: починка закрывает не обязательно первый
     const bugs = [
       { number: 40, title: "main красный: чек deploy" },
-      { number: 41, title: "main красный: test:spec" },
+      { number: 41, title: "main красный: test:standards" },
     ];
     const fix = project({ pr: { "uses.txt": "a\n" } });
     const main: MainChecks = {
@@ -1469,7 +1528,7 @@ describe("pr premerge: main красный — не этот PR: не влива
     );
     expect(red.code).toBe(1);
     expect(red.last).toStartWith(
-      "❌ don't merge: test:spec is red on the merge with origin/main",
+      "❌ don't merge: test:standards is red on the merge with origin/main",
     );
   });
 });
@@ -1928,15 +1987,15 @@ describe("pr premerge: проверить нельзя — ошибка, не «
 });
 
 /**
- * У проекта с тестами на своей базе в стеке задачи (task-env) `test:spec` поднимает стек `task-env up` (#759). Временный
- * worktree слияния — на отцеплённом HEAD, без ветки задачи: без номера задачи `up` отказывал, тесты падали на
+ * У проекта с тестами на своей базе в стеке задачи (task-env) `test:standards` поднимает стек `task-env up` (#759).
+ * Временный worktree слияния — на отцеплённом HEAD, без ветки задачи: без номера задачи `up` отказывал, тесты падали на
  * подключении и с обеих сторон — и premerge отвечал «красная база». Проверкам на слиянии premerge даёт номер задачи из
  * ветки PR (`ELVES_TASK`) и файл, куда task-env пишет неподнятый стек (`ELVES_TASK_ENV_FAILED`).
  */
 describe("pr premerge: база стека задачи PR", () => {
   const AFTER = "2026-10-02T10:20:00Z";
-  // test:spec проекта — тесты на базе стека: task-env up поднимает стек задачи ELVES_TASK; без номера — отказ в файл
-  // ELVES_TASK_ENV_FAILED, как у task-env, и тест падает на подключении
+  // test:standards проекта — тесты на базе стека: task-env up поднимает стек задачи ELVES_TASK; без номера — отказ в
+  // файл ELVES_TASK_ENV_FAILED, как у task-env, и тест падает на подключении
   const STACK = `if [ -z "$ELVES_TASK" ]; then
   [ -n "$ELVES_TASK_ENV_FAILED" ] && echo "task-env up: the worktree has no task branch" >> "$ELVES_TASK_ENV_FAILED"
   echo "(fail) база > подключение к базе стека [1.0ms]" >&2; exit 1
@@ -1944,7 +2003,7 @@ fi
 echo "(pass) база стека $ELVES_TASK"
 `;
   const files = {
-    "package.json": PKG({ "test:spec": "sh stack.sh" }),
+    "package.json": PKG({ "test:standards": "sh stack.sh" }),
     "stack.sh": STACK,
   };
 
@@ -1957,7 +2016,7 @@ echo "(pass) база стека $ELVES_TASK"
     const proc = processes();
     const r = premerge(fakeGh(p.head, { moved: AFTER }).gh, p.work, proc.run);
     expect(r.last, r.out).toBe(
-      "✅ merge: test:spec is green on the merge with origin/main",
+      "✅ merge: test:standards is green on the merge with origin/main",
     );
     expect(r.code).toBe(0);
     expect(
@@ -1979,7 +2038,7 @@ echo "(pass) база стека $ELVES_TASK"
     );
     expect(r.code, r.out).toBe(2);
     expect(r.out).toContain(
-      "❌ couldn't check: the stack of the PR's task (its branch has no task number) didn't come up for test:spec on the merge — task-env up: the worktree has no task branch",
+      "❌ couldn't check: the stack of the PR's task (its branch has no task number) didn't come up for test:standards on the merge — task-env up: the worktree has no task branch",
     );
     expect(r.out).not.toContain("is red by itself");
     expect(r.out).not.toContain("checking bare origin/main");
@@ -2104,7 +2163,7 @@ describe("PR в ветку пачки CI не запускает — что пр
       `${BATCH} moved on past the head of PR #${PR} (origin/${BATCH} — `,
     );
     expect(ok.last).toBe(
-      `✅ merge: test:spec is green on the merge with origin/${BATCH}`,
+      `✅ merge: test:standards is green on the merge with origin/${BATCH}`,
     );
     expect(proc.seen).toEqual([
       { "items.txt": "a\nb\nc\n", "uses.txt": "b\n" },
@@ -2121,20 +2180,20 @@ describe("PR в ветку пачки CI не запускает — что пр
     );
     expect(broken.code).toBe(1);
     expect(broken.last).toBe(
-      `❌ don't merge: test:spec is red on the merge with origin/${BATCH} — fix the root cause in the PR: rebase onto origin/${BATCH}, edit, push --force-with-lease, pr premerge ${PR} again`,
+      `❌ don't merge: test:standards is red on the merge with origin/${BATCH} — fix the root cause in the PR: rebase onto origin/${BATCH}, edit, push --force-with-lease, pr premerge ${PR} again`,
     );
   });
 });
 
 /**
  * «Проверка сначала красная» — механизм, а не слово агента (#844): premerge гоняет добавленные PR-ом тесты на базовом
- * коде (spec-red) один раз на PR и на любом пути к мержу — и когда CI проверил слияние, и на свежей ветке пачки, где CI
- * нет. Как читается результат — в тестах spec-red (spec), здесь — что premerge по нему решает.
+ * коде (test-red) один раз на PR и на любом пути к мержу — и когда CI проверил слияние, и на свежей ветке пачки, где CI
+ * нет. Как читается результат — в тестах test-red (spec), здесь — что premerge по нему решает.
  */
 describe("pr premerge: добавленные PR-ом тесты красные на базовом коде", () => {
   const SUM = "src/sum.ts";
   const SUM_TEST = "tests/capabilities/sum/sum.test.ts";
-  // база: в сложении ошибка — PR её чинит и добавляет тест; lockfile нет — spec-red зависимостей не ставит
+  // база: в сложении ошибка — PR её чинит и добавляет тест; lockfile нет — test-red зависимостей не ставит
   const BUG = {
     "bun.lock": null,
     [SUM]: "export const sum = (a: number, b: number) => a - b;\n",
@@ -2175,10 +2234,10 @@ describe("pr premerge: добавленные PR-ом тесты красные 
 
   /**
    * Выпуск пачки (#884): у теста пометка «существующее поведение», верная против пачки, а против main тест новый — CI
-   * выпуска зелёный, а spec-red — ❌. Чинит не PR выпуска, а виновная задача в пачке: premerge пишет метку ❌ на голове
+   * выпуска зелёный, а test-red — ❌. Чинит не PR выпуска, а виновная задача в пачке: premerge пишет метку ❌ на голове
    * выпуска с файлами своих строк — по ней выпуск красный для очереди и batch release, — и шаг — batch release.
    */
-  it("pr premerge выпуска пачки с ❌ spec-red пишет метку красного выпуска с файлом теста и называет batch release", () => {
+  it("pr premerge выпуска пачки с ❌ test-red пишет метку красного выпуска с файлом теста и называет batch release", () => {
     const BATCH = "batch/2026-10-02-1";
     const green =
       'it("ноль ничего не меняет", () => expect(sum(2, 0)).toBe(2));';
@@ -2241,7 +2300,7 @@ describe("pr premerge: добавленные PR-ом тесты красные 
 
   // #892: против пачки тест зелёный, против main — красный; пометка spec-existing сломала бы выпуск, без неё premerge
   // держал PR — вторая база main для PR в пачку
-  it("PR в пачку с тестом поведения другой задачи той же пачки вливается без пометки spec-existing, а выпуск по spec-red не краснеет", () => {
+  it("PR в пачку с тестом поведения другой задачи той же пачки вливается без пометки spec-existing, а выпуск по test-red не краснеет", () => {
     const BATCH = "batch/2026-10-02-1";
     const sumTest = fix(
       'it("складывает два числа", () => expect(sum(1, 2)).toBe(3));',
@@ -2282,7 +2341,7 @@ describe("pr premerge: добавленные PR-ом тесты красные 
     );
     expect(into.code).toBe(0);
 
-    // PR влит в пачку перебазированием — голова пачки та же; её выпуск в main — spec-red против main
+    // PR влит в пачку перебазированием — голова пачки та же; её выпуск в main — test-red против main
     p.git("push", "-q", "origin", `HEAD:refs/heads/${BATCH}`);
     const release = premerge(fakeGh(head, { ...FILES, ref: BATCH }).gh, p.work);
     expect(release.out).toContain("✅ 1 added test is red on base");

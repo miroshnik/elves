@@ -286,7 +286,8 @@ export interface BatchFacts {
   base: string;
   /**
    * The batch's release PR while it is open: its checks red or not, `pr premerge` red on its head or not (#884: CI green,
-   * spec-red of a test marked existing behavior against the batch — red on the default branch's code); none open — null.
+   * test-red of a test marked existing behavior against the batch — red on the default branch's code); none open —
+   * null.
    */
   release: { number: number; red: boolean; premerge: boolean } | null;
   /**

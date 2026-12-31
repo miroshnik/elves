@@ -25,7 +25,7 @@
  *                          --assignment — an executor's whole assignment (--session — the prompt of an app executor
  *                          session, printed by the dispatcher); --watch — the background watch of one executor
  *   github pr labels    — decision labels for the task from "Closes #N" by the PR diff, for its epic — the union
- *   github pr premerge   — before the merge: the default branch moved after the PR's CI — typecheck and test:spec on
+ *   github pr premerge   — before the merge: the default branch moved after the PR's CI — typecheck and test:standards on
  *                          the merge with it
  *   github hook guard    — Claude Code's PreToolUse hook: a bypass of a flow command (bypasses.ts) denied with the
  *                          flow's command instead
@@ -74,6 +74,7 @@ import {
 } from "./command.ts";
 import locale from "./locale.ts";
 import type { Names } from "./locale.ts";
+import { scriptIn } from "./old-names.ts";
 import {
   entryOf,
   executorAlive,
@@ -6338,7 +6339,7 @@ function bisectRelease(
  * A red release (#650) — what its fix is. A release task's PR into the batch is open — the fix is going (`fixing`):
  * wait for it, no bisect. Otherwise the guilty task: the release's only task, by the labels of the failed files'
  * decisions (`guiltyByLabels`) — the files the failed jobs' logs name and those of `pr premerge`'s ❌ lines (#884: a
- * spec-red test marked existing behavior against the batch, red on the default branch's code), otherwise the bisect
+ * test-red test marked existing behavior against the batch, red on the default branch's code), otherwise the bisect
  * (`bisectRelease`) — `batch release`'s, of a red check only: red only by pr premerge, every test is green on the
  * machine; the queue (`bisect` false) names that command. Prints its lines.
  */
@@ -6383,7 +6384,7 @@ function redRelease(
           ? `○ the failed checks' logs name ${logs.join(", ")}`
           : `○ the failed checks' logs name no file`,
       );
-    // pr premerge red on the release's head (#884): the files of its ❌ lines — spec-red's tests, the merge's failures —
+    // pr premerge red on the release's head (#884): the files of its ❌ lines — test-red's tests, the merge's failures —
     // go by the labels as the logs' files do
     const premerge = checks.premerge ?? [];
     if (checks.premerge)
@@ -11180,9 +11181,10 @@ function missingPrLabels(
 
 /**
  * The project's fast checks — these `package.json` scripts, those that exist, in CI order: types (a semantic conflict
- * of two PRs, seconds), then standards and architecture — minutes, not the whole `test`.
+ * of two PRs, seconds), then standards and architecture — minutes, not the whole `test`. A project not updated yet has
+ * them as `test:spec` (`scriptIn`, old-names.ts).
  */
-export const PREMERGE_SCRIPTS = ["typecheck", "test:spec"];
+export const PREMERGE_SCRIPTS = ["typecheck", "test:standards"];
 /**
  * The PR's task for task-env in the temporary worktree (#759) — a copy of `TASK_VAR` and `FAILED_VAR` of the task-env
  * script: the github skill imports no other skill (tests/standards/scripts/skill-imports). `ELVES_TASK` — the number of the
@@ -11192,8 +11194,8 @@ export const PREMERGE_SCRIPTS = ["typecheck", "test:spec"];
 const STACK_TASK_VAR = "ELVES_TASK";
 const STACK_FAILED_VAR = "ELVES_TASK_ENV_FAILED";
 /**
- * Spec roots whose checks `test:spec` runs — standards and architecture (the spec skill): there two green PRs break
- * main. A tree with them and without the script — premerge names what isn't checked on the merge, the project's
+ * Spec roots whose checks `test:standards` runs — standards and architecture (the spec skill): there two green PRs
+ * break main. A tree with them and without the script — premerge names what isn't checked on the merge, the project's
  * `check` (bin/elves.ts) requires the script (#442).
  */
 export const SPEC_ROOTS = ["tests/standards", "tests/architecture"];
@@ -11228,7 +11230,7 @@ const asTsc = (out: string) =>
  * what says the project isn't on Bun — the project's `check` names each with `❌`, `install` refuses.
  */
 export interface PackageManager {
-  /** On Bun — neither `field` nor `foreign`: `spec-red` runs a test file without an import by `bun test`. */
+  /** On Bun — neither `field` nor `foreign`: `test-red` runs a test file without an import by `bun test`. */
   bun: boolean;
   /** Bun's lockfile — `bun.lock`, otherwise `bun.lockb`; none — null: nothing to install from. */
   lockfile: string | null;
@@ -11241,7 +11243,7 @@ export interface PackageManager {
 }
 
 /**
- * The project's package manager in dir — the one answer of the flow: `pr premerge` (`projectCommands`), `spec-red` and
+ * The project's package manager in dir — the one answer of the flow: `pr premerge` (`projectCommands`), `test-red` and
  * the project's `check` (bin/elves.ts, the stack lines and `install`'s refusal) take it here,
  * `tests/standards/scripts/package-manager`. The manager of an Elves project is Bun (epic #906): no branches for
  * others — their field and lockfiles only say the project isn't on Bun. No field isn't a mismatch: `bun init` doesn't
@@ -11803,7 +11805,7 @@ function mainBugsOf(
 
 /**
  * The bug title "<base> is red…" names the check — the whole name after the prefix, not part of another one: `test`
- * isn't found in "test:spec", nor `main` in the prefix.
+ * isn't found in "test:standards", nor `main` in the prefix.
  */
 function bugNames(base: string, title: string, check: string): boolean {
   const prefix = mainRedPrefixes(base).find((p) => title.startsWith(p)) ?? "";
@@ -11963,15 +11965,15 @@ function batchBase(
 }
 
 /**
- * The spec skill's red-on-base script next to this skill (`../spec/scripts/spec-red.ts`, laid out like est): a process,
+ * The spec skill's red-on-base script next to this skill (`../spec/scripts/test-red.ts`, laid out like est): a process,
  * not an import (tests/standards/scripts/skill-imports).
  */
-const specRedScript = (io: Io) =>
-  io.env["ELVES_SPEC_RED"] ??
-  path.resolve(import.meta.dir, "../../spec/scripts/spec-red.ts");
+const testRedScript = (io: Io) =>
+  io.env["ELVES_TEST_RED"] ??
+  path.resolve(import.meta.dir, "../../spec/scripts/test-red.ts");
 
 /**
- * Red on base (#844) before the merge: spec-red on the PR head against origin/<base> in the checkout — the added tests
+ * Red on base (#844) before the merge: test-red on the PR head against origin/<base> in the checkout — the added tests
  * run on the base code and must fail there, a test of existing behavior carries its mark. A PR into a batch — `also`,
  * the default branch, its release's base (#892): a test green on the batch and red on main checks the batch's change —
  * no mark, the mark would make the release red. Its lines as they are; code 0 — on, 1 — don't merge, its error —
@@ -11986,7 +11988,7 @@ function redOnBase(
   release: boolean,
   also: string | null,
 ): number {
-  const script = specRedScript(io);
+  const script = testRedScript(io);
   if (!existsSync(script)) {
     io.out(
       `○ red on base isn't checked: the spec skill isn't installed (${script})`,
@@ -12013,7 +12015,7 @@ function redOnBase(
   if (r.status === 0) return 0;
   if (r.status !== 1)
     throw new GhError(
-      `red on base isn't checked: spec-red — code ${r.status} (above); ${recheck}`,
+      `red on base isn't checked: test-red — code ${r.status} (above); ${recheck}`,
     );
   const fix = release
     ? "the release is red: its guilty task fixes the test in the batch (batch release names it), not in the release PR"
@@ -12026,11 +12028,11 @@ function redOnBase(
 
 /**
  * Before merging a green PR: main moved after its CI — the PR head merged with a fresh main in a temporary worktree and
- * the fast checks (`typecheck`, then `test:spec`, as in CI); didn't move — the CI checked exactly this merge. GitHub
- * doesn't keep what the CI checked (the merge-ref is rebuilt), so by time: the head's earliest check suite against the
- * last event of the default branch (REST: the GraphQL quota is shared by all sessions). The unknown is checked. A red
- * main isn't this PR: a red check on main's last commit or a merge red by the same thing as bare main — unless the PR
- * fixes it (its bug, its guilty task, the red checks themselves — `prFixes`, #893). Code 0 —
+ * the fast checks (`typecheck`, then `test:standards`, as in CI); didn't move — the CI checked exactly this merge.
+ * GitHub doesn't keep what the CI checked (the merge-ref is rebuilt), so by time: the head's earliest check suite
+ * against the last event of the default branch (REST: the GraphQL quota is shared by all sessions). The unknown is
+ * checked. A red main isn't this PR: a red check on main's last commit or a merge red by the same thing as bare main —
+ * unless the PR fixes it (its bug, its guilty task, the red checks themselves — `prFixes`, #893). Code 0 —
  * merge, 1 — don't merge (the PR breaks it), 3 — main is red. A PR into a batch branch runs no CI (#676) and the batch
  * branch none either: what was checked is the head itself — the executor's checks before a commit; so by git, not by
  * time: the head on a fresh origin/<batch> — merge, the batch moved on past it — the fast checks on the merge, as for a
@@ -12094,7 +12096,7 @@ export function cmdPrPremerge(io: Io, slug: string, number: number): number {
 }
 
 /**
- * The files `pr premerge`'s ❌ lines name (#884) — spec-red's (a test green on the base, a mark wrong there: the test
+ * The files `pr premerge`'s ❌ lines name (#884) — test-red's (a test green on the base, a mark wrong there: the test
  * file) and the merge's failed lines (a compiler error's file, a test file): a red release's guilty task goes by them,
  * as by the failed jobs' logs.
  */
@@ -12295,7 +12297,7 @@ function premergeVerdict(
       io.out(`○ open bug on red ${base} not found by search: ${e.message}`);
     }
     // the fix is a PR that closes any of the open bugs, without matching the failed check (unlike the wait below): one
-    // red main is named sometimes by the script (test:spec on bare main), sometimes by a CI check — matching would
+    // red main is named sometimes by the script (test:standards on bare main), sometimes by a CI check — matching would
     // keep the fix from merging
     const fix = bugs.find((b) => closes.includes(b.number));
     if (fix) {
@@ -12553,7 +12555,7 @@ function premergeVerdict(
     scripts: string[],
   ): { ran: string[]; red: Red | null } | null => {
     const defined = scriptsOf(dir);
-    const present = scripts.filter((s) => defined[s]);
+    const present = scripts.flatMap((s) => scriptIn(defined, s) ?? []);
     if (!present.length) return null;
     const start = Date.now();
     const { install, ran, red } = checkTree(
@@ -12637,11 +12639,12 @@ function premergeVerdict(
       io.out(
         `+ merge of ${head.slice(0, 7)} with origin/${base} ${short("HEAD^1")} — no conflicts`,
       );
-      // standards without test:spec don't stop the merge: the project's check holds the script, here — that they weren't run
+      // standards without test:standards don't stop the merge: the project's check holds the script, here — that they
+      // weren't run
       const roots = specRoots(dir);
-      if (roots.length && !scriptsOf(dir)["test:spec"])
+      if (roots.length && !scriptIn(scriptsOf(dir), "test:standards"))
         io.out(
-          `○ ${roots.join(", ")} aren't checked on the merge: the merge's package.json has no test:spec script — the project's check names the line to add (bunx github:miroshnik/elves check)`,
+          `○ ${roots.join(", ")} aren't checked on the merge: the merge's package.json has no test:standards script — the project's check names the line to add (bunx github:miroshnik/elves check)`,
         );
       const merged = checks(dir, ON_MERGE, PREMERGE_SCRIPTS);
       if (!merged) {

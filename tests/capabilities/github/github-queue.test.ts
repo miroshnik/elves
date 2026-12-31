@@ -175,7 +175,7 @@ const CASES: Record<string, { name: string; before: Facts; after: Facts }> = {
     after: [task({ handOut, inBatch: 300 }), batch({ release: RED })],
   },
   "releaseOpen premergeRed": {
-    name: "CI выпуска зелёный, а pr premerge на его голове — ❌ (spec-red против main) — выпуск красный: мерж отказан, его чинит виновная задача в пачке, а не ожидание закрытия (#884)",
+    name: "CI выпуска зелёный, а pr premerge на его голове — ❌ (test-red против main) — выпуск красный: мерж отказан, его чинит виновная задача в пачке, а не ожидание закрытия (#884)",
     before: [task({ handOut, inBatch: 300 }), batch({ release: RELEASE })],
     after: [task({ handOut, inBatch: 300 }), batch({ release: PREMERGE_RED })],
   },
@@ -545,9 +545,9 @@ describe("Сценарии очереди диспетчера на модели
   });
 
   /**
-   * Красный по одному `pr premerge` (#884): CI выпуска зелёный, а spec-red против main — ❌; виновную по файлу теста из
+   * Красный по одному `pr premerge` (#884): CI выпуска зелёный, а test-red против main — ❌; виновную по файлу теста из
    * строки ❌ называет `redRelease`, её PR в пачку пропускает `pr premerge` (тест «Выпуск пачки с зелёным CI и красным
-   * spec-red — красный выпуск: правка виновной задачи проходит в пачку» в github-task).
+   * test-red — красный выпуск: правка виновной задачи проходит в пачку» в github-task).
    */
   it("Выпуск, красный только по pr premerge, — красный: шаг очереди — починка, а не шаги открытого выпуска", () => {
     const red = batch({ release: PREMERGE_RED });

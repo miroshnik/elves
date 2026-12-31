@@ -101,7 +101,7 @@ Two answers `install` asks of a project are worth a thought: whether the agent r
 
 **Releases.** The flow follows date tags, not `main`: `elves release` cuts one as the owner's step, and CI publishes it to npm with `elves pack <tag>`.
 
-**In a project** its tests import the harness from the package (`@miroshnik/elves/spec/harness` and others — the [`spec`](skills/spec/SKILL.md) skill), and the skills' scripts run at the project's version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves spec-run`, `elves spec-shard`, `elves spec-claims`, `elves spec-break`, `elves spec-red`, `elves spec-lint`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
+**In a project** its tests import the harness from the package (`@miroshnik/elves/spec/harness` and others — the [`spec`](skills/spec/SKILL.md) skill), and the skills' scripts run at the project's version, as `bun --no-env-file node_modules/.bin/elves <script>`: `elves spec-doc`, `elves spec-diff`, `elves ci-last-green`, `elves test-shard`, `elves test-entry-points`, `elves test-break`, `elves test-red`, `elves lint-rules`, `elves precommit`, `elves slot`, `elves task-env up`, `elves task-env e2e`, `elves task-env down`, `elves task-env prune`, `elves task-env check`, `elves task-env proxy up`, `elves task-env proxy down`.
 
 **From a clone** — to work on the flow itself:
 
@@ -131,7 +131,7 @@ Hours and tokens a closed task took, a period's summary — the flow before and 
 
 The spec from tests: documentation from runner reports, the PR's requirement diff, CI shards, entry points called by tests, check by breaking, the PR's new tests red on the base code, the checks before a commit and the harness of deterministic checks.
 
-`spec-doc` · `spec-diff` · `spec-run` · `spec-shard` · `spec-claims` · `spec-break` · `spec-red` · `spec-lint` · `precommit` · `harness.ts`
+`spec-doc` · `spec-diff` · `ci-last-green` · `test-shard` · `test-entry-points` · `test-break` · `test-red` · `lint-rules` · `precommit` · `harness.ts`
 
 ### [`ci-wait`](skills/ci-wait/SKILL.md) — wait for checks, don't guess
 
@@ -186,7 +186,7 @@ Elves lives by its own flow: the spec — [`tests/`](tests), tasks — in [Issue
 
 ```bash
 bun install
-bun run test:spec     # Elves standards — tests/standards, once: test doesn't repeat them
+bun run test:standards     # Elves standards — tests/standards, once: test doesn't repeat them
 bun run test          # fast level: script tests without standards, Docker and live servers
 bun run test --changed=origin/main   # before a commit — what the change affects; a changed script — its tests by path; in full — CI
 bun run test:slow     # slow level — *.slow.test.ts: Docker, live servers; CI runs both levels

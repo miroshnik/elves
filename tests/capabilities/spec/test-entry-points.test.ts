@@ -34,18 +34,19 @@ afterEach(() => cleanup());
 const line = (id: string, test: string | null) =>
   JSON.stringify({ id, test }) + "\n";
 const claims = (...args: string[]) =>
-  runScript("spec-claims", ["--entries", "entries.json", ...args], dir);
-const report = () => readFileSync(path.join(dir, ".spec-claims.xml"), "utf8");
+  runScript("test-entry-points", ["--entries", "entries.json", ...args], dir);
+const report = () =>
+  readFileSync(path.join(dir, ".test-entry-points.xml"), "utf8");
 const passed = (xml: string, name: string) =>
   new RegExp(`name="${name}"[^>]*/>`).test(xml);
 const failed = (xml: string, name: string) =>
   new RegExp(`name="${name}"[^>]*>\\s*<failure`).test(xml);
-/** Записи журналов `.spec-journal/*.jsonl` проекта теста. */
+/** Записи журналов `.test-journal/*.jsonl` проекта теста. */
 const journalRecords = () =>
-  readdirSync(path.join(dir, ".spec-journal"))
+  readdirSync(path.join(dir, ".test-journal"))
     .filter((f) => f.endsWith(".jsonl"))
     .flatMap((f) =>
-      readFileSync(path.join(dir, ".spec-journal", f), "utf8")
+      readFileSync(path.join(dir, ".test-journal", f), "utf8")
         .trim()
         .split("\n")
         .map((l) => JSON.parse(l) as { id: string; test: string }),
@@ -73,6 +74,7 @@ it("счёт создаётся", () => { createInvoice(); });
   // Покрытие говорит «строка выполнилась», а не «её вызвал тест capability»: вызов из теста стандарта или из
   // хелпера вне тестов заявленным поведением не считается
   // V8 (Node, Playwright) пишет анонимную async-функцию теста после await кадром `at async <путь>` — без имени и скобок
+  // spec-existing #1017: раздел переименован вместе с командой, а разбор кадра стека в харнессе прежний
   it("вызов после await в анонимной async-функции теста — файл теста из кадра «at async»", () => {
     const stack = [
       "Error",
@@ -98,7 +100,7 @@ it("счёт создаётся", () => { createInvoice(); });
         "GET /reports",
         "job:cleanup",
       ]),
-      ".spec-journal/1.jsonl":
+      ".test-journal/1.jsonl":
         line("POST /invoices", "tests/capabilities/billing/billing.test.ts") +
         line("GET /reports", "tests/standards/audit/audit.test.ts"),
     });
@@ -116,11 +118,11 @@ it("счёт создаётся", () => { createInvoice(); });
   it("журналы шардов складываются: вызов в любом шарде засчитан", () => {
     writeTree(dir, {
       "entries.json": JSON.stringify(["POST /invoices", "GET /reports"]),
-      ".spec-journal/shard-1.jsonl": line(
+      ".test-journal/shard-1.jsonl": line(
         "POST /invoices",
         "tests/capabilities/billing/billing.test.ts",
       ),
-      ".spec-journal/shard-2.jsonl": line(
+      ".test-journal/shard-2.jsonl": line(
         "GET /reports",
         "tests/capabilities/reports/reports.e2e.ts",
       ),
@@ -131,17 +133,17 @@ it("счёт создаётся", () => { createInvoice(); });
   it("реестр — модуль проекта: default — массив или функция, которая его возвращает", () => {
     writeTree(dir, {
       "entries.ts": 'export default async () => ["POST /invoices"];\n',
-      ".spec-journal/1.jsonl": line(
+      ".test-journal/1.jsonl": line(
         "POST /invoices",
         "tests/capabilities/billing/billing.test.ts",
       ),
     });
-    const r = runScript("spec-claims", ["--entries", "entries.ts"], dir);
+    const r = runScript("test-entry-points", ["--entries", "entries.ts"], dir);
     expect(r.code).toBe(0);
   });
 
   it("пустой реестр — упавший тест: выборка точек входа ошибочна", () => {
-    writeTree(dir, { "entries.json": "[]", ".spec-journal/1.jsonl": "" });
+    writeTree(dir, { "entries.json": "[]", ".test-journal/1.jsonl": "" });
     expect(claims().code).toBe(1);
     expect(failed(report(), "реестр «точки входа» не пуст")).toBe(true);
   });
@@ -154,7 +156,7 @@ it("счёт создаётся", () => { createInvoice(); });
         "POST /invoices",
         "GET /items",
       ]),
-      ".spec-journal/1.jsonl":
+      ".test-journal/1.jsonl":
         line("GET /items", "tests/capabilities/items/items.test.ts") +
         line("POST /invoices", "tests/capabilities/billing/billing.test.ts"),
     });
@@ -169,7 +171,7 @@ it("счёт создаётся", () => { createInvoice(); });
   it("id из журнала, которого нет в реестре, — упавший тест: формат id журнала разошёлся с реестром или реестр неполон", () => {
     writeTree(dir, {
       "entries.json": JSON.stringify(["POST /invoices", "GET /reports/:id"]),
-      ".spec-journal/1.jsonl":
+      ".test-journal/1.jsonl":
         line("POST /invoices", "tests/capabilities/billing/billing.test.ts") +
         line("GET /reports/42", "tests/capabilities/reports/reports.test.ts"),
     });
@@ -188,7 +190,7 @@ it("счёт создаётся", () => { createInvoice(); });
 
 describe("Журнал — только текущего прогона: прежние прогоны не засчитываются", () => {
   // локально журналы копятся от прогона к прогону: удалённый тест продолжал бы «вызывать» точку входа
-  it("resetJournal в начале прогона стирает журналы своего каталога; журнал другого раннера в соседнем подкаталоге цел, spec-claims складывает подкаталоги", () => {
+  it("resetJournal в начале прогона стирает журналы своего каталога; журнал другого раннера в соседнем подкаталоге цел, test-entry-points складывает подкаталоги", () => {
     writeTree(dir, {
       "bunfig.toml": '[test]\npreload = ["./tests/setup.ts"]\n',
       "tests/setup.ts": `import { resetJournal } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};\nresetJournal();\n`,
@@ -197,11 +199,11 @@ import { journal } from ${JSON.stringify(path.join(SCRIPTS, "harness.ts"))};
 it("счёт создаётся", () => { journal("POST /invoices"); });
 `,
       "entries.json": JSON.stringify(["POST /invoices", "GET /reports"]),
-      ".spec-journal/unit/old.jsonl": line(
+      ".test-journal/unit/old.jsonl": line(
         "GET /removed",
         "tests/capabilities/old/old.test.ts",
       ),
-      ".spec-journal/e2e/1.jsonl": line(
+      ".test-journal/e2e/1.jsonl": line(
         "GET /reports",
         "tests/capabilities/reports/reports.e2e.ts",
       ),
@@ -209,13 +211,13 @@ it("счёт создаётся", () => { journal("POST /invoices"); });
     const r = spawnSync("bun", ["test"], {
       cwd: dir,
       encoding: "utf8",
-      env: { ...process.env, SPEC_JOURNAL: ".spec-journal/unit" },
+      env: { ...process.env, TEST_JOURNAL: ".test-journal/unit" },
     });
     expect(r.status).toBe(0);
-    expect(readdirSync(path.join(dir, ".spec-journal/unit"))).not.toContain(
+    expect(readdirSync(path.join(dir, ".test-journal/unit"))).not.toContain(
       "old.jsonl",
     );
-    expect(readdirSync(path.join(dir, ".spec-journal/e2e"))).toEqual([
+    expect(readdirSync(path.join(dir, ".test-journal/e2e"))).toEqual([
       "1.jsonl",
     ]);
     const c = claims();
@@ -224,12 +226,12 @@ it("счёт создаётся", () => { journal("POST /invoices"); });
   });
 
   // под --parallel preload идёт перед каждым файлом в каждом воркере: сброс на каждом стёр бы журналы файлов до него
-  it("`resetJournal()` в preload под `bun test --parallel` стирает журнал один раз за прогон: записи всех файлов прогона — в `.spec-journal/`, записи прошлого прогона — нет", () => {
+  it("`resetJournal()` в preload под `bun test --parallel` стирает журнал один раз за прогон: записи всех файлов прогона — в `.test-journal/`, записи прошлого прогона — нет", () => {
     const harness = JSON.stringify(path.join(SCRIPTS, "harness.ts"));
     const files: Record<string, string> = {
       "bunfig.toml": '[test]\npreload = ["./tests/setup.ts"]\n',
       "tests/setup.ts": `import { resetJournal } from ${harness};\nresetJournal();\n`,
-      ".spec-journal/old.jsonl": line(
+      ".test-journal/old.jsonl": line(
         "GET /removed",
         "tests/capabilities/old/old.test.ts",
       ),
@@ -290,7 +292,7 @@ describe("Точка входа без теста — исключение с з
         issue: 13,
         reason: "было",
       }),
-      ".spec-journal/1.jsonl":
+      ".test-journal/1.jsonl":
         line("POST /invoices", "tests/capabilities/billing/billing.test.ts") +
         line("GET /reports", "tests/capabilities/reports/reports.test.ts"),
     });
@@ -309,7 +311,7 @@ describe("Сверка попадает в спеку как стандарт", 
   it("отчёт — JUnit в папке стандарта tests/standards/entry-points: spec-doc показывает его с описанием entry-points.md", () => {
     writeTree(dir, {
       "entries.json": JSON.stringify(["POST /invoices"]),
-      ".spec-journal/1.jsonl": line(
+      ".test-journal/1.jsonl": line(
         "POST /invoices",
         "tests/capabilities/billing/billing.test.ts",
       ),
@@ -319,7 +321,7 @@ describe("Сверка попадает в спеку как стандарт", 
     expect(claims().code).toBe(0);
     const doc = runScript(
       "spec-doc",
-      [".spec-claims.xml", "--root", dir, "--stdout"],
+      [".test-entry-points.xml", "--root", dir, "--stdout"],
       dir,
     );
     expect(doc.code).toBe(0);
@@ -335,7 +337,7 @@ describe("Сверка попадает в спеку как стандарт", 
   it("с --section отчёт — раздел темы: spec-doc показывает его под темой с описанием `<раздел>.md`", () => {
     writeTree(dir, {
       "entries.json": JSON.stringify(["POST /invoices"]),
-      ".spec-journal/1.jsonl": line(
+      ".test-journal/1.jsonl": line(
         "POST /invoices",
         "tests/capabilities/billing/billing.test.ts",
       ),
@@ -356,7 +358,7 @@ describe("Сверка попадает в спеку как стандарт", 
     );
     const doc = runScript(
       "spec-doc",
-      [".spec-claims.xml", "--root", dir, "--stdout"],
+      [".test-entry-points.xml", "--root", dir, "--stdout"],
       dir,
     );
     expect(doc.stdout).toContain(
@@ -366,18 +368,18 @@ describe("Сверка попадает в спеку как стандарт", 
 
   // после перегруппировки (#751) проект переносит реестр в тему, а прежний путь по умолчанию зашит в скрипте:
   // spec-doc --strict краснел бы на «no description tests/standards/entry-points/entry-points.md»
-  it("spec-claims с --entries tests/standards/<тема>/<раздел>.entries.ts пишет отчёт под tests/standards/<тема>/<раздел>.test.ts", () => {
+  it("test-entry-points с --entries tests/standards/<тема>/<раздел>.entries.ts пишет отчёт под tests/standards/<тема>/<раздел>.test.ts", () => {
     writeTree(dir, {
       "tests/standards/routes/entry-points.entries.ts":
         'export default ["POST /invoices"];\n',
-      ".spec-journal/1.jsonl": line(
+      ".test-journal/1.jsonl": line(
         "POST /invoices",
         "tests/capabilities/billing/billing.test.ts",
       ),
     });
     expect(
       runScript(
-        "spec-claims",
+        "test-entry-points",
         ["--entries", "tests/standards/routes/entry-points.entries.ts"],
         dir,
       ).code,
@@ -387,7 +389,7 @@ describe("Сверка попадает в спеку как стандарт", 
     );
     expect(
       runScript(
-        "spec-claims",
+        "test-entry-points",
         [
           "--entries",
           path.join(dir, "tests/standards/routes/entry-points.entries.ts"),
@@ -401,7 +403,7 @@ describe("Сверка попадает в спеку как стандарт", 
     // явные флаги сильнее пути реестра
     expect(
       runScript(
-        "spec-claims",
+        "test-entry-points",
         [
           "--entries",
           "tests/standards/routes/entry-points.entries.ts",
@@ -427,7 +429,7 @@ describe("Сверка попадает в спеку как стандарт", 
         issue: 12,
         reason: "cleanup test in #12",
       }),
-      ".spec-journal/1.jsonl": line(
+      ".test-journal/1.jsonl": line(
         "POST /invoices",
         "tests/capabilities/billing/billing.test.ts",
       ),

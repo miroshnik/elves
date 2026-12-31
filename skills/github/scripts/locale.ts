@@ -409,7 +409,7 @@ interface SpecNames {
     summarized: string;
   };
   /**
-   * Tests of the `spec-claims` entry points check: describe, registry and names; "not empty" and exception are
+   * Tests of the `test-entry-points` entry points check: describe, registry and names; "not empty" and exception are
    * harness names.
    */
   claims: {

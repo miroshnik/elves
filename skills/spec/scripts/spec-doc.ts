@@ -923,8 +923,8 @@ a warning. Code 2 — a call error, an unreadable report or model; a report file
 warning.
 
 Examples:
-  spec-doc .spec-report.xml --strict
-  spec-doc .spec-report.xml .spec-playwright.json --stdout`;
+  spec-doc .test-report.xml --strict
+  spec-doc .test-report.xml .test-playwright.json --stdout`;
 
 export async function main(argv: string[]): Promise<number> {
   let opts;

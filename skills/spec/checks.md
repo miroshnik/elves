@@ -7,7 +7,7 @@ with what:
 | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | A convention on every item of a registry from the code ("every mutation writes an audit record")                              | `invariant`                                                                                                                                                 | `standards/<name>/`                                                                    |
 | A lint rule: «not allowed», «allowed», «outside scope»                                                                        | `examples`, `bunLinter`                                                                                                                                     | `standards/<topic>/` + a rules fragment (`eslint.ts`, `<section>.eslint.ts`)           |
-| A lint rule in a standard's folder                                                                                            | `elves spec-lint --write` → `[lint]` of `bunfig.toml`, `lintRules`                                                                                          | the tree's `eslint.ts` and `<section>.eslint.ts` fragments, `standards/<topic>/`       |
+| A lint rule in a standard's folder                                                                                            | `elves lint-rules --write` → `[lint]` of `bunfig.toml`, `lintRules`                                                                                         | the tree's `eslint.ts` and `<section>.eslint.ts` fragments, `standards/<topic>/`       |
 | Out of scope and an item's exception with its own file                                                                        | `fileOf` in `invariant`; a mark `spec-outside(<decision>)` / `spec-exception(<decision>) #N` in the file (`marksIn`), in JSON — the value of the `"//"` key | the item's file (a route, a script, a migration, a workspace package's `package.json`) |
 | Exceptions with a ratchet                                                                                                     | `exceptionsIn()` → `exceptions` in `invariant`; a disable `-- #N reason` + `lintExceptions`                                                                 | the decision folder's `exceptions/<item>.json`                                         |
 | Architecture model: module boundaries, directories, packages                                                                  | `boundariesConfig`, `architecture`                                                                                                                          | `architecture/model.ts`, `architecture/<name>/`                                        |
@@ -15,7 +15,7 @@ with what:
 | Containers: modules and libraries, links, deploy configs (compose, Supabase, Vercel, Terraform), storage clients              | `containers` in the model, `architecture`, `deployUnits`                                                                                                    | `architecture/model.ts`                                                                |
 | Monorepo workspace packages — in the model's roots; dev tools outside the model — out of scope with a reason                  | `architecture` (`outside`), `workspacePackages`                                                                                                             | `architecture/model.ts`, a mark in the package's `package.json`                        |
 | Interaction order in a scenario, a sequence diagram                                                                           | `trace` in boundary wrappers, `sequence`                                                                                                                    | a capability test                                                                      |
-| Every entry point is called by a capability test                                                                              | `journal` + `spec-claims` after the run                                                                                                                     | `standards/entry-points/`                                                              |
+| Every entry point is called by a capability test                                                                              | `journal` + `test-entry-points` after the run                                                                                                               | `standards/entry-points/`                                                              |
 | No code without a consumer (files, exports, dependencies, knip config; production mode)                                       | `deadCode` from the knip report, the `knip-hints.ts` reporter                                                                                               | `standards/dead-code/`                                                                 |
 | Environment variables are declared and read (monorepo — per app)                                                              | `envVars`, `dotenvNames`, `configGet` in `readers`                                                                                                          | `standards/env/`                                                                       |
 
@@ -147,7 +147,7 @@ default ones. The section is assembled from the fragments — after every change
 of a fragment, the result into the commit:
 
 ```bash
-bun --no-env-file node_modules/.bin/elves spec-lint --write
+bun --no-env-file node_modules/.bin/elves lint-rules --write
 ```
 
 It writes an override per fragment object between two marker comments, and into
@@ -175,7 +175,7 @@ Moving from `eslint.config.*`:
 2. In the fragments, `restrict` is imported from
    `@miroshnik/elves/spec/lint-config`; `plugins` and `languageOptions` leave
    them; `boundariesConfig(model)` takes neither a plugin nor `settings`.
-3. `eslint.config.*` is deleted, `spec-lint --write` run, `lintRules` added.
+3. `eslint.config.*` is deleted, `lint-rules --write` run, `lintRules` added.
 4. In the tests, the adapter is `bunLinter()`, without `ready()`; the boundaries
    rule is `import/no-restricted-paths` — in `eslint-disable` comments too.
 5. The `lint` script is `bun lint`; `eslint` and the plugins Bun has built in
@@ -242,7 +242,7 @@ A fragment is `eslint.ts`, `eslint.mts`, `eslint.mjs` or `eslint.js`, a section'
 
 - _Lint rule:_ an exception is a disable in the code, right where the violation
   is: `// eslint-disable-next-line no-console -- #12 reason`.
-  `reportUnusedDisableDirectives = "error"` in `[lint]` (`spec-lint --write`) —
+  `reportUnusedDisableDirectives = "error"` in `[lint]` (`lint-rules --write`) —
   a disable that no longer silences anything is a `lint` error. The format is checked by the project's
   standard:
 
@@ -308,7 +308,7 @@ export default {
 - _Documentation_ — from the same model: `spec-doc` writes `architecture.md`,
   there is no handwritten page to fall behind.
 
-**Entry points — `journal` and `spec-claims`.** That every entry point (a route,
+**Entry points — `journal` and `test-entry-points`.** That every entry point (a route,
 a page, a job, a command) has a capability test is seen by the log of calls.
 
 - _Log:_ the test build wraps the router or the handlers —
@@ -316,7 +316,7 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   the stack (including the `at async <path>` frame after `await`); where there is
   no test on the stack (e2e: the request arrives at the server) — explicitly:
   `journal(id, { test: test.info().file })` in Playwright. Records go to
-  `.spec-journal/<process>.jsonl` (`SPEC_JOURNAL` sets another directory; it's
+  `.test-journal/<process>.jsonl` (`TEST_JOURNAL` sets another directory; it's
   in `.gitignore`).
 - _A call counts if the test made it:_ the test is on the call's stack or is
   passed along the causal chain (an e2e fixture that sends the request; a
@@ -328,8 +328,8 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   to run, and a deleted test keeps "calling" the entry point. A runner writes to
   its own directory and wipes it before the tests — the harness's
   `resetJournal()` (bun test — in `preload`, Playwright — in `globalSetup`): it
-  wipes the `*.jsonl` files of the `SPEC_JOURNAL` directory and leaves
-  subdirectories — other runners' logs — alone; `spec-claims` reads the
+  wipes the `*.jsonl` files of the `TEST_JOURNAL` directory and leaves
+  subdirectories — other runners' logs — alone; `test-entry-points` reads the
   directory with its subdirectories. It wipes once per run: under
   `bun test --parallel` a preload runs before every file in every worker, and
   only the first call of the run wipes — the rest find its mark `.run-<id>`.
@@ -343,11 +343,11 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   ```ts
   // tests/setup/journal.ts — before the tests
   import { resetJournal } from "@miroshnik/elves/spec/harness";
-  process.env.SPEC_JOURNAL ??= ".spec-journal/unit";
+  process.env.TEST_JOURNAL ??= ".test-journal/unit";
   resetJournal(); // once per run, under --parallel too
 
   // playwright.config.ts — before the workers: they inherit the environment
-  process.env.SPEC_JOURNAL ??= ".spec-journal/e2e";
+  process.env.TEST_JOURNAL ??= ".test-journal/e2e";
   export default defineConfig({ globalSetup: "./tests/setup/journal-e2e.ts" }); // its default export calls resetJournal()
   ```
 
@@ -411,7 +411,7 @@ a page, a job, a command) has a capability test is seen by the log of calls.
     without a test on the stack, don't count.
   - The registry uses the same metadata through the same `entryId`, otherwise the
     format diverges: the test build, after importing the app module, walks
-    the wrapped methods and writes JSON, which `spec-claims --entries` reads —
+    the wrapped methods and writes JSON, which `test-entry-points --entries` reads —
     Node without a build won't load Nest decorators.
 - _Log of an SPA with a client-side router_ (TanStack Router, React Router on
   Vite): the server doesn't see link navigation — the entry point is the
@@ -438,23 +438,23 @@ a page, a job, a command) has a capability test is seen by the log of calls.
   directory as artifacts):
 
   ```bash
-  bun --no-env-file node_modules/.bin/elves spec-claims --entries tests/standards/entry-points/entries.ts [--exceptions tests/standards/entry-points/exceptions]
+  bun --no-env-file node_modules/.bin/elves test-entry-points --entries tests/standards/entry-points/entries.ts [--exceptions tests/standards/entry-points/exceptions]
   ```
 
   A call from a standard or a helper doesn't count. Ids repeated in the registry
   are red — one would hide an uncovered entry point behind a covered one; so are
   ids of the log the registry lacks: the formats diverged, the registry is
   incomplete, or the log is left over from a previous run. `--exceptions` is a
-  directory, one file per exception. The report is `.spec-claims.xml`: pass it
+  directory, one file per exception. The report is `.test-entry-points.xml`: pass it
   to `spec-doc` together with the runners' reports. It goes to the standard's
   folder `tests/standards/entry-points` with its `entry-points.md`; for a section
   of a topic keep the registry in
   `tests/standards/<topic>/<section>.entries.ts`.
 
-- _Before the push_ `elves precommit` runs the project's `spec:claims` for the
+- _Before the push_ `elves precommit` runs the project's `test:entry-points` for the
   entry points the branch adds, with a journal directory of its own: that's why
-  the setup takes `SPEC_JOURNAL` from the environment (`??=`, as above). An e2e
-  spec run by hand counts by the local `.spec-journal`.
+  the setup takes `TEST_JOURNAL` from the environment (`??=`, as above). An e2e
+  spec run by hand counts by the local `.test-journal`.
 
 **Scenarios — `sequence` and `trace`.** How the parts of the system interact in
 a scenario is a sequence diagram from a capability test's trace, not a drawing.

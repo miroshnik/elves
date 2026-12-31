@@ -1,6 +1,6 @@
 /**
  * leftovers — what a run left behind (tests/capabilities/slot/leftovers): a server a test started and didn't stop lives
- * on with parent 1, keeps its memory and its port. `slot`, `precommit`, `spec-red` and `spec-break` call `stopLeft` at
+ * on with parent 1, keeps its memory and its port. `slot`, `precommit`, `test-red` and `test-break` call `stopLeft` at
  * the end of their run, however it ended: SIGTERM, then SIGKILL to whoever stayed.
  *
  * Whose a process is, its environment tells: a run gives its command a mark — a variable with a value of this run only

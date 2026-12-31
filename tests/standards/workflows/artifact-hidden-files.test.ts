@@ -99,7 +99,7 @@ function uploadsOf(file: string, text: string): Upload[] {
 }
 
 /**
- * Скрытый ли путь: часть, начинающаяся с точки, — файл или каталог (`.spec-*.json`, `out/.cache/`). `.` и `..` — не
+ * Скрытый ли путь: часть, начинающаяся с точки, — файл или каталог (`.test-*.json`, `out/.cache/`). `.` и `..` — не
  * скрытые, исключение `!…` ничего не загружает.
  */
 const hiddenPath = (p: string): boolean =>
@@ -145,30 +145,30 @@ describe("Каждая загрузка артефакта со скрытым �
     name: (u) => `${u.key} не теряет скрытые файлы`,
     check,
     violator: {
-      name: "отчёты .spec-*.json без include-hidden-files",
+      name: "отчёты .test-*.json без include-hidden-files",
       item: one(
         "ci.yml",
-        'jobs:\n  spec:\n    steps:\n      - uses: actions/upload-artifact@v7\n        with: { name: spec-reports, path: ".spec-*.json" }\n',
+        'jobs:\n  spec:\n    steps:\n      - uses: actions/upload-artifact@v7\n        with: { name: test-reports, path: ".test-*.json" }\n',
       ),
     },
     // шаг, ушедший от разбора (другой вид фрагмента, флоу-запись), выпал бы из реестра молча
     includes: [
       "skills/spec/ci.md artifact «docs-spec»",
-      "skills/spec/ci.md artifact «spec-journal-unit-${{ matrix.shard }}»",
-      "skills/spec/ci.md artifact «spec-reports»",
+      "skills/spec/ci.md artifact «test-journal-unit-${{ matrix.shard }}»",
+      "skills/spec/ci.md artifact «test-reports»",
     ],
   });
 
   describe("примеры", () => {
     it("скрытый путь без include-hidden-files — ошибка с файлом и строкой", () => {
       const md =
-        "# CI\n\n```yaml\n- if: github.event_name == 'pull_request'\n  uses: actions/upload-artifact@v7\n  with: { name: spec-reports, path: \".spec-*.json\" }\n```\n";
+        "# CI\n\n```yaml\n- if: github.event_name == 'pull_request'\n  uses: actions/upload-artifact@v7\n  with: { name: test-reports, path: \".test-*.json\" }\n```\n";
       expect(violation(one("docs/x.md", md))).toBe(
-        "docs/x.md:5 — артефакт «spec-reports»: путь «.spec-*.json» скрытый, а include-hidden-files: true нет — " +
+        "docs/x.md:5 — артефакт «test-reports»: путь «.test-*.json» скрытый, а include-hidden-files: true нет — " +
           "upload-artifact пропустит скрытые файлы, артефакт выйдет пустым",
       );
       const on =
-        "- uses: actions/upload-artifact@v7\n  with: { name: j, path: .spec-journal/, include-hidden-files: true }\n";
+        "- uses: actions/upload-artifact@v7\n  with: { name: j, path: .test-journal/, include-hidden-files: true }\n";
       expect(violation(one("a.yml", on))).toBeNull();
     });
 

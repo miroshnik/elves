@@ -1,10 +1,10 @@
 Менеджер пакетов проекта — Bun (эпик #906): скрипты флоу запускают команды проекта через `bun` и `bunx`, веток npm,
 pnpm и Yarn у них нет (#910). Остался один вопрос — на Bun ли проект, — и на него отвечает одна функция:
-`packageManager(dir)` скилла `github` по одной таблице случаев, а `pr premerge`, `spec-red` и строки стека проекта у
+`packageManager(dir)` скилла `github` по одной таблице случаев, а `pr premerge`, `test-red` и строки стека проекта у
 `check` берут ответ у неё.
 
 Ответ нужен трём местам. `pr premerge` ставит зависимости слияния `bun install --frozen-lockfile` по lockfile Bun и зовёт
-скрипты `bun run` (`projectCommands`); `spec-red` гоняет файл теста без импорта раннера через `bun test` только в
+скрипты `bun run` (`projectCommands`); `test-red` гоняет файл теста без импорта раннера через `bun test` только в
 проекте на Bun; `check` называет строкой `❌` поле `packageManager` и lockfile другого менеджера — проект не на Bun,
 `install` в него отказывает (#907). До #910 ответ различал npm, pnpm, Yarn 1 и Yarn 2+: `premerge` звал `pnpm run`,
 `npm ci` и `npm run … -- <файлы>`, обёртка slot на Yarn 2+ была строкой у slot пакета через bunx, а копии правила

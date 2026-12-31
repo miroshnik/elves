@@ -36,8 +36,8 @@ const ORIGINAL = "export const sum = (a: number, b: number) => a + b;\n";
 // «тест» проекта: зелёный, пока в sum.ts сложение, красный после поломки
 const CHECK = ["sh", "-c", `grep -q "a + b" ${SUM}`];
 const read = (rel: string) => readFileSync(path.join(dir, rel), "utf8");
-const journal = () => path.join(dir, ".git", "spec-break.json");
-const breakRun = (...args: string[]) => runScript("spec-break", args, dir);
+const journal = () => path.join(dir, ".git", "test-break.json");
+const breakRun = (...args: string[]) => runScript("test-break", args, dir);
 
 /** Прогон, оборванный сигналом: команда теста пишет свой pid и ждёт, пока её не убьют. */
 async function interrupted(signal: NodeJS.Signals): Promise<number | null> {
@@ -45,7 +45,7 @@ async function interrupted(signal: NodeJS.Signals): Promise<number | null> {
   const p = spawn(
     "bun",
     [
-      path.join(SCRIPTS, "spec-break.ts"),
+      path.join(SCRIPTS, "test-break.ts"),
       "--no-baseline",
       "--file",
       SUM,

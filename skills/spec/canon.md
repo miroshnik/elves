@@ -146,11 +146,11 @@ no decision claims is dead and is deleted.
   an exception — with a ratchet. `.only`, `skip` without a reason and an issue
   number, retries, mocks of your own modules (only external edges may be
   substituted) — a lint error.
-- **"Red first" is a check, not the agent's word:** `spec-red` runs before the
+- **"Red first" is a check, not the agent's word:** `test-red` runs before the
   merge (`github pr premerge`). A test of behavior the base already has — a
   migrated spec, a test by a decision's trace — carries a `spec-existing` mark
-  with the task and the reason (`spec-red --help`). Tests that already exist
-  are proven by a breakage — `spec-break`.
+  with the task and the reason (`test-red --help`). Tests that already exist
+  are proven by a breakage — `test-break`.
 - **Claimedness — code holds on to decisions at attachment points,** not line
   by line:
   - every entry point (route, page, job, command) has a capability test that
