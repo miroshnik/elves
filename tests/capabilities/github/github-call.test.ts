@@ -399,7 +399,9 @@ describe("Документы скилла github говорят, что дела
     expect(commands).toContain("task new");
     expect(commands.length).toBeGreaterThan(15);
     expect(
-      commands.filter((c) => !/^Codes: 0 /m.test(helpText(...c.split(" ")))),
+      commands.filter(
+        (c) => !/^Exit codes: 0 /m.test(helpText(...c.split(" "))),
+      ),
     ).toEqual([]);
     expect(
       commands.filter((c) => /#\d/.test(helpText(...c.split(" ")))),

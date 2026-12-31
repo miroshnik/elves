@@ -37,6 +37,7 @@ import {
 } from "../../github/scripts/board.ts";
 import { BYPASSES } from "../../github/scripts/bypasses.ts";
 import {
+  overviewEntry,
   readyCommand,
   SandboxRefusal,
   sandboxLine,
@@ -4113,16 +4114,24 @@ const HELP: Record<string, string> = {
 actuals fact --sweep [--since 90d] [--repo o/r] [--write]
 actuals fact --sweep --recompute [--since 90d] [--repo o/r] [--write]
 
-The actual of a task from session transcripts: all of its time except waits for the user's input — a pause longer than
---gap minutes counts only inside a CI or checks wait — split by waits, and its tokens; --write — the actual comment and,
-where the repository has a board, its fields (github task close runs it). An epic — the sum of its subtasks.
-The task's work — the session pinned to it (github task start) and the subagents whose assignment names it («Task #N», of
-another repository's session — «Task #N in owner/repo»); a branch, a commit, a PR or the session's name links nothing.
---sweep — the actuals of closed tasks without one; with --recompute — every recorded actual of the window and their
-epics (an actual whose transcripts are gone or whose session isn't pinned stays — «kept»).
-A rerun updates the comment in place, the human's line «+ manually: N h» stays. No sessions found: <N> --write records
-«actual unavailable», --sweep --write skips the task. A gh network failure is retried after 2, 5 and 15 s; what didn't
-get written — «not written: …» with the command to retry, exit code 1.
+Counts the hours and tokens that a task took, from the transcripts of its sessions. This is the task's actual, and that of
+an epic is the sum of its subtasks.
+A wait for the user's input is never counted. Any other pause is counted if it isn't longer than --gap minutes, a wait for
+CI or checks always.
+A session belongs to a task if github task start pinned it to the task. A subagent belongs to it if its assignment names it:
+«Task #N», or «Task #N in owner/repo» from another repository's session. A branch, a commit, a PR or the session's name
+don't count.
+
+  --json        Prints the actual as JSON.
+  --write       Records the actual in a comment on the task and in the board's fields. A repeated call updates the comment
+                and keeps the line «+ manually: N h» that a person wrote. If the task has no sessions, the comment says so.
+                github task close runs the command with this flag.
+  --sweep       Goes over the closed tasks of the period that have no actual yet; without --write it only prints them.
+  --recompute   With --sweep: goes over the actuals already recorded and their epics. It keeps an actual that can't be
+                counted again, because its transcripts are gone or its session isn't pinned.
+
+Exit codes: 0 — done, 1 — an error, or some actuals weren't written: a «not written» line has the command to retry, 2 — an
+unknown option.
 
 Examples:
   actuals fact 42
@@ -4130,35 +4139,41 @@ Examples:
   actuals fact --sweep --recompute --since 365d --write`,
   period: `actuals period --since DATE [--until DATE] [--since DATE [--until DATE]] [--repo o/r] [--gap 30]
 
-All of the repo's sessions over the period: hours, tokens, turns by kind (work, the flow's overhead, the harness,
-checks) and cache rewrites after a pause; two periods — side by side, «after / before». The i-th --until closes the i-th
---since, without it — up to now; DATE — YYYY-MM-DD (local midnight), an ISO time or 90d. The totals and the same per PR
-merged in the period; agent hours — the sum over sessions, machine hours — their union.
+Sums up all sessions of the repository over a period, or compares two periods. It prints the hours, the tokens, the turns by
+kind (work, the flow's overhead, tools of the Claude Code app, checks) and the cache rewrites after a pause, as totals and
+per PR merged in the period. Agent hours are the sum over the sessions; machine hours count sessions that ran at the same
+time once. A second --since starts the second period. The first --until ends the first period, wherever it stands, and the
+second one the second; a period without it ends now. DATE is YYYY-MM-DD (local midnight), an ISO time, or an age such as
+90d.
+Exit codes: 0 — printed, 1 — an error, 2 — an unknown option.
 
 Examples:
   actuals period --since 2026-09-01
   actuals period --since 2026-08-01 --until 2026-09-01 --since 2026-09-01`,
   usage: `actuals usage [--since 30d] [--repo o/r | --all-repos]
 
-The flow's use over the period from the sessions' transcripts, their subagents too: calls of the flow scripts'
-commands and of them --help, reads of the flow's references (the skills' md files, docs/), bypasses of its commands
-by the guard hook's list; the commands and references without a call — candidates for removal. --all-repos — the
-sessions of every registry repository. Reads only transcripts: no network for a registry repository, nothing written.
-A call — a flow script run by its path or through the installer, a denied bypass too; a read — the Read tool, cat, head,
-tail, sed or less, the Skill tool; a file of the session's own repository is its work, not a read.
+Counts how often sessions and their subagents used the flow over a period. It lists the calls of the flow's commands and how
+many of them were --help, the reads of its references (the md files of the skills and docs/) and the bypasses that the guard
+hook knows. Commands and references that nobody used are listed as candidates for removal. Only transcripts are read, and
+nothing is written.
+A repository's own files don't count as references, and a bypass that the hook denied counts as a bypass.
+
+  --all-repos   Takes the sessions of every repository the flow knows on this machine.
+
+Exit codes: 0 — printed, 1 — an error, 2 — an unknown option.
 
 Examples:
   actuals usage
   actuals usage --since 30d --all-repos`,
 };
 
-/** `actuals --help`: what the script is and the synopsis of each command. */
+/** `actuals --help`: what the script is and each command in a line. */
 const OVERVIEW = [
-  "actuals — records the actual of tasks from local Claude Code transcripts, sums up a period's sessions and reports the flow's use.",
+  "actuals — how much time and tokens tasks took, by the transcripts of Claude Code sessions on this machine",
   "",
-  ...Object.values(HELP).map((h) => h.split("\n\n")[0]!.replace(/^/gm, "  ")),
+  ...Object.values(HELP).map(overviewEntry),
   "",
-  "actuals <command> --help — the command's details and examples",
+  "actuals <command> --help — options, exit codes and examples",
 ].join("\n");
 
 /** The help the arguments ask for (`--help`, `-h`): of the command they start with, otherwise the overview; none — undefined. */
