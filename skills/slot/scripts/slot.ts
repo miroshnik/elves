@@ -27,8 +27,8 @@
  * to export — the command runs as a plain command of the script, visible to tools that read package.json (knip).
  *
  * Every run in the queue leaves a record in the run log `runs.jsonl` next to its ticket's `slots/`: the wait, the
- * duration, the load and the neighbors (tests/capabilities/slot/runs); `--log` sums it up, `--measure` runs one command
- * by 1…N copies at once — how many slots the machine holds.
+ * duration, the load, the free memory and the neighbors (tests/capabilities/slot/runs); `--log` sums it up, `--measure`
+ * runs one command by 1…N copies at once — how many slots the machine holds.
  *
  * What the run left running when it ended — a server a test started and didn't stop — is stopped with a line about it
  * (leftovers.ts, tests/capabilities/slot/leftovers): the run's processes carry its ticket in ELVES_SLOT. A script's shell
@@ -38,7 +38,7 @@
  * Runs under Bun (`bun slot.ts`). A project runs it from its package as `elves slot` (bin/elves.ts imports `main` and
  * `HELP`): the queue starts only when this file is the entry point.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
@@ -74,7 +74,9 @@ slot the command runs at once.
   --capacity   Prints as JSON how many slots, cores per slot and dispatcher's executors the machine has, and where each
                number comes from.
   --log        Sums up the last runs: the median and the 90th percentile of the wait and of the duration, by the number of
-               neighbors and by the load per core. The runs are kept in runs.jsonl next to the queue's slots/.
+               neighbors and by the load per core. For the free memory at the start of a run it prints the median and the
+               10th percentile. Memory that holds cached files counts as free. Runs recorded without the free memory are
+               left out of these two numbers. The runs are kept in runs.jsonl next to the queue's slots/.
   --measure    Finds how many slots the machine holds: runs the command by 1, 2, … copies at once (up to 4 by default) and
                names the most copies at which a run takes at most 1.5 times as long as alone. Use an idle machine.
 
@@ -402,8 +404,8 @@ export interface RunRecord {
   cores: number;
   /** Load average over a minute at the start and at the end. */
   load: [number, number];
-  /** Free memory at the start, a share of all. */
-  mem: number;
+  /** Memory available at the start, a share of all; the system didn't tell — none. */
+  available?: number;
   cmd: string;
   cwd: string;
   /** The command's exit code; a script's shell (--for) runs the command itself — none. */
@@ -415,6 +417,42 @@ const LOG_LIMIT = 1 << 20;
 /** The run log of a place — next to its `slots/`. */
 const logOf = (slots: string) => path.join(path.dirname(slots), "runs.jsonl");
 const load1 = () => Math.round((os.loadavg()[0] ?? 0) * 100) / 100;
+
+/** The page size and the pages macOS gives to a new process: the empty ones, the file cache and the purgeable ones. */
+const macPages = () =>
+  execFileSync(
+    "/usr/sbin/sysctl",
+    [
+      "-n",
+      "hw.pagesize",
+      "vm.page_free_count",
+      "vm.page_pageable_external_count",
+      "vm.page_purgeable_count",
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  );
+
+/**
+ * The memory a new process can take, a share of all. `os.freemem()` is that on Linux (MemAvailable), but on macOS it
+ * counts only the empty pages: the system fills them with the file cache, so a few percent are left on a machine with
+ * plenty of memory. The system didn't tell — undefined.
+ */
+export function availableMemory(
+  platform: string = process.platform,
+  pages: () => string = macPages,
+): number | undefined {
+  if (platform !== "darwin") return os.freemem() / os.totalmem();
+  try {
+    const [size, free, files, purgeable] = pages()
+      .trim()
+      .split("\n")
+      .map(Number);
+    const share = (size! * (free! + files! + purgeable!)) / os.totalmem();
+    return Number.isFinite(share) ? share : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Appends a run to the log; past `limit` bytes the older half of the runs goes. Two runs trimming at once may lose a
@@ -493,6 +531,7 @@ const percentile = (xs: number[], p: number) =>
 /** A time for a table: tenths of a second under 10 s. */
 const seconds = (ms: number) =>
   ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : duration(ms);
+const percent = (share: number) => `${Math.round(share * 100)}%`;
 /** Load per core at the start — bands of a quarter: where the duration breaks. */
 const BANDS = ["< 0.25", "0.25–0.5", "0.5–0.75", "0.75–1", "≥ 1"];
 const band = (r: RunRecord) =>
@@ -500,19 +539,34 @@ const band = (r: RunRecord) =>
 
 /**
  * The log's summary: the median and the 90th percentile of the wait and the duration by the number of neighbors and by
- * the load per core at the start — where the wait or the duration breaks, there the machine's limit is.
+ * the load per core at the start — where the wait or the duration breaks, there the machine's limit is. The memory
+ * available at the start — the median and the 10th percentile: little of it is the bad end; a run recorded without it
+ * isn't counted there.
  */
 export function summarize(runs: RunRecord[]): string {
   if (!runs.length)
     return "slot: the run log is empty — no runs through the queue yet\n";
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const head = ["runs", "wait p50", "wait p90", "run p50", "run p90"];
+  const head = [
+    "runs",
+    "wait p50",
+    "wait p90",
+    "run p50",
+    "run p90",
+    "free mem p50",
+    "free mem p10",
+  ];
   const table = (title: string, groups: [string, RunRecord[]][]) => {
     const rows = [
       [title, ...head],
       ...groups.map(([k, g]) => {
         const wait = g.map((r) => r.wait);
         const ms = g.map((r) => r.ms);
+        const memory = g
+          .map((r) => r.available)
+          .filter((a) => typeof a === "number");
+        const free = (p: number) =>
+          memory.length ? percent(percentile(memory, p)) : "—";
         return [
           k,
           String(g.length),
@@ -520,6 +574,8 @@ export function summarize(runs: RunRecord[]): string {
           seconds(percentile(wait, 0.9)),
           seconds(percentile(ms, 0.5)),
           seconds(percentile(ms, 0.9)),
+          free(0.5),
+          free(0.1),
         ];
       }),
     ];
@@ -814,6 +870,7 @@ export async function main(argv: string[]): Promise<number> {
   if (overloaded) process.stderr.write(overloaded);
   const env = { ELVES_SLOT: name, ELVES_SLOT_CPUS: String(CPUS) };
   const at = Date.now();
+  const available = availableMemory();
   const start = {
     at,
     wait: at - t0,
@@ -822,7 +879,9 @@ export async function main(argv: string[]): Promise<number> {
     slots: SLOTS,
     cores: os.availableParallelism(),
     load: load1(),
-    mem: Math.round((os.freemem() / os.totalmem()) * 100) / 100,
+    ...(available !== undefined && {
+      available: Math.round(available * 100) / 100,
+    }),
     cmd,
     cwd: process.cwd(),
   };

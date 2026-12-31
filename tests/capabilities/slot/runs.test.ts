@@ -20,6 +20,7 @@ import {
 } from "bun:test";
 
 import {
+  availableMemory,
   recommend,
   record,
   summarize,
@@ -100,7 +101,7 @@ const rec = (over: Partial<RunRecord>): RunRecord => ({
   slots: 2,
   cores: 16,
   load: [1, 1],
-  mem: 0.5,
+  available: 0.5,
   cmd: "bun test",
   cwd: "/p",
   code: 0,
@@ -124,7 +125,7 @@ describe("Журнал прогонов — ожидание, длительно
     expect(first.wait).toBeGreaterThanOrEqual(0);
     expect(first.ms).toBeGreaterThanOrEqual(200);
     expect(first.load).toHaveLength(2);
-    expect(first.mem).toBeWithin(0, 1.01);
+    expect(first.available).toBeWithin(0, 1.01);
 
     // сосед в слоте — в записи его видно
     const holder = spawn(
@@ -213,17 +214,70 @@ describe("Журнал прогонов — ожидание, длительно
       [
         "slot: 15 runs 2026-10-28 — 2026-10-29; now 2 slots, 16 cores",
         "",
-        "neighbors  runs  wait p50    wait p90  run p50  run p90",
-        "0            10     0.0 s       0.0 s    1.0 s    1.0 s",
-        "1             5     5.0 s  1 min 30 s    3.0 s    3.0 s",
+        "neighbors  runs  wait p50    wait p90  run p50  run p90  free mem p50  free mem p10",
+        "0            10     0.0 s       0.0 s    1.0 s    1.0 s           50%           50%",
+        "1             5     5.0 s  1 min 30 s    3.0 s    3.0 s           50%           50%",
         "",
-        "load/core  runs    wait p50    wait p90  run p50  run p90",
-        "< 0.25       10       0.0 s       0.0 s    1.0 s    1.0 s",
-        "0.75–1        4       5.0 s       5.0 s    3.0 s    3.0 s",
-        "≥ 1           1  1 min 30 s  1 min 30 s    3.0 s    3.0 s",
+        "load/core  runs    wait p50    wait p90  run p50  run p90  free mem p50  free mem p10",
+        "< 0.25       10       0.0 s       0.0 s    1.0 s    1.0 s           50%           50%",
+        "0.75–1        4       5.0 s       5.0 s    3.0 s    3.0 s           50%           50%",
+        "≥ 1           1  1 min 30 s  1 min 30 s    3.0 s    3.0 s           50%           50%",
         "",
       ].join("\n"),
     );
+  });
+
+  /** Столбцы памяти сводки по числу соседей: соседи → медиана и нижние 10 %. */
+  const memory = (lines: object[]) => {
+    writeFileSync(log, lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+    const r = run(["--log"]);
+    expect(exitOf(r)).toBe(0);
+    const [head = "", ...rows] = r.stdout.split("\n\n")[1]!.split("\n");
+    expect(head).toEndWith("free mem p50  free mem p10");
+    return Object.fromEntries(
+      rows.map((row) => {
+        const cells = row.split(/ {2,}/);
+        return [cells[0], cells.slice(-2)];
+      }),
+    );
+  };
+
+  it("сводка `slot --log` показывает свободную память на старте прогонов", () => {
+    expect(
+      memory([
+        ...Array.from({ length: 8 }, () => rec({ available: 0.6 })),
+        rec({ available: 0.31 }),
+        rec({ available: 0.9 }),
+        ...[0.05, 0.12, 0.2].map((available) =>
+          rec({ neighbors: 1, available }),
+        ),
+      ]),
+    ).toEqual({ "0": ["60%", "31%"], "1": ["12%", "5%"] });
+
+    // свободна и та память, что занята кешем файлов: на macOS os.freemem() её не считает
+    expect(availableMemory("darwin", () => "4096\n1000\n3000\n96\n")).toBe(
+      (4096 * 4096) / os.totalmem(),
+    );
+  });
+
+  it("записи журнала без доступной памяти сводку не роняют", () => {
+    const { available: _, ...old } = rec({});
+    expect(
+      memory([
+        { ...old, mem: 0.02 },
+        rec({ available: 0.4 }),
+        { ...old, neighbors: 1, mem: 0.02 },
+        { ...old, neighbors: 1, available: null },
+      ]),
+    ).toEqual({ "0": ["40%", "40%"], "1": ["—", "—"] });
+
+    // система не ответила — прогон идёт и пишется без доли
+    expect(
+      availableMemory("darwin", () => {
+        throw new Error("sysctl: unknown oid");
+      }),
+    ).toBeUndefined();
+    expect(availableMemory("darwin", () => "4096\n\n")).toBeUndefined();
   });
 });
 
