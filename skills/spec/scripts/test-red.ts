@@ -2,8 +2,8 @@
 /**
  * test-red — red on base (#844): the tests a PR adds fail on the base code. «A check is written before the code and is
  * red first» held on the agent's word: `test-break` ran 22 times on ~500 merged PRs, and a migration found 165 tests
- * counted as coverage that caught no breakage. Here it is a mechanism: `github pr premerge` runs it once per PR, before
- * the merge.
+ * counted as coverage that caught no breakage. Here it is a mechanism: every `github pr premerge` runs it, before the
+ * merge.
  *
  *   bun test-red.ts [--base origin/main] [--also REF] [--head HEAD] [--root DIR]
  *
