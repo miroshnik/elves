@@ -1,6 +1,7 @@
-# CI Elves: тесты скиллов (bun test), линтер, формат, типы, документация спеки собирается (--strict), дифф спеки в summary PR; docs/spec
-# никуда не выкладывается (#960: спеку читают из дерева tests/). Ветки и PR — параллельно, устаревший прогон PR отменяется;
-# прогон main не отменяется и не вытесняется (docs/ci-concurrency.md): группа у него своя, общего ресурса у тестов нет.
+# CI Elves: линтер, формат, типы, тесты скиллов (bun test), страницы спеки из их отчёта (--strict), дифф спеки в summary
+# PR; docs/spec никуда не выкладывается (#960: спеку читают из дерева tests/). Ветки и PR — параллельно, устаревший
+# прогон PR отменяется; прогон main не отменяется и не вытесняется (docs/ci-concurrency.md): группа у него своя, общего
+# ресурса у тестов нет.
 # Elves — проект с пачками ("batch": true в .agents/elves.json, эпик #645): PR в ветку пачки
 # batch/… CI не запускает — его ворота — проверки перед коммитом у исполнителя и github pr premerge (docs/testing.md);
 # полный набор (tests) — PR в main, выпуск пачки среди них, и сам main (skills/spec/ci.md, «Batches»).
@@ -41,14 +42,17 @@ jobs:
           exit 1
       - run: bun install --frozen-lockfile
         timeout-minutes: 5
-      - run: bun run lint
-      - run: bun fmt --check
-      - run: bun run typecheck
-      # Времена файлов тестов (#904): spec:doc идёт в воркерах bun test --parallel, и с --timings воркеры первыми берут
+      - name: Lint
+        run: bun run lint
+      - name: Format
+        run: bun fmt --check
+      - name: Types
+        run: bun run typecheck
+      # Времена файлов тестов (#904): test:all идёт в воркерах bun test --parallel, и с --timings воркеры первыми берут
       # самые медленные файлы — иначе файл стеков task-env на 90 с может стартовать последним. Прогон main сохраняет
       # файл после --update-timings под ключом с run_id, PR и main берут последний по префиксу; без файла — порядок
       # не по длительности, прогон не краснеет
-      - name: Времена файлов тестов
+      - name: Restore test timings
         uses: actions/cache/restore@v6
         timeout-minutes: 2
         continue-on-error: true
@@ -56,8 +60,9 @@ jobs:
           path: .test-timings.json
           key: test-timings-${{ github.run_id }}
           restore-keys: test-timings-
-      - run: bun run spec:doc
-      - name: Сохранить времена файлов тестов
+      - name: Tests
+        run: bun run test:all
+      - name: Save test timings
         if: github.event_name == 'push'
         uses: actions/cache/save@v6
         timeout-minutes: 2
@@ -65,6 +70,8 @@ jobs:
         with:
           path: .test-timings.json
           key: test-timings-${{ github.run_id }}
-      - name: Дифф спеки в summary
+      - name: Spec docs
+        run: bun run spec:doc
+      - name: Spec diff
         if: github.event_name == 'pull_request'
         run: bun run spec:diff --base "origin/${{ github.base_ref }}" --full >> "$GITHUB_STEP_SUMMARY"
