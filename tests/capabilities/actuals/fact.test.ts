@@ -296,6 +296,81 @@ describe("Факт — активные часы работы над задач�
     expect(r.writes).toEqual([]);
   });
 
+  /** Факт #42 на 1.5 ч по `sessions` сессиям уже записан — в комментарии и в поле доски; нашлась одна его сессия. */
+  const recorded = (sessions: number) =>
+    factWorld({
+      fact: 1.5,
+      sessions,
+      comments: [
+        {
+          databaseId: 7,
+          body: `Факт: 1.5 ч\n<!-- fact {"v":1,"h":1.5,"cov":"full","sessions":${sessions}} -->`,
+        },
+      ],
+    });
+
+  it("`actuals fact <N> --write` оставляет записанный факт, когда нашлась только часть его сессий, и называет причину", () => {
+    const world = recorded(3);
+    const why =
+      "sessions 3 → 1 — transcripts gone or the session not pinned to the task";
+    const r = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--write"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(`kept: 1.5 h — ${why}`);
+    expect(r.writes).toEqual([]);
+    // правило одно: пересчёт записанных фактов оставляет тот же факт по той же причине
+    const sweep = withFakeGh(world, [
+      ...["fact", "--sweep", "--recompute"],
+      ...["--repo", "o/r", "--write"],
+    ]);
+    expect(sweep.code).toBe(0);
+    expect(sweep.stdout).toContain(`was 1.5 h; kept: ${why}`);
+    expect(sweep.writes).toEqual([]);
+  });
+
+  // spec-existing #1033: факт перезаписывался всегда — тест держит, что правило о части сессий не мешает обычной записи
+  it("`actuals fact <N> --write` пишет факт, когда сессий столько же или больше", () => {
+    const bodyOf = (r: ReturnType<typeof withFakeGh>) =>
+      r.calls
+        .filter((c) => c.args.includes("PATCH"))
+        .map((c) => JSON.parse(c.stdin).body as string);
+    const args = ["fact", "42", "--repo", "o/r", "--write"];
+    const same = withFakeGh(recorded(1), args);
+    expect(same.stdout).not.toContain("kept:");
+    expect(bodyOf(same)).toEqual([
+      expect.stringContaining("Факт: 0.17 ч активных в Claude Code. 1 сессия,"),
+    ]);
+    // задача вернулась в работу: вторая сессия закреплена за ней же
+    const world = recorded(1);
+    writeFileSync(
+      path.join(dir, "elves/sessions/43000000-0000-4000-8000-000000000000"),
+      "o/r#42\n",
+    );
+    const more = withFakeGh(world, args);
+    expect(more.stdout).not.toContain("kept:");
+    expect(bodyOf(more)).toEqual([
+      expect.stringContaining("Факт: 0.33 ч активных в Claude Code. 2 сессии,"),
+    ]);
+  });
+
+  it("записанный факт эпика остаётся, когда ни у одной его подзадачи факта нет", () => {
+    const was = `Факт: 5 ч\n<!-- fact {"v":1,"h":5,"cov":"full","sessions":0} -->`;
+    const world = factWorld(
+      {},
+      { subIssues: [{ number: 43, title: "Импорт", state: "closed" }] },
+    );
+    Object.assign(world["o/r"].issues[0]!, {
+      labels: ["epic"],
+      comments: [{ databaseId: 7, body: was }],
+    });
+    rmSync(path.join(dir, ".claude"), { recursive: true });
+    const r = withFakeGh(world, ["fact", "42", "--repo", "o/r", "--write"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(
+      "kept: 5 h — none of its subtasks has an actual",
+    );
+    expect(r.writes).toEqual([]);
+  });
+
   it("пауза длиннее gap не входит во время", () => {
     // пауза кончается не вводом, а ответом модели — сон машины посреди вызова: не время задачи, хоть ввода и не ждали
     const s: Session = {
@@ -2014,7 +2089,7 @@ const world = JSON.parse(readFileSync(dir + "/world.json", "utf8"));
 const current = (full) => (world[full] ? full : Object.keys(world).find((k) => (world[k].formerly ?? []).includes(full)));
 const print = (x) => console.log(JSON.stringify(x));
 const num = (name, number) => ({ __typename: "ProjectV2ItemFieldNumberValue", number, field: { name } });
-const factMarker = (i) => "<!-- fact " + JSON.stringify({ v: 1, h: i.fact, cov: i.cov ?? "full", tok: { total: 2000000 }, type: i.type ?? "fix" }) + " -->";
+const factMarker = (i) => "<!-- fact " + JSON.stringify({ v: 1, h: i.fact, cov: i.cov ?? "full", sessions: i.sessions, tok: { total: 2000000 }, type: i.type ?? "fix" }) + " -->";
 const issueOf = (i) => ({ __typename: "Issue", id: "I_" + i.number, number: i.number, title: i.title, state: i.state, stateReason: null,
   closedAt: i.closedAt ?? null, createdAt: i.createdAt ?? null, body: i.body ?? "", labels: { nodes: (i.labels ?? []).map((name) => ({ name })) },
   comments: { nodes: i.fact ? [{ databaseId: i.number, body: factMarker(i) }] : [] } });
@@ -2059,7 +2134,8 @@ if (args[1] === "graphql") {
   if (args[2] === "GET" && args[3] === "repos/" + owner + "/" + name) {
     if (!full) { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
     print({ full_name: full, visibility: world[full].visibility });
-  } else print({});
+  } else if (args[3].includes("/sub_issues?")) print(world[full].subIssues);
+  else print({});
 } else { console.error("fake gh: " + args.join(" ")); process.exit(1); }
 `;
 
