@@ -59,7 +59,7 @@ describe("Проверки перед коммитом — одним вызов
     project({
       lint: meet("lint.started", "typecheck.started"),
       typecheck: meet("typecheck.started", "lint.started"),
-      "test:spec": BUN_SUMMARY(7, 0),
+      "test:standards": BUN_SUMMARY(7, 0),
       test: `${BUN_SUMMARY(3, 0)}; echo >args.txt`,
       build: "echo build >build.txt",
     });
@@ -75,10 +75,10 @@ describe("Проверки перед коммитом — одним вызов
     ).toEqual([
       "✅ lint",
       "✅ test --changed=origin/main",
-      "✅ test:spec",
+      "✅ test:standards",
       "✅ typecheck",
     ]);
-    expect(r.stdout).toContain("✅ test:spec — 7 passed");
+    expect(r.stdout).toContain("✅ test:standards — 7 passed");
     expect(r.stdout).toContain("✅ test --changed=origin/main — 3 passed");
     expect(lines.at(-1)).toBe("precommit: all 4 green");
     // аргумент затронутого дошёл до скрипта test; build — не проверка перед коммитом
@@ -105,7 +105,7 @@ describe("Проверки перед коммитом — одним вызов
     project({ typecheck: "true" });
     const r = runScript("precommit", [], dir);
     expect(r.code).toBe(0);
-    for (const s of ["lint", "test:spec", "test"])
+    for (const s of ["lint", "test:standards", "test"])
       expect(r.stdout).toContain(`○ ${s} — no such script in package.json`);
     expect(r.stdout).toContain("✅ typecheck — ok");
   });
@@ -114,7 +114,7 @@ describe("Проверки перед коммитом — одним вызов
     project({
       lint: "echo 'lint: all fine, a long report'",
       typecheck: "echo 'src/a.ts(3,1): error TS2322: wrong type'; exit 2",
-      "test:spec": `echo '(pass) a standard holds'; ${BUN_SUMMARY(5, 0)}`,
+      "test:standards": `echo '(pass) a standard holds'; ${BUN_SUMMARY(5, 0)}`,
       test: `echo '(pass) a test that passed'; echo 'error: expect(received).toBe(expected)'; echo '(fail) the broken test'; ${BUN_SUMMARY(4, 1)}`,
     });
     const r = runScript("precommit", [], dir);
@@ -144,7 +144,7 @@ describe("Проверки перед коммитом — одним вызов
       // обёртка потеряла код: `bun test | tail` без pipefail — 0 при упавшем тесте
       test: `${BUN_SUMMARY(2, 1)}; true`,
       // прогон оборвался до сводки, а обёртка вернула 0
-      "test:spec": "echo 'tests/a.test.ts:'; exit 0",
+      "test:standards": "echo 'tests/a.test.ts:'; exit 0",
     });
     const r = runScript("precommit", [], dir);
     expect(r.code).toBe(1);
@@ -152,7 +152,7 @@ describe("Проверки перед коммитом — одним вызов
       "❌ test --changed=origin/main — 1 failed, 2 passed (code 0 — the summary decides)",
     );
     expect(r.stdout).toContain(
-      "❌ test:spec — no runner summary — the run didn't finish (code 0)",
+      "❌ test:standards — no runner summary — the run didn't finish (code 0)",
     );
   });
 
@@ -267,7 +267,7 @@ describe("Проверки перед коммитом — одним вызов
     ).toEqual([["output of changed"], ["output of readers"]]);
   });
 
-  it("тест, читающий правку, скрыт от скрипта test (уровень test:spec) — не провал: прогонять нечего", () => {
+  it("тест, читающий правку, скрыт от скрипта test (уровень test:standards) — не провал: прогонять нечего", () => {
     const repo = gitRepo(dir, { init: false });
     const unmatched =
       "printf 'The following filters did not match any test files in --cwd=x:\\n ./tests/standards/x.test.ts\\n'; exit 1";
@@ -404,7 +404,7 @@ function branch() {
       scripts: {
         lint: recorded("lint"),
         typecheck: recorded("typecheck"),
-        "test:spec": recorded("spec"),
+        "test:standards": recorded("spec"),
         test: recorded("test"),
       },
     }),
@@ -447,7 +447,7 @@ describe("Повтор после зелёного прогона стоит с�
         "lint",
         "bun fmt --check",
         "typecheck",
-        "test:spec",
+        "test:standards",
         "test --changed=main",
       ].map((n) => `✅ ${n} — already green on ${on}`),
       "precommit: all 5 green",
@@ -656,12 +656,12 @@ describe("Новая точка входа без теста capability — до
         type: "module",
         scripts: {
           test: "bun test",
-          "spec:claims": `bun --no-env-file ${path.join(SCRIPTS, "spec-claims.ts")} --entries tests/standards/entry-points/entries.ts`,
+          "test:entry-points": `bun --no-env-file ${path.join(SCRIPTS, "test-entry-points.ts")} --entries tests/standards/entry-points/entries.ts`,
         },
       }),
       "bunfig.toml": '[test]\npreload = ["./tests/setup.ts"]\n',
-      "tests/setup.ts": `import { resetJournal } from ${HARNESS};\nprocess.env.SPEC_JOURNAL ??= ".spec-journal/unit";\nresetJournal();\n`,
-      ".gitignore": ".spec-journal\n.spec-claims.xml\n",
+      "tests/setup.ts": `import { resetJournal } from ${HARNESS};\nprocess.env.TEST_JOURNAL ??= ".test-journal/unit";\nresetJournal();\n`,
+      ".gitignore": ".test-journal\n.test-entry-points.xml\n",
       "tests/standards/entry-points/entries.ts": ENTRIES,
       "src/actions/pay.ts": action("pay"),
       // точка базы без теста — долг всего реестра, его сверяет CI
@@ -682,17 +682,17 @@ describe("Новая точка входа без теста capability — до
     let r = precommit();
     expect(r.code).toBe(1);
     expect(
-      stripTime(r.stdout).find((l) => l.includes("spec:claims — new")),
+      stripTime(r.stdout).find((l) => l.includes("test:entry-points — new")),
     ).toMatch(
-      /^❌ spec:claims — new entry points since [0-9a-f]{7}: 1, not called by capability tests: 1 — refund$/,
+      /^❌ test:entry-points — new entry points since [0-9a-f]{7}: 1, not called by capability tests: 1 — refund$/,
     );
     expect(r.stdout).not.toContain("old is not called");
     expect(stripTime(r.stdout).at(-1)).toBe(
-      "precommit: 1 of 3 failed — spec:claims",
+      "precommit: 1 of 3 failed — test:entry-points",
     );
     // временного worktree базы не осталось, отчёта о части реестра — тоже
     expect(repo.git("worktree", "list").split("\n")).toHaveLength(1);
-    expect(existsSync(`${dir}/.spec-claims.xml`)).toBe(false);
+    expect(existsSync(`${dir}/.test-entry-points.xml`)).toBe(false);
 
     // тест, который зовёт её по-настоящему, — зелёная
     writeTree(dir, {
@@ -732,13 +732,63 @@ describe("Новая точка входа без теста capability — до
       "✗ page is not called by any capability test",
     );
     writeTree(dir, {
-      ".spec-journal/e2e/1.jsonl":
+      ".test-journal/e2e/1.jsonl":
         JSON.stringify({
           id: "page",
           test: "tests/capabilities/billing/page.e2e.ts",
         }) + "\n",
     });
     expect(precommit().code).toBe(0);
+  });
+
+  /** Команда машины новее проекта, пока он не обновил флоу (#1017): его харнесс читает `SPEC_JOURNAL`, скрипты — старые. */
+  it("проект прежнего релиза — со скриптами test:spec и spec:claims и журналом .spec-journal — проверяется так же", () => {
+    const repo = app();
+    const pkg = JSON.parse(readFileSync(`${dir}/package.json`, "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    const { test, "test:entry-points": entryPoints } = pkg.scripts;
+    repo.commit(
+      {
+        "package.json": JSON.stringify({
+          ...pkg,
+          scripts: {
+            test,
+            "test:spec": BUN_SUMMARY(4, 0),
+            "spec:claims": entryPoints,
+          },
+        }),
+        // харнесс прежнего пакета: каталог журнала — в старой переменной
+        "tests/setup.ts": `import { resetJournal } from ${HARNESS};\nprocess.env.TEST_JOURNAL = process.env.SPEC_JOURNAL ?? ".spec-journal/unit";\nresetJournal();\n`,
+      },
+      "old names",
+    );
+    repo.git("branch", "-f", "main", "HEAD");
+    writeTree(dir, {
+      "src/actions/refund.ts": action("refund"),
+      "tests/capabilities/billing/refund.test.ts": testSource("refund"),
+      "src/actions/page.ts": action("page"),
+      "tests/capabilities/billing/page.e2e.ts": "// e2e\n",
+    });
+    let r = precommit();
+    expect(r.stdout).toContain("✅ test:spec — 4 passed");
+    expect(
+      stripTime(r.stdout).find((l) => l.includes("spec:claims — new")),
+    ).toMatch(
+      /^❌ spec:claims — new entry points since [0-9a-f]{7}: 2, not called by capability tests: 1 — page$/,
+    );
+    writeTree(dir, {
+      ".spec-journal/e2e/1.jsonl":
+        JSON.stringify({
+          id: "page",
+          test: "tests/capabilities/billing/page.e2e.ts",
+        }) + "\n",
+    });
+    r = precommit();
+    expect({ code: r.code, out: r.stdout }).toEqual({
+      code: 0,
+      out: expect.stringContaining("2, not called by capability tests: 0"),
+    });
   });
 
   it("реестра на базе нет — строка ○, а не провал: весь реестр сверит CI", () => {
@@ -752,7 +802,7 @@ describe("Новая точка входа без теста capability — до
     writeTree(dir, { "tests/standards/entry-points/entries.ts": ENTRIES });
     const r = precommit();
     expect(r.stdout).toMatch(
-      /^○ spec:claims — no registry tests\/standards\/entry-points\/entries\.ts on [0-9a-f]{7}/m,
+      /^○ test:entry-points — no registry tests\/standards\/entry-points\/entries\.ts on [0-9a-f]{7}/m,
     );
     expect(stripTime(r.stdout).at(-1)).toBe("precommit: all 2 green");
     expect(r.code).toBe(0);
@@ -801,7 +851,7 @@ describe("Сводка раннера — по его строкам итога"
   });
 
   // тесты проекта — bun test и Playwright (эпик #906): итог Vitest и Jest — не сводка, проверка с ним не зелёная
-  it("`spec-red` и `precommit` запускают тесты проекта без веток Vitest и Jest (`--changed` у `bun test`; e2e Playwright они не гоняют)", () => {
+  it("`test-red` и `precommit` запускают тесты проекта без веток Vitest и Jest (`--changed` у `bun test`; e2e Playwright они не гоняют)", () => {
     for (const output of [
       " Test Files  2 passed (2)\n      Tests  9 passed (9)\n   Duration  1.2s\n",
       "No test files found, exiting with code 0\n",

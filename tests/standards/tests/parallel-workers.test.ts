@@ -84,8 +84,8 @@ const workers = (out: string) =>
 
 describe("Тесты Elves идут в воркерах bun test --parallel: число воркеров — из ELVES_SLOT_CPUS, дочерний процесс прогона не видит JEST_WORKER_ID", () => {
   /** Без переменной — голый `--parallel`: bun берёт по ядрам, в CI — по ядрам раннера. */
-  it("скрипты test, test:slow, test:spec и spec:doc запускают bun test --parallel с числом воркеров из ELVES_SLOT_CPUS, без него — по ядрам", () => {
-    const levels = ["test", "test:slow", "test:spec", "spec:doc"];
+  it("скрипты test, test:slow, test:standards и spec:doc запускают bun test --parallel с числом воркеров из ELVES_SLOT_CPUS, без него — по ядрам", () => {
+    const levels = ["test", "test:slow", "test:standards", "spec:doc"];
     const got = (env: Record<string, string | undefined>) =>
       Object.fromEntries(
         levels.map((s) => [s, workers(sample(["bun", "run", s], env).out)]),

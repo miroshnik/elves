@@ -1,8 +1,8 @@
 /**
  * lint-plugin — the plugin `spec` for `bun lint`: the rules `spec/<id>` that the standards' fragments declare with
  * `restrict` (`lint-config.ts`). The project names it in `plugins` of `[lint]` in `bunfig.toml`
- * (`@miroshnik/elves/spec/lint-plugin`; `spec-lint --write` puts it there). The fragments are read from the project root —
- * the nearest directory up from cwd whose `bunfig.toml` names this plugin: `bun lint` finds that file from a
+ * (`@miroshnik/elves/spec/lint-plugin`; `lint-rules --write` puts it there). The fragments are read from the project
+ * root — the nearest directory up from cwd whose `bunfig.toml` names this plugin: `bun lint` finds that file from a
  * subdirectory too, and cwd stays the subdirectory.
  */
 

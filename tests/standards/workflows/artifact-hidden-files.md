@@ -1,11 +1,11 @@
-Шаг `actions/upload-artifact`, чей путь скрытый — файл или каталог с точкой в начале имени (`.spec-*.json`,
-`.spec-journal/`), — стоит с `include-hidden-files: true`. С v4.4 действие по умолчанию пропускает скрытые файлы: без
+Шаг `actions/upload-artifact`, чей путь скрытый — файл или каталог с точкой в начале имени (`.test-*.json`,
+`.test-journal/`), — стоит с `include-hidden-files: true`. С v4.4 действие по умолчанию пропускает скрытые файлы: без
 флага артефакт выходит пустым, шаг лишь предупреждает «No files were found», а падает следующая job — на
 `download-artifact` — или идёт без отчёта.
 
-Отчёты и журналы скилла `spec` (`.spec-report.json`, `.spec-playwright.json`, `.spec-journal/`, `.spec-meta/`) —
+Отчёты и журналы скилла `spec` (`.test-report.json`, `.test-playwright.json`, `.test-journal/`, `.spec-meta/`) —
 скрытые. Во фрагменте `skills/spec/ci.md` флаг стоял у журналов, но не у отчётов для `spec-diff` (#318): проект,
-скопировавший фрагмент как есть, получал пустой `spec-reports`.
+скопировавший фрагмент как есть, получал пустой `test-reports`.
 
 ## Правило
 

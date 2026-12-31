@@ -525,7 +525,8 @@ describe("Пропущенный и падающий тест видны — н�
 });
 
 describe("Отчёты bun test и Playwright — в любом сочетании", () => {
-  // сверку spec-claims локально часто не запускают, и её отчёта нет; в CI он обязан быть — иначе тесты молча выпадут
+  // сверку test-entry-points локально часто не запускают, и её отчёта нет; в CI он обязан быть — иначе тесты молча
+  // выпадут
   it("отчёта нет — локально предупреждение, в CI ошибка", () => {
     writeFileSync(path.join(dir, "r.xml"), billing());
     const run = (ci: string) =>
@@ -534,7 +535,7 @@ describe("Отчёты bun test и Playwright — в любом сочетани
         [
           path.join(SCRIPTS, "spec-doc.ts"),
           "r.xml",
-          ".spec-claims.xml",
+          ".test-entry-points.xml",
           "--root",
           dir,
           "--stdout",
@@ -543,11 +544,11 @@ describe("Отчёты bun test и Playwright — в любом сочетани
       );
     const local = run("");
     expect(local.status).toBe(0);
-    expect(local.stderr).toContain("no report .spec-claims.xml");
+    expect(local.stderr).toContain("no report .test-entry-points.xml");
     expect(local.stdout).toContain("выставляется за месяц");
     const ci = run("true");
     expect(ci.status).toBe(2);
-    expect(ci.stderr).toContain("no report .spec-claims.xml");
+    expect(ci.stderr).toContain("no report .test-entry-points.xml");
   });
 
   // spec-existing #908: тот же разбор пути, что был у отчёта Vitest, — теперь на JUnit bun test
@@ -589,7 +590,7 @@ describe("Отчёты bun test и Playwright — в любом сочетани
       suites: [{ title: e2e.file, file: e2e.file, specs: [], suites: [e2e] }],
     };
     const r = doc(
-      ".spec-playwright.json",
+      ".test-playwright.json",
       JSON.stringify(report),
       "r.xml",
       "--stdout",
@@ -805,7 +806,7 @@ describe.skipIf(true)("Стек в Docker", () => {
     };
     writeFileSync(path.join(dir, "r.xml"), billing());
     const both = doc(
-      ".spec-playwright.json",
+      ".test-playwright.json",
       JSON.stringify(playwright),
       "r.xml",
       "--stdout",
@@ -1288,7 +1289,7 @@ describe("Страницы собираются и отдаются артефа
     // основной фрагмент — первый workflow справочника: проверки и сборка страниц; job публикации нет ни в одном
     const main = workflows[0]!;
     expect(Object.keys(main.jobs!)).toEqual([
-      "test-spec",
+      "standards",
       "unit",
       "e2e",
       "spec",
@@ -1315,7 +1316,7 @@ describe("Страницы собираются и отдаются артефа
       .map((d) => d.text)
       .join("\n");
     expect(everyYaml).not.toMatch(
-      /contents:\s*write|git push|spec-publish|spec-run --tree/,
+      /contents:\s*write|git push|spec-publish|ci-last-green --tree/,
     );
     // справочник называет следующий шаг делом проекта и не называет ни ветки, ни скрипта публикации
     expect(text).toContain(
@@ -1338,7 +1339,7 @@ describe("Страницы собираются и отдаются артефа
       "## `docs/spec` — built, not committed, not published\n",
     );
     const stale =
-      /spec-publish|`spec` branch|origin\/spec|tests\.json|--spec-branch|spec-run --tree/;
+      /spec-publish|`spec` branch|origin\/spec|tests\.json|--spec-branch|ci-last-green --tree/;
     expect(
       ["SKILL.md", "reference.md", "canon.md", "checks.md", "ci.md"].filter(
         (name) => stale.test(skill(name)),

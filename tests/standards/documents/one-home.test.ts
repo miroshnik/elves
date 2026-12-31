@@ -311,7 +311,7 @@ describe("У каждого факта один дом: текст одного 
     },
   });
 
-  // spec-existing #963: предмет и разбор стандарта лежат в tests/, их spec-red берёт из головы — на коде базы они те же
+  // spec-existing #963: предмет и разбор стандарта лежат в tests/, их test-red берёт из головы — на коде базы они те же
   describe("правило и примеры", () => {
     const docs = (...texts: string[]): Doc[] =>
       texts.map((text, i) => ({ name: `docs/${"abc"[i]}.md`, text }));

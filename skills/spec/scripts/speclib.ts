@@ -1,5 +1,5 @@
 /**
- * speclib — shared by spec-doc, spec-diff, spec-shard and the harness: the tests/ tree,
+ * speclib — shared by spec-doc, spec-diff, test-shard and the harness: the tests/ tree,
  * the test model, parsing of runner reports (JUnit XML from `bun test`, Playwright JSON)
  * and test files' durations from them, parsing of test sources with a parser (describe/it/test for
  * TS/JS: names and prose from JSDoc), the rule for a decision folder's exception files (`exceptionFile`) and the "a
@@ -32,14 +32,14 @@ export interface Test {
   reason: string; // skip reason, if the report knows it
   variants: number; // identical records from several reports (Playwright projects) are folded
   body?: string; // call arguments after the name without whitespace — only from source parsing (the test body)
-  existing?: Existing; // the existing-behavior mark before the test or its describe — only from source parsing (spec-red)
+  existing?: Existing; // the existing-behavior mark before the test or its describe — only from source parsing (test-red)
 }
 
 /**
  * A test of existing behavior (#844) — a mark in a comment right before its `it` or its `describe` (all of its tests):
  * `// spec-existing #N: reason` — a migrated spec, a test «from code» by a decision's trace. Such a test was green
- * before the PR, and spec-red expects it green on the base code; an added test without the mark — red there. `issue`
- * and `reason` — empty when the mark lacks them (spec-red names it); `attached` — the mark stands before a test call.
+ * before the PR, and test-red expects it green on the base code; an added test without the mark — red there. `issue`
+ * and `reason` — empty when the mark lacks them (test-red names it); `attached` — the mark stands before a test call.
  */
 export interface Existing {
   line: number;
@@ -336,7 +336,7 @@ export function loadReport(file: string, root: string): Test[] {
 
 /**
  * Test files' durations in a Playwright report, ms, by the file path as the report gives it (an absolute path from
- * another machine included): spec-shard lays out CI shards by them. The sum of all results of the file's tests: each
+ * another machine included): test-shard lays out CI shards by them. The sum of all results of the file's tests: each
  * project and retry takes a worker's time. bun test keeps its own durations (`--timings`) — its JUnit is an error.
  */
 export function loadDurations(file: string): Map<string, number> {

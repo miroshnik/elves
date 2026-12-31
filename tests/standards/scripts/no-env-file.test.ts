@@ -12,6 +12,7 @@ import {
 } from "../../../skills/spec/scripts/harness.ts";
 import { PACKAGE_RUN } from "../../../skills/spec/scripts/package-run.ts";
 import { stringSpans } from "../../../skills/spec/scripts/speclib.ts";
+import { clis } from "../../lib/cli.ts";
 import { flowDocs } from "../../lib/documents.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 
@@ -148,18 +149,18 @@ describe("Скрипты флоу под bun не подгружают env-фа�
   it("вызов скрипта пакета в документах флоу и package.json, который подгрузит env-файлы проекта, — нарушение no-env-file", () => {
     const calls = (text: string) => unflagged(text, PACKAGE_CALL).length;
     const loads = [
-      "bun ./node_modules/.bin/elves spec-run --artifact spec-reports",
+      "bun ./node_modules/.bin/elves ci-last-green --artifact test-reports",
       "bun node_modules/.bin/elves slot 'bun test'",
       "bun --smol node_modules/.bin/elves spec-doc",
     ];
     const clean = [
-      `"spec:doc": "bun --no-env-file node_modules/.bin/elves spec-doc .spec-report.xml --strict"`,
+      `"spec:doc": "bun --no-env-file node_modules/.bin/elves spec-doc .test-report.xml --strict"`,
       "bun --no-env-file ./node_modules/.bin/elves <script>",
-      `"spec:doc": "elves spec-doc .spec-report.xml --strict"`,
+      `"spec:doc": "elves spec-doc .test-report.xml --strict"`,
       "run: node_modules/.bin/elves spec-diff",
       `"test": "elves slot 'bun test'"`,
       "ELVES_SLOT_EXPORT=$(elves slot --for $$)",
-      "bunx elves spec-claims",
+      "bunx elves test-entry-points",
       `elves="bunx @miroshnik/elves@1.2.3"; $elves spec-diff`,
       "bunx @miroshnik/elves install -g",
     ];
@@ -176,12 +177,12 @@ describe("Скрипты флоу под bun не подгружают env-фа�
     const calls = (text: string) =>
       unflagged(stringsOnly(text, "x.ts"), PACKAGE_CALL).length;
     const loads = [
-      `const HINT = "run: bun node_modules/.bin/elves spec-break";`,
+      `const HINT = "run: bun node_modules/.bin/elves test-break";`,
       "const help = (cmd: string) => HELP.replace(/^spec-doc/gm, `bun node_modules/.bin/elves ${cmd}`);",
       "note(`run: bun --smol ./node_modules/.bin/elves spec-diff --base ${base}`);",
     ];
     const clean = [
-      "const HINT = `run: ${PACKAGE_RUN} spec-break`;",
+      "const HINT = `run: ${PACKAGE_RUN} test-break`;",
       "const help = (cmd: string) => HELP.replace(/^spec-doc/gm, `bun --no-env-file node_modules/.bin/elves ${cmd}`);",
       "const wrap = (cmd: string) => `elves slot '${cmd}'`;",
       "const OLD = /^bun node_modules\\/\\.bin\\/elves slot '(.*)'$/;",
@@ -211,7 +212,7 @@ describe("Скрипты флоу под bun не подгружают env-фа�
         name: "скрипт package.json — bin под bun без флага",
         item: {
           file: "package.json",
-          text: `{"scripts":{"spec:doc":"bun node_modules/.bin/elves spec-doc .spec-report.xml --strict"}}`,
+          text: `{"scripts":{"spec:doc":"bun node_modules/.bin/elves spec-doc .test-report.xml --strict"}}`,
         },
       },
       {
@@ -226,7 +227,7 @@ describe("Скрипты флоу под bun не подгружают env-фа�
         item: {
           file: "skills/x/scripts/x.ts",
           text: stringsOnly(
-            `console.log("run: bun node_modules/.bin/elves spec-break");\n`,
+            `console.log("run: bun node_modules/.bin/elves test-break");\n`,
             "x.ts",
           ),
         },
@@ -252,17 +253,23 @@ describe("Скрипты флоу под bun не подгружают env-фа�
         { cwd: ROOT, encoding: "utf8" },
       ).stdout;
     const overview = help();
+    const names = clis()
+      .filter((c) => /^skills\/(?:spec|slot)\//.test(c.file))
+      .map((c) => c.name);
     const scripts = [
       ...new Set(
         [
           ...overview.matchAll(
-            /^ {2}(?:bun\S*(?: --?[\w-]+)* (?:\.\/)?node_modules\/\.bin\/)?elves ((?:spec-[\w-]+|slot))(?= |$)/gm,
+            new RegExp(
+              String.raw`^ {2}(?:bun\S*(?: --?[\w-]+)* (?:\./)?node_modules/\.bin/)?elves (${names.join("|")})(?= |$)`,
+              "gm",
+            ),
           ),
         ].map((m) => m[1]!),
       ),
     ];
     expect(scripts).toEqual(
-      expect.arrayContaining(["spec-doc", "spec-break", "slot"]),
+      expect.arrayContaining(["spec-doc", "test-break", "slot"]),
     );
     const wrong = [
       { file: "elves --help", text: overview },

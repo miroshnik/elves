@@ -1,7 +1,7 @@
 ---
 name: spec
-description: Specification from tests — the spec canon (canon.md), deterministic scripts and a checks harness. spec-doc builds docs/spec from runner reports (bun test JUnit, Playwright) and the tests/ tree; spec-diff prints removed, changed and added test names for the PR body; spec-shard splits Playwright's CI shards by the last green run's durations, spec-run finds that run; spec-claims checks entry points against the call log; spec-break proves a check can fail; harness.ts — deterministic checks (registry + invariant). When — before creating a PR; in CI on a PR; reading a project's spec; wiring spec into a project's CI; a convention must hold for every item, not an example; proving a test catches a breakage; asked what the system does or which requirements a PR removes — even if "specification" wasn't said.
-allowed-tools: Bash(bun *skills/spec/scripts/spec-doc.ts *) Bash(bun *skills/spec/scripts/spec-diff.ts *) Bash(bun run spec:*) Bash(bun *skills/spec/scripts/spec-claims.ts *) Bash(bun *skills/spec/scripts/spec-break.ts *) Bash(bun *skills/spec/scripts/spec-lint.ts *) Bash(git status *) Bash(git diff *)
+description: Specification from tests — the spec canon (canon.md), deterministic scripts and a checks harness. spec-doc builds docs/spec from runner reports (bun test JUnit, Playwright) and the tests/ tree; spec-diff prints removed, changed and added test names for the PR body; test-shard splits Playwright's CI shards by the last green run's durations, ci-last-green finds that run; test-entry-points checks entry points against the call log; test-break proves a check can fail; harness.ts — deterministic checks (registry + invariant). When — before creating a PR; in CI on a PR; reading a project's spec; wiring spec into a project's CI; a convention must hold for every item, not an example; proving a test catches a breakage; asked what the system does or which requirements a PR removes — even if "specification" wasn't said.
+allowed-tools: Bash(bun *skills/spec/scripts/spec-doc.ts *) Bash(bun *skills/spec/scripts/spec-diff.ts *) Bash(bun run spec:*) Bash(bun run test:entry-points*) Bash(bun *skills/spec/scripts/test-entry-points.ts *) Bash(bun *skills/spec/scripts/test-break.ts *) Bash(bun *skills/spec/scripts/lint-rules.ts *) Bash(git status *) Bash(git diff *)
 ---
 
 # spec — documentation from test names, spec diff in the PR
@@ -25,11 +25,11 @@ A project's spec is its `tests/` tree and the test names. Where to read:
 | Asked for documentation, "what does the system do"                  | `spec-doc <report> --stdout`                                                                                                                                                                                            |
 | Asked which requirements a PR removed                               | `spec-diff`, its first list                                                                                                                                                                                             |
 | A convention for all items (mutations, routes, files)               | section "Checks"                                                                                                                                                                                                        |
-| A lint rule fragment changed                                        | `spec-lint --write`                                                                                                                                                                                                     |
-| Prove that a check can fail (an inherited test, a "covered" review) | `spec-break` — a breakage aimed at that check                                                                                                                                                                           |
-| A PR's added tests must be red on the base                          | `spec-red`; `github pr premerge` runs it                                                                                                                                                                                |
-| Entry points no test calls                                          | `spec-claims`, after all tests and shards                                                                                                                                                                               |
-| CI shards                                                           | `spec-run` and `spec-shard` — only the workflow calls them                                                                                                                                                              |
+| A lint rule fragment changed                                        | `lint-rules --write`                                                                                                                                                                                                    |
+| Prove that a check can fail (an inherited test, a "covered" review) | `test-break` — a breakage aimed at that check                                                                                                                                                                           |
+| A PR's added tests must be red on the base                          | `test-red`; `github pr premerge` runs it                                                                                                                                                                                |
+| Entry points no test calls                                          | `test-entry-points`, after all tests and shards                                                                                                                                                                         |
+| CI shards                                                           | `ci-last-green` and `test-shard` — only the workflow calls them                                                                                                                                                         |
 | A project moves to a test spec                                      | `ci.md`, "Wiring a project"                                                                                                                                                                                             |
 
 In a project call its own scripts — `bun run spec:doc`, `bun run spec:diff`,
@@ -42,9 +42,9 @@ the package.
 
 | Runner                                       | Command                                                                                       |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `bun test`                                   | `bun test --reporter=junit --reporter-outfile=.spec-report.xml`                               |
-| Playwright                                   | `PLAYWRIGHT_JSON_OUTPUT_NAME=.spec-playwright.json bun --bun playwright test --reporter=json` |
-| Playwright before a PR — names without a run | `bun --bun playwright test --list --reporter=json > .spec-playwright.json`                    |
+| `bun test`                                   | `bun test --reporter=junit --reporter-outfile=.test-report.xml`                               |
+| Playwright                                   | `PLAYWRIGHT_JSON_OUTPUT_NAME=.test-playwright.json bun --bun playwright test --reporter=json` |
+| Playwright before a PR — names without a run | `bun --bun playwright test --list --reporter=json > .test-playwright.json`                    |
 
 The last one shows every test as skipped: enough for `--strict`, not for pages
 to read. A Vitest or Jest report is an unknown format.
@@ -52,7 +52,7 @@ to read. A Vitest or Jest report is an unknown format.
 ## Checks
 
 `checks.md` has the table "what to check — with what": `invariant` over a
-registry, a lint rule (`examples` with `bunLinter`, fragments that `spec-lint`
+registry, a lint rule (`examples` with `bunLinter`, fragments that `lint-rules`
 assembles into `bunfig.toml`, `lintRules` over the result), the architecture
 model, entry points, dead code, environment variables, scenarios. Before
 writing a check by hand, look there.

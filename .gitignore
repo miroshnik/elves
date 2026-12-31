@@ -1,8 +1,8 @@
 .DS_Store
 node_modules/
-.spec-report.xml
-.spec-report.json
+.test-report.xml
+.test-report.json
 .test-timings.json
 docs/spec/
 .spec-meta/
-.spec-journal/
+.test-journal/

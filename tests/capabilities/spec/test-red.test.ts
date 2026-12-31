@@ -15,7 +15,7 @@ import {
   namePattern,
   outcomesOf,
   runnerOf,
-} from "../../../skills/spec/scripts/spec-red.ts";
+} from "../../../skills/spec/scripts/test-red.ts";
 import { makeTest, parseJunit } from "../../../skills/spec/scripts/speclib.ts";
 import { SPAWN_TIMEOUT } from "../../lib/spawn.ts";
 import {
@@ -55,7 +55,7 @@ const testFile = (
 ) =>
   `import { describe, expect, it } from "bun:test";\n${imports}\n\n${body}\n`;
 const red = (...args: string[]) =>
-  runScript("spec-red", ["--base", "main", ...args], dir);
+  runScript("test-red", ["--base", "main", ...args], dir);
 const worktrees = () =>
   repo
     .git("worktree", "list", "--porcelain")
@@ -63,7 +63,7 @@ const worktrees = () =>
     .filter((l) => l.startsWith("worktree "));
 
 /**
- * «Проверка пишется до кода и сначала красная» держалась на слове агента: `spec-break` запускали 22 раза на ~500
+ * «Проверка пишется до кода и сначала красная» держалась на слове агента: `test-break` запускали 22 раза на ~500
  * влитых PR. Добавленный PR-ом тест гоняется на базовом коде — коде до PR с тестами PR — и должен там упасть: зелёный
  * на базе тест не проверяет то, что PR меняет.
  */
@@ -98,12 +98,12 @@ describe("Добавленный PR-ом тест красный на базов
     );
     const r = red();
     expect(r.stdout).toContain("✅ 1 added test is red on base");
-    expect(r.stdout).toContain("spec-red: every checked test passes");
+    expect(r.stdout).toContain("test-red: every checked test passes");
     expect(r.code).toBe(0);
   });
 
   // describe условного запуска bun:test сканер не считал: тест искался в отчёте без группы — «not checked» (#885)
-  it("spec-red находит в отчёте добавленный тест внутри `describe.if` и называет его красным на базе", () => {
+  it("test-red находит в отчёте добавленный тест внутри `describe.if` и называет его красным на базе", () => {
     repo.commit(
       {
         ...FIX,
@@ -162,7 +162,7 @@ describe("Добавленный PR-ом тест красный на базов
     const r = red();
     expect(r.code).toBe(0);
     expect(r.stdout.trim()).toStartWith(
-      "○ spec-red: the head adds no tests to tests/ against main",
+      "○ test-red: the head adds no tests to tests/ against main",
     );
     expect(r.stdout).toContain("nothing to run");
     expect(r.stdout).not.toContain("on the base code");
@@ -223,7 +223,7 @@ describe("Вторая база: пометка spec-existing на PR в пач�
     repo.commit(FIX, "task A");
     repo.git("switch", "-q", "-c", "feat/2-sum-test");
     repo.commit({ [SUM_TEST]: testFile(body) }, "task B");
-    return runScript("spec-red", ["--base", BATCH, "--also", "main"], dir);
+    return runScript("test-red", ["--base", BATCH, "--also", "main"], dir);
   }
 
   it("Добавленный тест, зелёный против пачки и красный на коде main, без пометки проходит, а с пометкой — ошибка: поведение добавляет выпуск", () => {
@@ -233,7 +233,7 @@ describe("Вторая база: пометка spec-existing на PR в пач�
     expect(plain.stdout).toContain(
       "✅ 1 added test green on base is red on main — it checks what the base adds to main",
     );
-    expect(plain.stdout).toContain("spec-red: every checked test passes");
+    expect(plain.stdout).toContain("test-red: every checked test passes");
     expect(plain.code).toBe(0);
     expect(worktrees()).toHaveLength(1);
 
@@ -246,7 +246,7 @@ describe("Вторая база: пометка spec-existing на PR в пач�
       "mark",
     );
     const marked = runScript(
-      "spec-red",
+      "test-red",
       ["--base", BATCH, "--also", "main"],
       dir,
     );
@@ -274,7 +274,7 @@ describe("Вторая база: пометка spec-existing на PR в пач�
       "mark",
     );
     const marked = runScript(
-      "spec-red",
+      "test-red",
       ["--base", BATCH, "--also", "main"],
       dir,
     );
@@ -303,7 +303,7 @@ async function interrupted(signal: NodeJS.Signals): Promise<number | null> {
   );
   const p = spawn(
     process.execPath,
-    [path.join(SCRIPTS, "spec-red.ts"), "--base", "main"],
+    [path.join(SCRIPTS, "test-red.ts"), "--base", "main"],
     { cwd: dir, stdio: "ignore", detached: true },
   );
   const exited = new Promise<number | null>((resolve) =>
@@ -330,7 +330,7 @@ describe("Прогон на базе идёт во временном worktree �
     repo.commit({ [SUM_TEST]: null }, "no tests");
     const r = red();
     expect(r.stdout).toContain(
-      `spec-red: removed the worktree of an interrupted run — ${stale}`,
+      `test-red: removed the worktree of an interrupted run — ${stale}`,
     );
     expect(worktrees()).toHaveLength(1);
     expect(existsSync(stale)).toBe(false);

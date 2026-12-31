@@ -1,7 +1,7 @@
 /**
  * lint-config — lint rules of the spec tree in `bun lint`: a standard's rule lives as a fragment (default — an object or
  * an array in ESLint's flat config form) in its topic folder, next to the examples and the reason — the topic's
- * `eslint.ts` or a section's `<section>.eslint.ts`, so each standard of a topic keeps its own. `spec-lint --write`
+ * `eslint.ts` or a section's `<section>.eslint.ts`, so each standard of a topic keeps its own. `lint-rules --write`
  * assembles the fragments into `[[lint.overrides]]` of the project's `bunfig.toml`, on top of Bun's default rules: next
  * to an `eslint.config.*` Bun applies that config only, without its defaults (#831). A standards test (`lintRules` in the harness) holds the section to the fragments.
  *
@@ -87,8 +87,8 @@ export async function collectLint(root: string): Promise<LintFragment[]> {
 }
 
 const BEGIN =
-  "# spec-lint: rules from the fragments in tests/ — generated, don't edit: elves spec-lint --write";
-const END = "# spec-lint: end";
+  "# lint-rules: rules from the fragments in tests/ — generated, don't edit: elves lint-rules --write";
+const END = "# lint-rules: end";
 const PLUGIN = "@miroshnik/elves/spec/lint-plugin";
 const RATCHET = "reportUnusedDisableDirectives";
 const SEVERITY = ["off", "warn", "error"];
@@ -177,7 +177,7 @@ function assembled(current: string, want: string): string {
   const to = current.indexOf(END, from);
   if (from >= 0 && to < 0)
     throw new Error(
-      `bunfig.toml: «${BEGIN}» without «${END}» — remove the generated part and run spec-lint --write`,
+      `bunfig.toml: «${BEGIN}» without «${END}» — remove the generated part and run lint-rules --write`,
     );
   const text =
     from >= 0
@@ -218,7 +218,7 @@ export async function lintProblems(root: string): Promise<string[]> {
     );
   if ((await lintSection(root)) !== text)
     out.push(
-      "bunfig.toml: [lint] differs from the fragments in tests/ — run elves spec-lint --write",
+      "bunfig.toml: [lint] differs from the fragments in tests/ — run elves lint-rules --write",
     );
   return out;
 }

@@ -164,7 +164,7 @@ export type Check = L.HarnessCall & { path: string };
 
 /**
  * Tests and harness checks of files. A file that can't be parsed and a test or describe name that can't be computed
- * statically (its tests only a run names) — a line in stderr; `quiet` — not the name (spec-red: a test only a run names
+ * statically (its tests only a run names) — a line in stderr; `quiet` — not the name (test-red: a test only a run names
  * isn't checked anyway).
  */
 function parseFiles(
@@ -445,7 +445,7 @@ export function diff(
 }
 
 /**
- * The tests the head adds to the base — `added` of the PR body's diff by static parsing (spec-red, #844): a harness
+ * The tests the head adds to the base — `added` of the PR body's diff by static parsing (test-red, #844): a harness
  * test only a run names isn't in it, nor a renamed or moved one; a test keeps its existing-behavior mark. `base` — the
  * revision as is: the caller takes the merge-base.
  */

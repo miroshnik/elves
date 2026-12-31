@@ -658,20 +658,20 @@ function decision(rel: string) {
 // обёртка slot, которую ставит install: скрипт подключает шим и берёт слот своим shell, команда — как есть
 const inSlot = (cmd: string) => `. .agents/slot.sh && ${cmd}`;
 const NO_TEST_SPEC = (roots: string) =>
-  `  ❌ package.json: no test:spec script — pr premerge doesn't run ${roots} on the merge with a moved main; `;
-// готовые строки скриптов: test:spec, а если test гоняет те же корни — и test без них
+  `  ❌ package.json: no test:standards script — pr premerge doesn't run ${roots} on the merge with a moved main; `;
+// готовые строки скриптов: test:standards, а если test гоняет те же корни — и test без них
 const ADD_SPEC = (spec: string) =>
-  `add to "scripts": "test:spec": ${JSON.stringify(spec)}\n`;
+  `add to "scripts": "test:standards": ${JSON.stringify(spec)}\n`;
 const PUT_PAIR = (spec: string, test: string) =>
-  `put in "scripts" — test without them, they don't run twice: "test:spec": ${JSON.stringify(spec)}, "test": ${JSON.stringify(test)}\n`;
+  `put in "scripts" — test without them, they don't run twice: "test:standards": ${JSON.stringify(spec)}, "test": ${JSON.stringify(test)}\n`;
 
 /**
- * Без скрипта `test:spec` `pr premerge` проверяет слияние с ушедшим main одним typecheck или ничем, а стандарты и
+ * Без скрипта `test:standards` `pr premerge` проверяет слияние с ушедшим main одним typecheck или ничем, а стандарты и
  * архитектура — там, где ломают два зелёных PR, — не идут: в одном проекте 89 запусков premerge ничего не проверили,
  * в другом стандарт покраснел на main сразу после мержа (#442).
  */
-describe("check проекта со стандартами или архитектурой требует скрипт test:spec — быструю проверку pr premerge", () => {
-  it("проект со стандартами без скрипта test:spec — check называет нарушение и строку для package.json", () => {
+describe("check проекта со стандартами или архитектурой требует скрипт test:standards — быструю проверку pr premerge", () => {
+  it("проект со стандартами без скрипта test:standards — check называет нарушение и строку для package.json", () => {
     writePkg({ scripts: { test: "bun test" } });
     elves(sb, ["install"]);
     decision("tests/standards/naming");
@@ -688,14 +688,17 @@ describe("check проекта со стандартами или архитек
     expect(snapshot(sb.proj)).toEqual(before);
     // готовые строки как есть в package.json — актуально: они уже в очереди slot, update их не переписывает
     const pkg = JSON.parse(read(path.join(sb.proj, "package.json")));
-    writePkg({ ...pkg, scripts: { ...pkg.scripts, "test:spec": spec, test } });
+    writePkg({
+      ...pkg,
+      scripts: { ...pkg.scripts, "test:standards": spec, test },
+    });
     const fixed = elves(sb, ["check"]);
     expect(fixed.code).toBe(0);
-    expect(fixed.stdout).not.toContain("test:spec");
+    expect(fixed.stdout).not.toContain("test:standards");
   });
 
-  // тесты проекта — bun test (эпик #906): раннер test:spec не выбирается ни по test, ни по зависимостям
-  it("test:spec — bun test по корням спеки, что есть, какой бы раннер ни был в test и в зависимостях", () => {
+  // тесты проекта — bun test (эпик #906): раннер test:standards не выбирается ни по test, ни по зависимостям
+  it("test:standards — bun test по корням спеки, что есть, какой бы раннер ни был в test и в зависимостях", () => {
     elves(sb, ["install"]);
     const cases: [
       fields: Record<string, unknown>,
@@ -760,16 +763,18 @@ describe("check проекта со стандартами или архитек
           roots.map((d) => d.split("/").slice(0, 2).join("/")).join(", "),
         ),
       );
-      expect(r.stdout).toContain(`"test:spec": ${JSON.stringify(inSlot(cmd))}`);
+      expect(r.stdout).toContain(
+        `"test:standards": ${JSON.stringify(inSlot(cmd))}`,
+      );
     }
   });
 
   /**
-   * Стандарты и архитектура идут один раз — в `test:spec`, своём джобе CI; `test` их не повторяет (скилл `spec`,
-   * `ci.md`): один `test:spec` без исключения — те же тесты дважды. Исключение дописывается к фильтру, который у
+   * Стандарты и архитектура идут один раз — в `test:standards`, своём джобе CI; `test` их не повторяет (скилл `spec`,
+   * `ci.md`): один `test:standards` без исключения — те же тесты дважды. Исключение дописывается к фильтру, который у
    * `test` уже есть, — уровень `test:slow` держит там свои файлы.
    */
-  it("рядом со строкой test:spec — исключение тех же корней из test фильтром раннера: стандарты не идут дважды", () => {
+  it("рядом со строкой test:standards — исключение тех же корней из test фильтром раннера: стандарты не идут дважды", () => {
     elves(sb, ["install"]);
     decision("tests/standards/naming");
     const words = `${ADD_SPEC(inSlot("bun test tests/standards")).trimEnd()}; exclude tests/standards from test with the runner's filter — they don't run twice\n`;
@@ -791,7 +796,7 @@ describe("check проекта со стандартами или архитек
           ),
         ),
       ],
-      // test корни уже не гоняет или его нет — одна строка test:spec
+      // test корни уже не гоняет или его нет — одна строка test:standards
       [
         "bun test --path-ignore-patterns='tests/standards/**'",
         ADD_SPEC(inSlot("bun test tests/standards")),
@@ -809,26 +814,27 @@ describe("check проекта со стандартами или архитек
     }
   });
 
-  it("проект без стандартов и архитектуры — check не требует test:spec", () => {
+  // spec-existing #1017: сменилось только имя скрипта, которого check не требует
+  it("проект без стандартов и архитектуры — check не требует test:standards", () => {
     writePkg({ scripts: { test: "bun test" } });
     elves(sb, ["install"]);
     decision("tests/capabilities/export");
     const r = elves(sb, ["check"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).not.toContain("test:spec");
+    expect(r.stdout).not.toContain("test:standards");
   });
 });
 
-// строка ○: test гоняет корни спеки, которые уже гоняет test:spec, — готовая строка test без них
+// строка ○: test гоняет корни спеки, которые уже гоняет test:standards, — готовая строка test без них
 const REPEATS = (roots: string, test: string) =>
-  `  ○ package.json: test repeats test:spec — runs ${roots} a second time; put in "scripts": "test": ${JSON.stringify(test)}\n`;
+  `  ○ package.json: test repeats test:standards — runs ${roots} a second time; put in "scripts": "test": ${JSON.stringify(test)}\n`;
 
 /**
- * С `test:spec` стандарты и архитектура идут и в `test`, если он их не исключает: замер #470 — во всех трёх проектах с
- * `test:spec` локальный прогон перед коммитом гонял стандарты дважды, в одном это 76 с из 142 с `test`. Это лишнее
- * время, а не дыра в проверке: строка `○`, код выхода и признак нехватки `test:spec` прежние (#487).
+ * С `test:standards` стандарты и архитектура идут и в `test`, если он их не исключает: замер #470 — во всех трёх
+ * проектах с `test:standards` локальный прогон перед коммитом гонял стандарты дважды, в одном это 76 с из 142 с `test`.
+ * Это лишнее время, а не дыра в проверке: строка `○`, код выхода и признак нехватки `test:standards` прежние (#487).
  */
-describe("check проекта с test:spec называет test, который повторяет стандарты и архитектуру", () => {
+describe("check проекта с test:standards называет test, который повторяет стандарты и архитектуру", () => {
   beforeEach(() => {
     elves(sb, ["install"]);
     decision("tests/standards/naming");
@@ -836,12 +842,12 @@ describe("check проекта с test:spec называет test, которы�
   const withSpec = (test: string) =>
     writePkg({
       scripts: {
-        "test:spec": inSlot("bun test tests/standards tests/architecture"),
+        "test:standards": inSlot("bun test tests/standards tests/architecture"),
         test: inSlot(test),
       },
     });
 
-  it("проект с test:spec, test — одиночный вызов раннера без корней спеки — check выводит строку ○ с готовой строкой test без них", () => {
+  it("проект с test:standards, test — одиночный вызов раннера без корней спеки — check выводит строку ○ с готовой строкой test без них", () => {
     decision("tests/architecture/layers");
     withSpec("bun test");
     const before = snapshot(sb.proj);
@@ -1171,8 +1177,8 @@ const fresh = () => {
  * Эльфы написаны, проверены и запускаются под одним стеком — Claude Code, Bun, GitHub (эпик #906): менеджер пакетов
  * проекта и его раннер тестов — Bun. Держит это `check`, а не текст README: проект на npm, pnpm или Yarn и с Vitest или
  * Jest проходил его молча, а `install` ставил флоу в такой проект. Несоответствие — строка `❌` и код 1, как compose-файл
- * и `test:spec`: переезд — задача проекта, `update` его не делает; `install` в проект не на Bun отказывает до изменений
- * теми же строками.
+ * и `test:standards`: переезд — задача проекта, `update` его не делает; `install` в проект не на Bun отказывает до
+ * изменений теми же строками.
  */
 describe("check проекта держит стек Bun: менеджер пакетов, lockfile и раннер тестов", () => {
   it("`elves check` проекта, у которого `packageManager` в `package.json` не `bun@…`, — строка ❌ «проект не на Bun» с правилом канона и шагом", () => {
@@ -1628,7 +1634,7 @@ describe("check проекта держит раннер Playwright под Bun: 
         "test:e2e": "playwright test",
         e2e: "bunx playwright test --project=chromium",
         "e2e:list":
-          "PLAYWRIGHT_JSON_OUTPUT_NAME=.spec-playwright.json node_modules/.bin/playwright test --list --reporter=json",
+          "PLAYWRIGHT_JSON_OUTPUT_NAME=.test-playwright.json node_modules/.bin/playwright test --list --reporter=json",
         "test:browser": "bun --bun playwright test",
         "e2e:ui": "bunx --bun playwright test --ui",
         "e2e:ci": "bun run build && bun --bun x playwright test --reporter=dot",
@@ -2469,6 +2475,168 @@ describe("Нижняя граница версии у update: переход ж�
   });
 });
 
+/**
+ * Переход `oldNames` (#1017): что запускает или проверяет тесты, у Эльфов называлось `spec`. Псевдонимов у старых
+ * команд нет, поэтому имена в файлах, которые ставит и правит флоу, переписывает `update`, а остальные строки проекта
+ * называет `check`: их правят в том же коммите, иначе CI позовёт команду, которой в пакете уже нет.
+ */
+describe("Имена со spec у того, что запускает тесты, — из прежних релизов: update переписывает, check называет остальное", () => {
+  const RUN = "bun --no-env-file node_modules/.bin/elves";
+  const SCRIPTS = {
+    test: inSlot(
+      "bun test --path-ignore-patterns='tests/standards/**' --reporter=junit --reporter-outfile=.spec-report.xml",
+    ),
+    "test:spec": inSlot("bun test tests/standards"),
+    "test:spec:watch": "bun test --watch tests/standards",
+    ci: "bun run test:spec && bun run test",
+    "spec:doc": `${RUN} spec-doc .spec-report*.xml .spec-playwright.json .spec-claims.xml --strict`,
+    "spec:diff": `${RUN} spec-diff`,
+    "spec:claims": `SPEC_JOURNAL=.spec-journal/unit ${RUN} spec-claims --entries tests/standards/entry-points/entries.ts`,
+    lint: inSlot(`bun lint && ${RUN} spec-lint && bun scripts/spec-run.ts`),
+  };
+  const WORKFLOW = [
+    "jobs:",
+    "  tests:",
+    "    steps:",
+    "      - run: bun run test:spec --reporter=junit --reporter-outfile=.spec-report-1.xml",
+    `      - run: ${RUN} spec-shard --shard 1/2`,
+    "      - run: bun run spec:doc",
+    "",
+  ].join("\n");
+  const BUNFIG = (command: string) =>
+    `[test]\ncoverage = false\n\n# ${command}: rules from the fragments in tests/ — generated, don't edit: elves ${command} --write\n# ${command}: end\n`;
+  const scripts = (rel = "package.json") =>
+    JSON.parse(read(path.join(sb.proj, rel))).scripts;
+  /** Проект прежнего релиза: флоу стоит, имена — старые. */
+  function oldProject(files: Record<string, string> = {}) {
+    expect(elves(sb, ["install", "--auto"], { bin: v1.bin }).code).toBe(0);
+    decision("tests/standards/naming");
+    writePkg({
+      scripts: SCRIPTS,
+      devDependencies: { "@miroshnik/elves": V1 },
+    });
+    writeTree(sb.proj, {
+      ".gitignore":
+        "node_modules/\ndocs/spec/\n.spec-*.xml\n.spec-journal/\n.spec-meta/\n",
+      "bunfig.toml": BUNFIG("spec-lint"),
+      "packages/api/package.json":
+        '{\n\t"name": "api",\n\t"scripts": { "test:spec": "bun test tests" }\n}\n',
+      ...files,
+    });
+  }
+
+  it("update переписывает test:spec и вызовы elves spec-* в package.json проекта", () => {
+    oldProject();
+    const behind = elves(sb, ["check"], { bin: v2.bin });
+    expect(behind.code).toBe(1);
+    expect(behind.stdout).toContain(
+      "~ package.json — names Elves renamed: .spec-report → .test-report, test:spec → test:standards, ",
+    );
+    // скрипт стандартов у проекта есть, хоть и под старым именем
+    expect(behind.stdout).not.toContain("no test:standards script");
+    const u = elves(sb, ["update"], { bin: v2.bin });
+    expect(u.code).toBe(0);
+    expect(scripts()).toEqual({
+      test: inSlot(
+        "bun test --path-ignore-patterns='tests/standards/**' --reporter=junit --reporter-outfile=.test-report.xml",
+      ),
+      "test:standards": inSlot("bun test tests/standards"),
+      // своё имя проекта, не имя флоу; test:* идут в очереди машины, watch — нет
+      "test:spec:watch": "bun test --watch tests/standards",
+      ci: "bun run test:standards && bun run test",
+      "spec:doc": `${RUN} spec-doc .test-report*.xml .spec-playwright.json .test-entry-points.xml --strict`,
+      "spec:diff": `${RUN} spec-diff`,
+      "test:entry-points": inSlot(
+        `TEST_JOURNAL=.test-journal/unit ${RUN} test-entry-points --entries tests/standards/entry-points/entries.ts`,
+      ),
+      // spec-run.ts проекта — не команда Эльфов
+      lint: inSlot(`bun lint && ${RUN} lint-rules && bun scripts/spec-run.ts`),
+    });
+    // пакет монорепо — тоже, его отступы на месте
+    expect(read(path.join(sb.proj, "packages/api/package.json"))).toBe(
+      '{\n\t"name": "api",\n\t"scripts": { "test:standards": "bun test tests" }\n}\n',
+    );
+    // шаблон над старыми именами остаётся: под ним есть файлы, чьих имён флоу не знает, — новые встают рядом
+    expect(read(path.join(sb.proj, ".gitignore"))).toBe(
+      "node_modules/\ndocs/spec/\n.spec-*.xml\n.test-*.xml\n.test-journal/\n.spec-meta/\n",
+    );
+    expect(read(path.join(sb.proj, "bunfig.toml"))).toBe(BUNFIG("lint-rules"));
+    // в коммит задачи update зовёт всё, что переписал
+    for (const file of [
+      ".gitignore",
+      "bunfig.toml",
+      "package.json",
+      "packages/api/package.json",
+    ])
+      expect(u.stdout).toMatch(new RegExp(`git add -A -- .*${file}`));
+    const done = snapshot(sb.proj);
+    expect(elves(sb, ["check"], { bin: v2.bin }).code).toBe(0);
+    expect(elves(sb, ["update"], { bin: v2.bin }).code).toBe(0);
+    expect(snapshot(sb.proj)).toEqual(done);
+  });
+
+  it("check называет старое и новое имя в строке workflow проекта", () => {
+    oldProject({
+      ".github/workflows/ci.yml": WORKFLOW,
+      "turbo.json": '{ "tasks": { "test:spec": {} } }\n',
+      "tests/setup.ts":
+        '// стандарты идут в test:spec\nprocess.env.SPEC_JOURNAL ??= ".spec-journal/unit";\n',
+      "docs/tests.md": "`elves spec-red` и `.spec-report.xml`\n",
+    });
+    const LINES = [
+      ".github/workflows/ci.yml:4: test:spec → test:standards, .spec-report → .test-report",
+      ".github/workflows/ci.yml:5: spec-shard → test-shard",
+      "tests/setup.ts:2: SPEC_JOURNAL → TEST_JOURNAL, .spec-journal → .test-journal",
+      "turbo.json:1: test:spec → test:standards",
+    ].map(
+      (l) => `❌ ${l} — renamed in Elves, edit the line in the update's commit`,
+    );
+    const named = (out: string) =>
+      out
+        .split("\n")
+        .filter((l) => l.includes("renamed in Elves"))
+        .map((l) => l.trim());
+    // update их не правит, но называет: правка — в том же коммите
+    const u = elves(sb, ["update"], { bin: v2.bin });
+    expect(named(u.stderr)).toEqual(LINES);
+    const r = elves(sb, ["check"], { bin: v2.bin });
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("in the project: up to date");
+    expect(named(r.stdout)).toEqual(LINES);
+    writeTree(sb.proj, {
+      ".github/workflows/ci.yml": WORKFLOW.replace(
+        "test:spec",
+        "test:standards",
+      )
+        .replace(".spec-report", ".test-report")
+        .replace("spec-shard", "test-shard"),
+      "turbo.json": '{ "tasks": { "test:standards": {} } }\n',
+      "tests/setup.ts":
+        '// стандарты идут в test:spec\nprocess.env.TEST_JOURNAL ??= ".test-journal/unit";\n',
+    });
+    expect(elves(sb, ["check"], { bin: v2.bin }).code).toBe(0);
+  });
+
+  // spec-existing #1017: сторож от перекоррекции — чужих скриптов install и раньше не переименовывал
+  it("test:spec проекта, куда флоу ставят впервые, — его собственный: install его не переименовывает", () => {
+    writePkg({ scripts: { "test:spec": "bun test spec" } });
+    expect(elves(sb, ["install"]).code).toBe(0);
+    expect(scripts()).toEqual({ "test:spec": inSlot("bun test spec") });
+  });
+
+  // spec-existing #1017: сторож от перекоррекции — переименование потеряло бы один из двух скриптов
+  it("новое имя скрипта в package.json уже занято — оба скрипта остаются, как были", () => {
+    oldProject();
+    const both = {
+      "test:spec": inSlot("bun test spec"),
+      "test:standards": inSlot("bun test tests/standards"),
+    };
+    writePkg({ scripts: both, devDependencies: { "@miroshnik/elves": V1 } });
+    expect(elves(sb, ["update"], { bin: v2.bin }).code).toBe(0);
+    expect(scripts()).toEqual(both);
+  });
+});
+
 describe("Клон --link сверяется с origin/main, update подтягивает его, не трогая работу пользователя", () => {
   const RULE = "\nНовое правило.\n";
 
@@ -2832,7 +3000,7 @@ describe("В начале сессии Claude Code проверка идёт с�
     expect(runHook().stdout).not.toContain("compose");
   });
 
-  it("вывод хука называет нехватку test:spec и что её добавление — отдельная задача проекта; со скриптом подсказки нет", () => {
+  it("вывод хука называет нехватку test:standards и что её добавление — отдельная задача проекта; со скриптом подсказки нет", () => {
     elves(sb, ["install", "-g"]);
     writePkg({});
     elves(sb, ["install"]);
@@ -2845,11 +3013,13 @@ describe("В начале сессии Claude Code проверка идёт с�
         ADD_SPEC(inSlot("bun test tests/standards")),
     );
     expect(r.stdout).toContain(
-      "No test:spec script — pr premerge doesn't run standards and architecture on the merge; the ❌ line names the package.json scripts; adding them is a task of its own in the project.",
+      "No test:standards script — pr premerge doesn't run standards and architecture on the merge; the ❌ line names the package.json scripts; adding them is a task of its own in the project.",
     );
     expect(r.stdout).not.toContain("Behind —");
-    writePkg({ scripts: { "test:spec": inSlot("bun test tests/standards") } });
-    expect(runHook().stdout).not.toContain("test:spec");
+    writePkg({
+      scripts: { "test:standards": inSlot("bun test tests/standards") },
+    });
+    expect(runHook().stdout).not.toContain("test:standards");
   });
 
   /** Переезд на Bun — не текущая задача сессии: в начале сессии задачи ещё нет, а «одна сессия — одна задача». */

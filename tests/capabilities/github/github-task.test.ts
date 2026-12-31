@@ -5959,7 +5959,7 @@ describe("task queue собирает задачи диспетчера в ве�
     // CI не ждать: PR в пачку его не запускает — ворота у него проверки перед коммитом и pr premerge
     const wait = lines.find((l) => l.startsWith("- CI не жди"))!;
     expect(wait).toContain(
-      "проверки перед коммитом по канону (`elves precommit --base origin/<ветка пачки>`: `lint`, `typecheck`, `test:spec`, затронутые тесты — `docs/testing.md`) и `pr premerge`",
+      "проверки перед коммитом по канону (`elves precommit --base origin/<ветка пачки>`: `lint`, `typecheck`, `test:standards`, затронутые тесты — `docs/testing.md`) и `pr premerge`",
     );
     expect(wait).toContain(
       "после его кода 0 — `gh pr merge <PR> --rebase` без ожидания CI",
@@ -8026,11 +8026,11 @@ describe("Красный выпуск чинится в пачке", () => {
 
   /**
    * Красный по одному `pr premerge` (#884): исполнитель #47 поставил тесту экспорта пометку «существующее поведение» —
-   * в пачке поведение уже было, — а против main тест новый: CI выпуска зелёный, spec-red на premerge выпуска — ❌.
+   * в пачке поведение уже было, — а против main тест новый: CI выпуска зелёный, test-red на premerge выпуска — ❌.
    * Модель считала выпуск красным только по чекам: он оставался открытым, `pr premerge` PR починки держал его до
    * закрытия выпуска, а выпуск был красным именно из-за неё — круг; обход владельца — закрыть выпуск и выпустить заново.
    */
-  it("Выпуск пачки с зелёным CI и красным spec-red — красный выпуск: правка виновной задачи проходит в пачку", () => {
+  it("Выпуск пачки с зелёным CI и красным test-red — красный выпуск: правка виновной задачи проходит в пачку", () => {
     const { work, f, config, name, pr } = redRelease({ labels: true });
     git(work, "fetch", "-q", "origin");
     // CI выпуска зелёный; PR выпуска добавляет тест экспорта, его голова — настоящий коммит пачки на origin
@@ -8043,21 +8043,21 @@ describe("Красный выпуск чинится в пачке", () => {
     expect(release(f, work, config).out.split("\n")[0]).toBe(
       `= the release PR ${pull(pr)} of ${name} is open`,
     );
-    // pr premerge выпуска: spec-red против main — ❌ у пометки, верной против пачки
-    const SPEC_RED = fileURLToPath(
-      new URL("../../../skills/spec/scripts/spec-red.ts", import.meta.url),
+    // pr premerge выпуска: test-red против main — ❌ у пометки, верной против пачки
+    const TEST_RED = fileURLToPath(
+      new URL("../../../skills/spec/scripts/test-red.ts", import.meta.url),
     );
     const mark = `❌ red on base, yet marked existing behavior (${EXPORT_TEST}:3) — the mark isn't needed, remove it: ${EXPORT_TEST}: экспорт › выгружает задачи`;
-    const specRed = githubOrigin(
+    const testRed = githubOrigin(
       (cmd: string, args: string[], cwd?: string) => {
-        if (cmd === "bun" && args[1] === SPEC_RED)
-          return { status: 1, stdout: `${mark}\nspec-red: 1 ❌\n`, stderr: "" };
+        if (cmd === "bun" && args[1] === TEST_RED)
+          return { status: 1, stdout: `${mark}\ntest-red: 1 ❌\n`, stderr: "" };
         return cmd !== "bun"
           ? realRun(cmd, args, cwd)
           : { status: 0, stdout: "", stderr: "" };
       },
     );
-    const premerged = premergeIn(f, work, config, pr, specRed);
+    const premerged = premergeIn(f, work, config, pr, testRed);
     expect(premerged.code).toBe(1);
     expect(premerged.out).toContain(mark);
     expect(premerged.next).toMatch(

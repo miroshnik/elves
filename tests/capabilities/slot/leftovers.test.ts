@@ -198,7 +198,7 @@ describe("Прогон, который запустили Эльфы, не ос�
     expect(direct.status).toBe(1);
   });
 
-  it("Временная копия spec-red удалена — процессов из неё нет", () => {
+  it("Временная копия test-red удалена — процессов из неё нет", () => {
     const repo = gitRepo(dir);
     repo.commit({ "src/a.ts": "export const a = 1;\n" }, "base");
     repo.git("switch", "-q", "-c", "feat/1-a");
@@ -220,12 +220,12 @@ it("два", async () => {
       },
       "pr",
     );
-    const r = runScript("spec-red", ["--base", "main"], dir);
+    const r = runScript("test-red", ["--base", "main"], dir);
     expect(r.stdout).toContain("✅ 1 added test is red on base");
     expect(repo.git("worktree", "list").trim().split("\n")).toHaveLength(1);
     expect(processes().some((p) => p.pid === pidOf("server"))).toBe(false);
     expect(r.stdout).toMatch(
-      /^spec-red: stopped what the run left running — .*serve\.ts/m,
+      /^test-red: stopped what the run left running — .*serve\.ts/m,
     );
   });
 
@@ -256,7 +256,7 @@ it("два", async () => {
         "b.test.ts": "",
       },
       // без очереди: скрипт, который проект не обернул
-      { "test:spec": "bun test a.test.ts" },
+      { "test:standards": "bun test a.test.ts" },
     );
     gitRepo(dir);
     for (const args of [
@@ -274,13 +274,13 @@ it("два", async () => {
     }
   });
 
-  it("`precommit` и `spec-break` останавливают то, что оставила проверка, и говорят об этом и при зелёном прогоне", () => {
+  it("`precommit` и `test-break` останавливают то, что оставила проверка, и говорят об этом и при зелёном прогоне", () => {
     gitRepo(dir);
     project(
       { "a.test.ts": LEAK(), "b.test.ts": LEAK("server2") },
       {
         // своя команда мимо очереди и скрипт в очереди — его строка приходит из вывода проверки
-        "test:spec": "bun test a.test.ts",
+        "test:standards": "bun test a.test.ts",
         test: ". .agents/slot.sh && bun test b.test.ts; true",
       },
     );
@@ -289,14 +289,14 @@ it("два", async () => {
       [path.join(SCRIPTS, "precommit.ts")],
       { cwd: dir, env: envOf(), encoding: "utf8", timeout: PATIENCE },
     );
-    expect(r.stdout).toContain("✅ test:spec — 1 passed");
+    expect(r.stdout).toContain("✅ test:standards — 1 passed");
     expect([alive("server"), alive("server2")]).toEqual([false, false]);
     expect(r.stdout).toMatch(STOPPED("precommit"));
     expect(r.stdout).toMatch(STOPPED("slot", "server2"));
 
     rmSync(path.join(dir, "server"));
     const broken = runScript(
-      "spec-break",
+      "test-break",
       [
         "--no-baseline",
         ...["--file", "serve.ts", "--find", '"ok"', "--replace", '"no"'],
@@ -307,7 +307,7 @@ it("два", async () => {
     );
     expect(broken.stdout).toContain("❌ didn't fail");
     expect(alive("server")).toBe(false);
-    expect(broken.stdout).toMatch(STOPPED("spec-break"));
+    expect(broken.stdout).toMatch(STOPPED("test-break"));
   });
 });
 
@@ -426,7 +426,7 @@ describe("Таблица процессов", () => {
 });
 
 /** Серверы прежних версий и прогонов, убитых без шанса убрать за собой: их каталога уже нет, а память и порт заняты. */
-describe("Остатки прежних прогонов spec-red", () => {
+describe("Остатки прежних прогонов test-red", () => {
   it("`check -g` называет процессы из удалённой копии и команду, которая их остановит; из живой копии — нет", async () => {
     const sb = sandbox();
     try {
@@ -453,7 +453,7 @@ describe("Остатки прежних прогонов spec-red", () => {
       const r = elves(sb, ["check", "-g"], { env: { BUN_JSC_useJIT: "1" } });
       const line = r.stdout
         .split("\n")
-        .find((l) => l.includes("left by spec-red"))!;
+        .find((l) => l.includes("left by test-red"))!;
       expect(line).toContain(`${servers[0]} `);
       expect(line).toMatch(new RegExp(`stop: kill (?:\\d+ )*${servers[0]}\\b`));
       expect(line).not.toContain(String(servers[1]));

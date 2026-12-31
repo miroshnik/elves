@@ -1,4 +1,4 @@
-Тесты Elves идут в воркерах `bun test --parallel`: скрипты `test`, `test:slow`, `test:spec` и `spec:doc` берут число
+Тесты Elves идут в воркерах `bun test --parallel`: скрипты `test`, `test:slow`, `test:standards` и `spec:doc` берут число
 воркеров из `ELVES_SLOT_CPUS`, без него — по ядрам; дочерний процесс прогона не видит `JEST_WORKER_ID` воркера.
 
 Одним процессом прогон шёл файл за файлом: в CI шаг `spec:doc` занимал 5:40 из ~6 минут (338 с, 3 014 тестов в 73
@@ -22,7 +22,7 @@ bun 1.4.5 — последовательно 278 с, в 4 воркерах 93 с
 
 Воркер `--parallel` ставит `JEST_WORKER_ID` и `BUN_TEST_WORKER_ID`, дочерние процессы наследуют окружение, и
 `playwright test` под ним отказывается идти: «Playwright Test needs to be invoked via 'npx playwright test'» — краснели
-тесты фильтров шарда Playwright в `tests/capabilities/spec/spec-shard`. Preload прогона (`bunfig.toml`) убирает
+тесты фильтров шарда Playwright в `tests/capabilities/spec/test-shard`. Preload прогона (`bunfig.toml`) убирает
 `JEST_WORKER_ID` из окружения, как `spawn-no-jit` ставит `BUN_JSC_useJIT`; `BUN_TEST_WORKER_ID` — свой у bun, его
 никто не принимает за Jest, и он остаётся. Bun 1.5 ставит воркеру ещё `VITEST_POOL_ID` и `VITEST_WORKER_ID`: тесты
 шардов Playwright под ними зелёные, и они остаются. Дочерние процессы `node:child_process` берут `process.env` прогона;
@@ -30,5 +30,5 @@ bun 1.4.5 — последовательно 278 с, в 4 воркерах 93 с
 
 ## Отвергнуто
 
-- Артефакт прошлого зелёного прогона через `spec-run --artifact` для файла времён — один способ с проектами (#832), но
+- Артефакт прошлого зелёного прогона через `ci-last-green --artifact` для файла времён — один способ с проектами (#832), но
   шаг с `gh` и право `actions: read`.

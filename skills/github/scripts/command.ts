@@ -1,7 +1,7 @@
 /**
  * The whole command ready for the shell (#841) and gh's refusal in the Claude Code sandbox (#868) — one for the flow's
- * scripts on `gh`: `github`, `est`, `spec-run` and the installer import it, `wait-ci.sh` keeps a copy of the pattern and
- * the line (tests/standards/scripts/gh-sandbox holds every script on gh to the same line).
+ * scripts on `gh`: `github`, `est`, `ci-last-green` and the installer import it, `wait-ci.sh` keeps a copy of the
+ * pattern and the line (tests/standards/scripts/gh-sandbox holds every script on gh to the same line).
  */
 
 /** An argument for the shell: as is without the shell's special characters, otherwise quoted — single quotes first. */
